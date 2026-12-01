@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">City rhythm, geometric record cover</title>
+  <rect width="480" height="480" fill="#85d6c3"/>
+  <circle cx="338" cy="164" r="89" fill="#e6efd6"/>
+  <path d="M0 338h44V208h61v130h29V151h61v187h29V260h61v78h29V198h61v140h29V111h61v227h15v142H0z" fill="#123f36"/>
+  <g fill="#347965"><rect x="63" y="232" width="22" height="13"/><rect x="63" y="260" width="22" height="13"/><rect x="63" y="288" width="22" height="13"/><rect x="154" y="176" width="22" height="13"/><rect x="154" y="204" width="22" height="13"/><rect x="154" y="232" width="22" height="13"/><rect x="154" y="260" width="22" height="13"/><rect x="244" y="286" width="22" height="13"/><rect x="334" y="223" width="22" height="13"/><rect x="334" y="251" width="22" height="13"/><rect x="334" y="279" width="22" height="13"/><rect x="424" y="139" width="22" height="13"/><rect x="424" y="167" width="22" height="13"/><rect x="424" y="195" width="22" height="13"/></g>
+  <path d="M0 370h480M0 392h480" stroke="#85d6c3" stroke-width="2"/>
+  <g fill="#123f36" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#123f36" stroke-width="1"/>
+  <text x="30" y="450" fill="#e6efd6" font-family="Arial,sans-serif" font-size="46" font-weight="700">03</text>
+  <g fill="#e6efd6"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

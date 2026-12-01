@@ -1,0 +1,53 @@
+/* Account: the top-bar button and the sign-in / account dialog (account.js). Loaded after the other stylesheets. */
+.acct-avatar{font-size:12px;transition:filter .16s}
+.acct-avatar:hover{filter:brightness(1.15)}
+.acct-avatar.signed{background:var(--accent);color:var(--accent-dark);border-color:transparent;font-size:15px}
+
+#account-dialog{width:min(440px,calc(100% - 28px))}
+.acct [hidden]{display:none}
+.acct-tabs{display:flex;gap:6px;margin:-8px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.acct-tabs button{min-height:44px;padding:8px 14px;border-radius:9px;background:transparent;color:var(--muted);font-size:13px;border:1px solid transparent}
+.acct-tabs button:hover{border-color:var(--muted)}
+.acct-tabs button.active{color:var(--mint);background:#25352f;border-color:#456456}
+
+.acct-form{display:grid;gap:14px}
+.acct-field{display:grid;gap:7px;font-size:12px;color:var(--muted)}
+.acct-field input{width:100%;min-width:0;min-height:44px;padding:10px 13px;border-radius:11px;border:1px solid #4a4f58;background:#16181b;color:var(--text);font-size:15px;outline-offset:2px}
+.acct-field input::placeholder{color:var(--subtle)}
+.acct-field small{color:var(--subtle);font-size:11px}
+.acct-inline{display:flex;gap:9px}
+.acct-inline input{flex:1}
+.acct-inline .btn{flex:none;min-width:116px;padding-inline:14px;font-size:13px;white-space:nowrap}
+.acct-note{margin-top:16px;font-size:12px;line-height:1.8;color:var(--subtle)}
+
+.acct-error,.acct-ok,.acct-demo{border-radius:10px;padding:10px 13px;font-size:13px;line-height:1.6}
+.acct-error{background:#3a2622;border:1px solid #6d3c33;color:#ffb4a6}
+.acct-ok{background:#25352f;border:1px solid #456456;color:var(--mint)}
+.acct-demo{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#33301f;border:1px solid #6b6238;color:var(--yellow)}
+.acct-demo b{font-size:16px;letter-spacing:2px;color:var(--text);font-variant-numeric:tabular-nums}
+.acct-demo .btn{flex:none;min-height:36px;padding:6px 14px;font-size:12px}
+
+.acct-identity{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+.acct-badge{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--accent-dark);font-size:21px;font-weight:700}
+.acct-identity strong{display:block;font-size:17px;overflow-wrap:anywhere}
+.acct-identity small{font-size:12px;color:var(--muted)}
+.acct-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:12px;padding:13px 14px;border-radius:11px;background:#292d33}
+.acct-row strong{display:block;font-size:13px}
+.acct-row small{font-size:12px;line-height:1.6;color:var(--muted)}
+.acct-row .btn{flex:none;min-height:40px;padding:8px 14px;font-size:13px;text-decoration:none}
+.acct-row ~ .acct-error,.acct-row ~ .acct-ok{margin-top:14px}
+
+.acct-footer{justify-content:space-between;align-items:center}
+.acct-link-danger{min-height:44px;padding:0 6px;background:none;color:#ffa696;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.btn.acct-danger{background:#c9402e;color:#fff}
+.acct-warning{margin-bottom:18px;padding:14px 16px;border-radius:12px;background:#3a2622;border:1px solid #6d3c33;font-size:13px;line-height:1.8}
+.acct-warning strong{color:#ffb4a6}
+.acct-warning ul{margin:6px 0 0;padding-left:18px;color:var(--muted)}
+
+/* The base stylesheet hides the old avatar on phones; the account button is the only way into the account there. */
+@media(max-width:570px){
+  .avatar.acct-avatar{display:grid;flex:none;width:36px;height:36px;font-size:11px}
+  .avatar.acct-avatar.signed{font-size:14px}
+  .acct-inline .btn{min-width:104px;padding-inline:10px}
+  .acct-row{align-items:flex-start;flex-direction:column}
+}

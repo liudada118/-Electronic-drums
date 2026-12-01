@@ -1,0 +1,73 @@
+// Helpers for the browser checks of the full-song feature: a private copy of the preview server and a
+// headless Chromium-family browser, both always cleaned up. These scripts install nothing.
+//
+//   PLAYWRIGHT_DIR   folder that contains node_modules/playwright, for when `require('playwright')` does not resolve
+//   BROWSER_PATH     browser executable (default: Microsoft Edge at its standard Windows location)
+//   PYTHON           python command (default: python)
+'use strict';
+const { createRequire } = require('node:module');
+const { spawn } = require('node:child_process');
+const net = require('node:net');
+const path = require('node:path');
+
+function loadPlaywright() {
+  try { return require('playwright'); } catch (_) { /* not installed next to the project */ }
+  const dir = process.env.PLAYWRIGHT_DIR;
+  if (!dir) throw new Error('Playwright was not found. Set PLAYWRIGHT_DIR to a folder that contains node_modules/playwright.');
+  return createRequire(path.join(path.resolve(dir), 'package.json'))('playwright');
+}
+
+const BROWSER = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const PYTHON = process.env.PYTHON || 'python';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function portFree(port) {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, '127.0.0.1');
+  });
+}
+
+// Starts serve.py of `appDir` on `port`, launches the browser, runs fn({ browser, base, serverLog }).
+async function withApp(appDir, port, fn, options = {}) {
+  if (!(await portFree(port))) throw new Error('port ' + port + ' is in use; refusing to talk to an unknown service');
+  const { chromium } = loadPlaywright();
+  // -B: do not write __pycache__ into the project.
+  const serverScript = options.serverFile ? path.resolve(appDir, options.serverFile) : path.join(appDir, 'serve.py');
+  const server = spawn(PYTHON, ['-B', serverScript, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  server.stdout.on('data', chunk => { log += chunk; });
+  server.stderr.on('data', chunk => { log += chunk; });
+  let browser;
+  try {
+    for (let i = 0; i < 50 && !log.includes('BEATLAB preview'); i += 1) await sleep(100);
+    if (!log.includes('BEATLAB preview')) throw new Error('the preview server did not start: ' + log);
+    // --mute-audio: playback still advances normally, nothing is heard.
+    browser = await chromium.launch({ executablePath: BROWSER, headless: true, args: ['--mute-audio'].concat(options.args || []) });
+    return await fn({ browser, base: 'http://127.0.0.1:' + port, serverLog: () => log });
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    server.kill();
+  }
+}
+
+// A fresh browser context (own storage) with a page; `problems` collects page errors and failed requests.
+async function newPage(browser, viewport = { width: 1440, height: 1000 }, extra = {}) {
+  const context = await browser.newContext(Object.assign({ viewport }, extra));
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push('pageerror: ' + error.message));
+  page.on('console', message => { if (message.type() === 'error') problems.push('console: ' + message.text()); });
+  page.on('response', response => { if (response.status() >= 400) problems.push('http ' + response.status() + ' ' + response.url()); });
+  page.on('requestfailed', request => {
+    const reason = (request.failure() && request.failure().errorText) || '';
+    // Expected: the browser cancels a music download when the element seeks or is released.
+    if (/\.mp3(\?|$)/.test(request.url()) && reason === 'net::ERR_ABORTED') return;
+    problems.push('requestfailed ' + request.url() + ' ' + reason);
+  });
+  return { context, page, problems };
+}
+
+module.exports = { withApp, newPage, sleep, portFree, loadPlaywright, BROWSER, PYTHON };

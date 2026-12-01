@@ -1,0 +1,242 @@
+{
+  "verifiedDate": "2026-11-12",
+  "provider": "Apple Music official embedded player",
+  "scope": "Unsigned-in 30-second preview only; not full-track drum practice",
+  "method": "Independent Edge browser: clicked official player, observed currentTime > 0.3s and paused=false",
+  "tracks": [
+    {
+      "id": "cn-1-1",
+      "title": "演员",
+      "artist": "薛之谦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.32084,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-1-2",
+      "title": "丑八怪",
+      "artist": "薛之谦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.304292,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-1-3",
+      "title": "刚刚好",
+      "artist": "薛之谦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.32256,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-2-1",
+      "title": "唯一",
+      "artist": "王力宏",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.32236,
+          "duration": 30.021995,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-2-2",
+      "title": "大城小爱",
+      "artist": "王力宏",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.320405,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-2-3",
+      "title": "改变自己",
+      "artist": "王力宏",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.316088,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-3-1",
+      "title": "晴天",
+      "artist": "周杰伦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.311121,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-3-2",
+      "title": "稻香",
+      "artist": "周杰伦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.314609,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-3-3",
+      "title": "七里香",
+      "artist": "周杰伦",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.308893,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-4-1",
+      "title": "喜欢你",
+      "artist": "Beyond",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.30662,
+          "duration": 30.009002,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-4-2",
+      "title": "真的爱你",
+      "artist": "Beyond",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.310196,
+          "duration": 30.005011,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-4-3",
+      "title": "海阔天空",
+      "artist": "Beyond",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.304782,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-5-1",
+      "title": "十年",
+      "artist": "陈奕迅",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.313101,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-5-2",
+      "title": "好久不见",
+      "artist": "陈奕迅",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.308176,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-5-3",
+      "title": "你的背包",
+      "artist": "陈奕迅",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.320686,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-6-1",
+      "title": "隐形的翅膀",
+      "artist": "张韶涵",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.320665,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-6-2",
+      "title": "欧若拉",
+      "artist": "张韶涵",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.308901,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    },
+    {
+      "id": "cn-6-3",
+      "title": "遗失的美好",
+      "artist": "张韶涵",
+      "passed": true,
+      "observedMedia": [
+        {
+          "time": 0.310616,
+          "duration": 30.000998,
+          "paused": false
+        }
+      ]
+    }
+  ]
+}

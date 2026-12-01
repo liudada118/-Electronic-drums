@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>HIFIVE 联调台 · BEATLAB</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><a href="http://127.0.0.1:8765/?v=20261112.3" class="brand">BEATLAB <span>/ DEVELOPER</span></a><span class="tag">LOCAL · 127.0.0.1</span></header>
+<section class="heading"><div><p class="eyebrow">HIFIVE OPEN API</p><h1>先让真实数据跑起来。</h1><p>查询电台、浏览歌单、搜索歌曲，再验证测试音源。</p></div><div class="usage"><strong id="used">—</strong><span id="limit">本工具今日请求</span></div></section>
+<section class="connection"><span id="connection">检查本机配置…</span><code>gateway-open.haifanwu.com</code><span id="app-id"></span><button id="refresh-status" class="text-button">刷新状态</button></section>
+<div class="workspace"><section class="panel request-panel"><div class="section-heading"><h2>构造请求</h2><span class="tag">官方 Python SDK</span></div>
+<form id="request-form"><label for="action">接口</label><select id="action"><option value="Channel">01 · 电台列表 / Channel</option><option value="ChannelSheet">02 · 电台中的歌单 / ChannelSheet</option><option value="SheetMusic">03 · 歌单中的歌曲 / SheetMusic</option><option value="SearchMusic">搜索歌曲 / SearchMusic</option><option value="TrafficTrial">获取 15 秒试听 / TrafficTrial</option></select>
+<label for="version">接口版本</label><select id="version"><option>V4.2.0</option><option>V4.1.2</option><option>V4.1.1</option></select>
+<div id="fields"></div><button class="primary" type="submit" id="send">发送请求 <span>→</span></button></form>
+<p class="hint">一次点击对应一次真实网关请求，不会自动重试。返回列表中的按钮只填充下一步参数，请再次点击发送。</p>
+<div class="quota-note"><strong>测试账号 · 每天 100 次 / QPS 10</strong><p>本工具默认最多 25 次/天、每秒 1 次。计数只覆盖本工具，不包含此前联调和其他使用者。</p></div>
+<a class="doc-link" href="https://open.haifanwu.com/api/base/V4.2.0/startIntro" target="_blank" rel="noopener noreferrer">打开 HIFIVE 官方文档 ↗</a>
+</section>
+<section class="panel response-panel"><div class="section-heading"><h2>响应与数据</h2><span id="response-state" class="tag">尚未发送</span></div><p id="result-summary" role="status" aria-live="polite">先查询电台列表，逐层查看测试账号实际开放的内容。</p><div id="records"></div>
+<section id="player-section" hidden><div class="player-label"><strong>HIFIVE 测试试听</strong><span>15 秒 · 128 kbps</span></div><audio id="audio" controls preload="none"></audio><p id="player-message" class="hint"></p><p class="hint">音频由浏览器直接从服务商播放。链接会过期，过期后请重新获取。这里只验证试听，不混入鼓声或生成跟练分数。</p></section>
+<details id="json-section" open><summary>原始业务响应 <span>JSON</span></summary><pre id="response-json">等待第一次请求。</pre></details>
+</section></div>
+<section class="panel log-panel"><div class="section-heading"><h2>本机调用记录</h2><span class="muted">只记录接口、时间、业务码与耗时</span></div><div id="call-log"><p class="muted">还没有调用记录。</p></div></section>
+<footer>凭据只由本机服务端读取 · 不下载或缓存音乐文件 · 试听权限不代表已开通正式商用曲库</footer>
+</main></body></html>

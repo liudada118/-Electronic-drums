@@ -1,0 +1,42 @@
+[
+  {
+    "id": "funkorama",
+    "title": "Funkorama",
+    "artist": "Kevin MacLeod",
+    "isrc": "USUAN1100474",
+    "bpm": 101,
+    "publisherDurationSeconds": 201,
+    "localFile": "funkorama.mp3",
+    "bytes": 8199078,
+    "sha256": "6be229815d85a0b99382b944d31098b882702c04ac7ad899e44ab7f8ba89b5ad",
+    "downloadUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Funkorama.mp3",
+    "sourceUrl": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "retrievedAt": "2026-11-12",
+    "modifications": "None; original MP3 retained. App plays user drum sounds separately.",
+    "mpegFrames": 7712,
+    "serverLastModified": "Sun, 15 Feb 2015 14:11:41 GMT",
+    "comparedWithDownloadUrl": "2026-11-12: byte-identical"
+  },
+  {
+    "id": "carefree",
+    "title": "Carefree",
+    "artist": "Kevin MacLeod",
+    "isrc": "USUAN1400037",
+    "bpm": 96,
+    "publisherDurationSeconds": 205,
+    "localFile": "carefree.mp3",
+    "bytes": 6566713,
+    "sha256": "8433b770a630d9b1594fd484442c677907ece899a4d149954cd2e74fd733e311",
+    "downloadUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3",
+    "sourceUrl": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "retrievedAt": "2026-11-12",
+    "modifications": "None; original MP3 retained. App plays user drum sounds separately.",
+    "mpegFrames": 7853,
+    "serverLastModified": "Sun, 15 Feb 2015 14:10:31 GMT",
+    "comparedWithDownloadUrl": "2026-11-12: byte-identical"
+  }
+]

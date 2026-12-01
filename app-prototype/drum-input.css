@@ -1,0 +1,110 @@
+/* The sensor drum in the browser (drum-input.js): state on the "input and sound" pill, and the panel
+   with its monitor. Uses the colour variables and the dialog, button and slider styles of styles.css. */
+
+/* The pill says so while a drum is connected, connecting or lost. */
+html[data-sensor] .connection-pill[data-action="device"]{font-size:0}
+html[data-sensor] .connection-pill[data-action="device"]::after{font-size:12px;content:'传感器鼓已连接'}
+html[data-sensor="connecting"] .connection-pill[data-action="device"]::after{content:'正在连接鼓…'}
+html[data-sensor="error"] .connection-pill[data-action="device"]::after{content:'传感器鼓已断开'}
+html[data-sensor="connected"] .connection-pill[data-action="device"]{color:var(--mint);border-color:#3c4744}
+html[data-sensor="connected"] .connection-pill[data-action="device"] .dot{background:var(--mint)}
+html[data-sensor="connecting"] .connection-pill[data-action="device"]{color:var(--yellow);border-color:#5b5236}
+html[data-sensor="connecting"] .connection-pill[data-action="device"] .dot{background:var(--yellow)}
+html[data-sensor="error"] .connection-pill[data-action="device"]{color:var(--accent);border-color:#654638}
+html[data-sensor="error"] .connection-pill[data-action="device"] .dot{background:var(--accent)}
+
+#sensor-panel{width:min(1340px,calc(100% - 24px));max-height:94dvh}
+#sensor-panel .sp-body{padding:24px}
+#sensor-panel .sp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+#sensor-panel .sp-top .icon-btn{font-size:22px;line-height:1;color:var(--text)}
+#sensor-panel h2{font-size:20px;margin:0}
+#sensor-panel h3{font-size:13px;color:var(--muted);font-weight:650;letter-spacing:.04em;margin:24px 0 10px}
+
+/* One column on a narrow window: connection, the data, the settings. Side by side on a wide one. */
+#sensor-panel .sp-layout{display:grid;grid-template-columns:minmax(0,1fr);column-gap:28px}
+#sensor-panel .sp-main>h3:first-child{margin-top:18px}
+
+#sensor-panel .sp-status{font-size:14px;line-height:1.5;color:var(--muted);margin:0 0 16px;min-height:21px}
+#sensor-panel .sp-status[data-state="connected"]{color:var(--mint)}
+#sensor-panel .sp-status[data-state="error"]{color:var(--accent)}
+#sensor-panel .sp-status[data-state="connecting"]{color:var(--yellow)}
+#sensor-panel .sp-row{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center}
+#sensor-panel .sp-row label,#sensor-panel .sp-label label{font-size:13px;color:var(--muted)}
+#sensor-panel select{min-height:44px;min-width:0;font-size:14px}
+#sensor-panel select:disabled,#sensor-panel .btn:disabled{opacity:.5}
+#sensor-panel .sp-row .btn{flex:none;min-width:112px}
+#sensor-panel .sp-transport-row{grid-template-columns:64px minmax(0,1fr)}
+#sensor-panel .sp-row[hidden]{display:none}
+
+/* The monitor: what the picture shows, the picture, and the figures under it. */
+#sensor-panel .sp-tools{display:flex;flex-wrap:wrap;gap:8px}
+#sensor-panel .sp-tools .segmented{flex:1 1 230px}
+#sensor-panel .sp-tools .segmented button{min-height:38px;padding:8px 6px;white-space:nowrap}
+#sensor-panel .sp-shown{font-size:13px;line-height:1.5;color:var(--muted);margin:10px 0 2px;min-height:20px}
+#sensor-panel .sp-last{font-size:14px;line-height:1.5;color:var(--text);margin:0 0 8px;min-height:21px;font-variant-numeric:tabular-nums}
+/* The wiring band is on the left of the drum side and on the right of the sensor's front. */
+#sensor-panel .sp-mat{display:grid;grid-template-columns:30px minmax(0,1fr);border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#15181c}
+#sensor-panel .sp-mat.front{grid-template-columns:minmax(0,1fr) 30px}
+#sensor-panel .sp-mat.front .sp-band{order:2}
+#sensor-panel .sp-band{background:#00359c;color:#dfe7ff;font-size:11px;letter-spacing:.2em;writing-mode:vertical-rl;display:flex;align-items:center;justify-content:center}
+#sensor-panel #sp-map{display:block;width:100%;height:auto;aspect-ratio:33 / 23;touch-action:none}
+#sensor-panel .hint{font-size:12px;line-height:1.55;color:var(--subtle);margin:10px 0 0}
+#sensor-panel #sp-readout{color:var(--muted);font-variant-numeric:tabular-nums;min-height:19px}
+#sensor-panel .sp-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:14px;align-items:start}
+#sensor-panel .sp-card{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+#sensor-panel .sp-card h3{margin:0 0 10px}
+#sensor-panel .sp-card .hint{margin-top:8px}
+#sensor-panel .sp-hit-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;margin:0 0 10px}
+#sensor-panel .sp-hit-title i{width:10px;height:10px;border-radius:50%;flex:none}
+#sensor-panel .sp-hit-list{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:232px;overflow:auto}
+#sensor-panel .sp-hit-list button{width:100%;text-align:left;font-size:12px;line-height:1.4;padding:7px 9px;border-radius:8px;background:transparent;border:1px solid transparent;color:var(--muted);font-variant-numeric:tabular-nums}
+#sensor-panel .sp-hit-list button:hover{background:var(--panel2);color:var(--text)}
+#sensor-panel .sp-hit-list button.active{background:#3b4148;border-color:#53575e;color:var(--text)}
+
+/* One card per zone, placed as the zones are on the mat: three, two large, three. */
+#sensor-panel .sp-zones{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+#sensor-panel .sp-zone{grid-column:span 2;min-width:0;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));border-radius:12px;padding:8px 10px;background:var(--panel);font-size:12px;color:var(--pad-color,var(--text));transition:border-color .12s,background .12s}
+#sensor-panel .sp-zone.wide{grid-column:span 3}
+#sensor-panel .sp-zone.hit{background:#3a3d44;border-color:var(--text)}
+#sensor-panel .sp-zone span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#sensor-panel .sp-meter{position:relative;height:6px;border-radius:3px;background:#2c3036;margin-top:8px;overflow:hidden}
+#sensor-panel .sp-meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--mint);border-radius:3px}
+#sensor-panel .sp-meter b{position:absolute;top:0;bottom:0;width:2px;left:0;background:var(--text)}
+
+#sensor-panel .sp-field{margin-top:16px}
+#sensor-panel .sp-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+#sensor-panel .sp-label output{font-size:13px;color:var(--text);font-variant-numeric:tabular-nums}
+#sensor-panel input[type="range"]{min-height:36px}
+#sensor-panel .sp-check{display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px;margin-top:4px}
+#sensor-panel .sp-check input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+#sensor-panel .sp-stats{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin:0}
+#sensor-panel .sp-stats dt{color:var(--muted)}
+#sensor-panel .sp-stats dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#sensor-panel .sp-footer{margin-top:16px}
+#sensor-panel .sp-footer .btn{width:100%}
+
+@media (min-width:1100px){
+  #sensor-panel .sp-layout{grid-template-columns:340px minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"connect main" "side main";align-items:start}
+  #sensor-panel .sp-connect{grid-area:connect}
+  #sensor-panel .sp-main{grid-area:main}
+  #sensor-panel .sp-side{grid-area:side}
+  #sensor-panel .sp-main>h3:first-child{margin-top:0}
+}
+/* A very wide window has room for the figures beside the picture, so both are in view at once. */
+@media (min-width:1500px){
+  #sensor-panel{width:min(1720px,calc(100% - 24px))}
+  #sensor-panel .sp-view{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+  #sensor-panel .sp-info{margin-top:0;grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:570px){
+  html[data-sensor] .connection-pill[data-action="device"]::after{font-size:10px}
+  #sensor-panel .sp-body{padding:18px}
+  #sensor-panel .sp-mat{grid-template-columns:24px minmax(0,1fr)}
+  #sensor-panel .sp-mat.front{grid-template-columns:minmax(0,1fr) 24px}
+  #sensor-panel .sp-zones{gap:6px}
+  #sensor-panel .sp-zone{padding:6px}
+  #sensor-panel .sp-info{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  #sensor-panel .sp-zone{transition:none}
+}

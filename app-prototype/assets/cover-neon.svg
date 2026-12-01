@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Neon pillars, geometric record cover</title>
+  <rect width="480" height="480" fill="#b7a7f5"/>
+  <circle cx="330" cy="158" r="122" fill="none" stroke="#30204d" stroke-width="2"/>
+  <circle cx="330" cy="158" r="91" fill="none" stroke="#30204d" stroke-width="2"/>
+  <path d="M-20 360L116 89h57L37 360zM103 360L239 89h57L160 360zM226 360L362 89h57L283 360z" fill="#30204d"/>
+  <path d="M37 360L173 89v96L85 360zM160 360L296 89v96L208 360zM283 360L419 89v96L331 360z" fill="#6a559a"/>
+  <path d="M-20 360h57l75 53H55zM103 360h57l75 53h-57zM226 360h57l75 53h-57z" fill="#f3c2cf"/>
+  <circle cx="394" cy="313" r="24" fill="#f3c2cf"/>
+  <g fill="#30204d" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#30204d" stroke-width="1"/>
+  <text x="30" y="450" fill="#30204d" font-family="Arial,sans-serif" font-size="46" font-weight="700">02</text>
+  <g fill="#30204d"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

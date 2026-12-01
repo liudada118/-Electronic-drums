@@ -1,0 +1,302 @@
+"""HTTP layer: routes, request shapes, error answers, CORS, body limit and response headers."""
+# No `from __future__ import annotations` here: FastAPI has to see the real types of the dependencies
+# that are defined inside create_app, not their names.
+import ipaddress
+import logging
+import time
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.cors import CORSMiddleware
+
+from .config import ROOT, Settings, is_loopback, load_settings
+from .db import Database
+from .service import CODE_INTERVAL, CODE_TTL, AccountService, ApiError, Auth, Issued
+from .sms import SmsSender, build_sender
+from .validation import Invalid
+
+log = logging.getLogger("beatlab.account")
+BODY_LIMIT = 1024 * 1024
+ADMIN_CSP = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CodeRequest(Strict):
+    phone: str = Field(max_length=32)
+
+
+class CodeLogin(Strict):
+    phone: str = Field(max_length=32)
+    code: str = Field(max_length=16)
+
+
+class PasswordLogin(Strict):
+    phone: str = Field(max_length=32)
+    password: str = Field(max_length=256)
+
+
+class AccountCodeRequest(Strict):
+    purpose: Literal["password", "delete"]
+
+
+class NicknameUpdate(Strict):
+    nickname: str = Field(max_length=200)
+
+
+class PasswordUpdate(Strict):
+    newPassword: str = Field(max_length=256)
+    currentPassword: str | None = Field(default=None, max_length=256)
+    code: str | None = Field(default=None, max_length=16)
+
+
+class DataUpdate(Strict):
+    favorites: Any = None
+    history: Any = None
+    recording: Any = None
+
+
+class DeleteRequest(Strict):
+    code: str = Field(max_length=16)
+
+
+def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
+    headers = {"Retry-After": str(extra["retryAfter"])} if "retryAfter" in extra else None
+    return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status, headers=headers)
+
+
+class Guard:
+    """Sits inside CORS so its answers stay readable by the page: body size limit, response headers,
+    and a plain JSON answer instead of a traceback when something unexpected fails.
+
+    local_only (development): the request must name this machine in its Host header. A web page elsewhere
+    that re-points its own domain at 127.0.0.1 would otherwise be "same origin" with this service and could
+    read the demo codes."""
+
+    def __init__(self, app, limit: int = BODY_LIMIT, local_only: bool = False):
+        self.app = app
+        self.limit = limit
+        self.local_only = local_only
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        started = too_large = False
+
+        async def guarded_send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                if path.startswith("/admin"):
+                    headers["Content-Security-Policy"] = ADMIN_CSP
+                    headers["X-Frame-Options"] = "DENY"
+                    headers["Cache-Control"] = "no-cache"
+                else:
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        async def reply(response: JSONResponse):
+            await response(scope, receive, guarded_send)
+
+        request_headers = dict(scope["headers"])
+        if self.local_only:
+            try:
+                named = urlsplit("//" + request_headers.get(b"host", b"").decode("latin-1")).hostname or ""
+            except ValueError:
+                named = ""
+            if not is_loopback(named):
+                await reply(_error(403, "forbidden_host", "开发模式只接受本机地址的访问"))
+                return
+        declared = request_headers.get(b"content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > self.limit):
+            await reply(_error(413, "body_too_large", "请求内容过大"))
+            return
+        received = 0
+
+        async def limited_receive():
+            nonlocal received, too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.limit:  # no Content-Length: counted as it arrives
+                    too_large = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return message
+
+        async def app_send(message):
+            if not too_large:  # what the app made of a cut-off body is replaced below
+                await guarded_send(message)
+
+        try:
+            await self.app(scope, limited_receive, app_send)
+        except Exception:
+            if too_large:
+                pass
+            elif started:
+                raise
+            else:
+                log.exception("unhandled error on %s", path)
+                await reply(_error(500, "server_error", "服务出错了，请稍后再试"))
+                return
+        if too_large and not started:
+            await reply(_error(413, "body_too_large", "请求内容过大"))
+
+
+def create_app(settings: Settings | None = None, *, clock=time.time, sender: SmsSender | None = None) -> FastAPI:
+    settings = settings or load_settings()
+    service = AccountService(settings, Database(settings.db_path), sender or build_sender(settings), clock)
+    service.startup()
+
+    app = FastAPI(title="BEATLAB account service", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.service = service
+    app.state.settings = settings
+    app.add_middleware(Guard, local_only=not settings.production)
+    # Added last, so it is outermost. No credentials: the page sends its token in a header, never a cookie.
+    app.add_middleware(CORSMiddleware, allow_origins=list(settings.allowed_origins),
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                       allow_headers=["Authorization", "Content-Type"], max_age=600)
+
+    @app.exception_handler(ApiError)
+    def api_error(_request, error: ApiError):
+        return _error(error.status, error.code, error.message, **error.extra)
+
+    @app.exception_handler(Invalid)
+    def invalid(_request, error: Invalid):
+        return _error(400, error.code, error.message)
+
+    @app.exception_handler(RequestValidationError)
+    def bad_request(_request, _error_detail):
+        return _error(400, "invalid_request", "请求内容不符合要求")
+
+    @app.exception_handler(StarletteHTTPException)
+    def http_error(_request, error: StarletteHTTPException):
+        code = {404: "not_found", 405: "method_not_allowed"}.get(error.status_code, "http_error")
+        return _error(error.status_code, code, "没有这个地址" if error.status_code == 404 else "请求没有被接受")
+
+    def peer(request: Request) -> str:
+        return request.client.host if request.client else ""
+
+    def client_ip(request: Request) -> str:
+        address = peer(request)
+        if settings.trust_proxy and is_loopback(address):
+            # Only our own reverse proxy can reach the loopback port; it sets X-Real-IP itself.
+            forwarded = request.headers.get("x-real-ip", "").strip()
+            try:
+                return str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                pass
+        return address or "unknown"
+
+    def issued(request: Request, result: Issued) -> dict:
+        body = {"expiresIn": result.expires_in, "retryAfter": result.retry_after}
+        # Demo only, and only to a page on this very machine: never through a proxy.
+        proxied = any(name in request.headers for name in ("x-forwarded-for", "x-real-ip", "forwarded"))
+        if settings.sms_mode == "demo" and is_loopback(peer(request)) and not proxied:
+            body["demoCode"] = result.code
+        return body
+
+    def signed_in(request: Request) -> Auth:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise ApiError(401, "unauthorized", "请先登录")
+        return service.authenticate(token.strip())
+
+    Signed = Annotated[Auth, Depends(signed_in)]
+    Page = Annotated[int, Query(ge=1, le=100000)]
+
+    @app.get("/")
+    def root():
+        return {"service": "beatlab-account"}
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    @app.get("/api/config")
+    def public_config():
+        return {"smsMode": settings.sms_mode, "codeLength": 6, "codeTtl": CODE_TTL, "codeInterval": CODE_INTERVAL,
+                "passwordMin": 8}
+
+    @app.post("/api/auth/code")
+    def auth_code(body: CodeRequest, request: Request):
+        return issued(request, service.send_login_code(body.phone, client_ip(request)))
+
+    @app.post("/api/auth/login")
+    def auth_login(body: CodeLogin, request: Request):
+        token, user, created = service.login_with_code(body.phone, body.code, client_ip(request))
+        return {"token": token, "user": user, "isNew": created}
+
+    @app.post("/api/auth/login/password")
+    def auth_login_password(body: PasswordLogin, request: Request):
+        token, user = service.login_with_password(body.phone, body.password, client_ip(request))
+        return {"token": token, "user": user}
+
+    @app.post("/api/auth/logout")
+    def auth_logout(auth: Signed):
+        service.logout(auth)
+        return {"ok": True}
+
+    @app.get("/api/account")
+    def account(auth: Signed):
+        return {"user": service.profile(auth)}
+
+    @app.patch("/api/account")
+    def account_rename(body: NicknameUpdate, auth: Signed):
+        return {"user": service.rename(auth, body.nickname)}
+
+    @app.post("/api/account/code")
+    def account_code(body: AccountCodeRequest, request: Request, auth: Signed):
+        return issued(request, service.send_account_code(auth, body.purpose, client_ip(request)))
+
+    @app.put("/api/account/password")
+    def account_password(body: PasswordUpdate, request: Request, auth: Signed):
+        return {"user": service.set_password(auth, body.newPassword, body.currentPassword, body.code, client_ip(request))}
+
+    @app.get("/api/account/data")
+    def account_data(auth: Signed):
+        return service.get_data(auth)
+
+    @app.put("/api/account/data")
+    def account_data_save(body: DataUpdate, auth: Signed):
+        return service.put_data(auth, {name: getattr(body, name) for name in body.model_fields_set})
+
+    @app.post("/api/account/delete")
+    def account_delete(body: DeleteRequest, request: Request, auth: Signed):
+        service.delete_account(auth, body.code, client_ip(request))
+        return {"ok": True}
+
+    @app.get("/api/admin/users")
+    def admin_users(auth: Signed, query: Annotated[str, Query(max_length=40)] = "",
+                    status: Annotated[str, Query(max_length=16)] = "", page: Page = 1,
+                    pageSize: Annotated[int, Query(ge=1, le=100)] = 20):
+        return service.admin_users(auth, query, status, page, pageSize)
+
+    @app.post("/api/admin/users/{user_id}/{action}")
+    def admin_action(user_id: int, action: Literal["disable", "enable", "logout", "clear-password"], auth: Signed):
+        return {"user": service.admin_act(auth, user_id, action)}
+
+    @app.delete("/api/admin/users/{user_id}")
+    def admin_delete(user_id: int, auth: Signed):
+        service.admin_act(auth, user_id, "delete")
+        return {"ok": True}
+
+    @app.get("/api/admin/audit")
+    def admin_audit(auth: Signed, page: Page = 1, pageSize: Annotated[int, Query(ge=1, le=100)] = 50):
+        return service.admin_audit(auth, page, pageSize)
+
+    app.mount("/admin", StaticFiles(directory=ROOT / "web" / "admin", html=True), name="admin")
+    return app

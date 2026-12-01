@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Sunset rhythm, geometric record cover</title>
+  <defs><clipPath id="sun"><circle cx="258" cy="212" r="134"/></clipPath></defs>
+  <rect width="480" height="480" fill="#ff805b"/>
+  <circle cx="258" cy="212" r="134" fill="#f7d578"/>
+  <g clip-path="url(#sun)" fill="#ff805b">
+    <rect y="222" width="480" height="7"/><rect y="245" width="480" height="10"/>
+    <rect y="272" width="480" height="14"/><rect y="305" width="480" height="20"/>
+  </g>
+  <path d="M0 325c72-52 146-52 220 0s150 52 260-4v159H0z" fill="#70352e"/>
+  <path d="M0 364c72-52 146-52 220 0s150 52 260-4" fill="none" stroke="#ff805b" stroke-width="5"/>
+  <path d="M0 397c72-52 146-52 220 0s150 52 260-4" fill="none" stroke="#ff805b" stroke-width="3"/>
+  <g fill="#70352e" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#70352e" stroke-width="1"/>
+  <text x="30" y="450" fill="#f7d578" font-family="Arial,sans-serif" font-size="46" font-weight="700">01</text>
+  <g fill="#f7d578"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

@@ -1,0 +1,107 @@
+"""SQLite storage: one short-lived connection per transaction, schema versioned with PRAGMA user_version."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+# Each entry moves the database one version forward. Never edit a released entry: append a new one.
+MIGRATIONS = (
+    """
+    CREATE TABLE users (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,  -- AUTOINCREMENT: the id of a deleted account is never reused
+        phone         TEXT NOT NULL UNIQUE,
+        nickname      TEXT NOT NULL,
+        password_hash TEXT,
+        role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+        status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+        created_at    REAL NOT NULL,
+        last_login_at REAL
+    );
+    CREATE TABLE sms_codes (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        phone       TEXT NOT NULL,
+        purpose     TEXT NOT NULL,
+        code_hash   TEXT NOT NULL,
+        created_at  REAL NOT NULL,
+        expires_at  REAL NOT NULL,
+        attempts    INTEGER NOT NULL DEFAULT 0,
+        consumed_at REAL,
+        ip          TEXT
+    );
+    CREATE INDEX sms_codes_lookup ON sms_codes (phone, purpose, id);
+    CREATE TABLE sessions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash   TEXT NOT NULL UNIQUE,
+        user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        method       TEXT NOT NULL,
+        created_at   REAL NOT NULL,
+        expires_at   REAL NOT NULL,
+        last_seen_at REAL NOT NULL
+    );
+    CREATE INDEX sessions_user ON sessions (user_id);
+    CREATE TABLE user_data (
+        user_id    INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+        favorites  TEXT,
+        history    TEXT,
+        recording  TEXT,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE audit_log (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_id   INTEGER,
+        action     TEXT NOT NULL,
+        target_id  INTEGER,
+        detail     TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE rate_events (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        bucket     TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX rate_events_lookup ON rate_events (bucket, key, created_at);
+    """,
+)
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def _connect(self) -> sqlite3.Connection:
+        # isolation_level=None: transactions are opened and closed explicitly in tx().
+        conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def init(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > len(MIGRATIONS):
+                raise RuntimeError(f"数据库版本 {version} 比这份程序认识的 {len(MIGRATIONS)} 新，请升级程序后再启动")
+            for number in range(version, len(MIGRATIONS)):
+                # executescript commits whatever is open first, so the BEGIN has to be part of the script.
+                conn.executescript(f"BEGIN;\n{MIGRATIONS[number]}\nPRAGMA user_version = {number + 1};\nCOMMIT;")
+        finally:
+            conn.close()
+
+    @contextmanager
+    def tx(self, write: bool = True):
+        """One transaction. Writers take the lock up front, so a check and the write that follows cannot interleave."""
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield conn
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()

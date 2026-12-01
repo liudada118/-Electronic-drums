@@ -1,0 +1,60 @@
+/* Full-song library and compact music controls. Drum layout stays in styles.css. */
+.ft-library-intro{display:flex;align-items:center;gap:14px;background:#22352e;border:1px solid #41594d;border-radius:12px;padding:17px 20px;margin:20px 0 26px}
+.ft-library-intro>span{flex:none;color:var(--mint);font-size:12px;font-weight:700}
+.ft-library-intro p{color:#c2d1c9;font-size:13px;line-height:1.7}
+.ft-track-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.ft-track-card{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:17px;background:var(--panel)}
+.ft-cover{display:block;width:100%;height:200px;object-fit:cover}
+.ft-track-copy{padding:24px}
+.ft-genre{color:var(--mint);font-size:11px;letter-spacing:1px}
+.ft-track-copy h2{font-size:27px;margin-top:7px;overflow-wrap:anywhere}
+.ft-artist{color:var(--muted);font-size:12px;margin-top:5px}
+.ft-description{color:var(--muted);font-size:13px;line-height:1.8;margin-top:17px;min-height:47px}
+.ft-track-meta{display:flex;gap:15px;color:var(--text);font-size:12px;margin:17px 0}
+.ft-actions{display:flex;flex-wrap:wrap;gap:10px}
+.ft-actions .btn{min-height:44px;min-width:118px;gap:14px}
+.ft-credits{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;color:var(--muted);font-size:11px;line-height:1.8;overflow-wrap:anywhere}
+.ft-credits a{color:var(--muted);text-underline-offset:3px;display:inline-flex;align-items:center;min-height:32px}
+.ft-credits a:hover{color:var(--mint)}
+.ft-track-copy>.ft-credits{border-top:1px solid var(--line);margin-top:22px;padding-top:14px}
+.ft-library-note{font-size:11px;line-height:1.9;color:var(--subtle);margin-top:22px;max-width:720px}
+/* The play-along player is a narrow card: at the head of the side column on wide screens (so the drum
+   pads keep the place they always had) and under the pads on phones. Tablets get a two-row version. */
+#full-track-player{min-width:0}
+#full-track-player:empty{display:none}
+.ft-player{padding:14px;border:1px solid #44544d;background:#1d2622;border-radius:16px;min-width:0}
+.ft-player-heading{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.ft-player-heading>div{min-width:0}
+.ft-kicker{font-size:10px;letter-spacing:1px;color:var(--mint)}
+.ft-player-heading h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.ft-select{min-width:0;width:100%}
+.ft-select select{width:100%;min-height:44px;background:#18201c;border:1px solid #4b5c53;border-radius:9px;color:var(--text);font-size:12px;padding:10px 12px}
+.ft-player-main{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.ft-transport{display:flex;gap:8px}
+.ft-transport .btn{min-height:44px;font-size:12px;padding:10px 16px;white-space:nowrap;min-width:82px}
+.ft-transport .btn:first-child{flex:1}
+.ft-transport .btn.secondary{min-width:55px;background:#2e3b33}
+.ft-timeline{min-width:0}
+.ft-player input[type=range]{display:block;width:100%;margin:0;min-height:44px;accent-color:var(--mint)}
+.ft-times{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.ft-times>span{display:flex;gap:9px}
+.ft-volume>div{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
+.ft-player-status{font-size:11px;line-height:1.7;color:var(--mint);margin:8px 0;min-height:19px}
+.ft-player-status.is-error{color:#ffc2a9}
+.ft-player-bottom{border-top:1px solid #36463d;padding-top:8px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.ft-player-bottom>span{color:var(--muted);font-size:11px}
+.ft-guided-link{color:var(--mint);min-height:44px}
+.game-music{display:flex;align-items:center;gap:10px}
+.game-music input{width:150px;min-height:44px;accent-color:var(--mint)}
+.game-music output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.game-credit{margin-top:8px;color:var(--muted);font-size:11px;line-height:1.7;overflow-wrap:anywhere}
+.game-credit a{color:var(--muted);text-underline-offset:3px}
+.stage-message>span:only-child{font-size:14px;color:var(--text)}
+.stage-message.lead{background:#111318c8}
+.stage-message.lead span{color:var(--text)}
+@media(min-width:801px){.free-layout{grid-template-areas:"room player" "room controls";grid-template-rows:auto 1fr}#full-track-player{grid-area:player}.free-layout>.drum-room{grid-area:room;align-self:start}.free-layout>.free-controls{grid-area:controls}.free-layout:has(#full-track-player:empty)>.free-controls{grid-row:1/-1}}
+@media(max-width:1100px){.ft-cover{height:170px}}
+@media(max-width:800px){#full-track-player{order:1}.free-controls{order:2}}
+@media(min-width:571px) and (max-width:800px){.ft-player{padding:16px 18px}.ft-player-heading{flex-direction:row;align-items:center;justify-content:space-between;gap:16px}.ft-player-heading h2{position:static;width:auto;height:auto;overflow:visible;clip:auto;font-size:18px;margin-top:2px;overflow-wrap:anywhere}.ft-select{width:auto;flex:0 1 240px}.ft-player-main{grid-template-columns:auto minmax(100px,1fr);gap:8px 18px;align-items:center}.ft-transport .btn:first-child{flex:none;min-width:96px}.ft-volume{grid-column:1/-1;display:flex;align-items:center;gap:18px;max-width:360px}.ft-volume>div{flex:none;gap:14px}.ft-volume input{min-width:80px}.ft-player-bottom{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 20px}}
+@media(max-width:760px){.ft-track-grid{gap:16px}.ft-track-copy{padding:19px}.ft-track-copy h2{font-size:23px}.ft-cover{height:150px}.ft-library-intro{align-items:flex-start;padding:15px}}
+@media(max-width:570px){.ft-track-grid{grid-template-columns:1fr;gap:20px}.ft-cover{height:170px}.ft-track-copy{padding:20px}.ft-description{min-height:0}.ft-library-intro{display:block}.ft-library-intro p{font-size:12px;margin-top:5px}.ft-actions .btn{flex:1 1 100%}.game-music{width:100%}.game-music input{flex:1;width:auto}.ft-player a,.ft-player button,.ft-player input,.ft-player select,.ft-track-card a,.ft-track-card button{scroll-margin-bottom:90px}}

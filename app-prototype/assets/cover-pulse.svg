@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Pulse waveform, geometric record cover</title>
+  <rect width="480" height="480" fill="#eaa0b7"/>
+  <circle cx="240" cy="241" r="155" fill="#f6d4df"/>
+  <g fill="none" stroke="#5b2237" stroke-width="21" stroke-linecap="round">
+    <path d="M45 233v17M84 205v73M123 163v157M162 190v103M201 127v229M240 91v301M279 152v179M318 185v113M357 157v169M396 207v68M435 233v17"/>
+  </g>
+  <path d="M201 237h78" stroke="#eaa0b7" stroke-width="8"/>
+  <g fill="#5b2237" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#5b2237" stroke-width="1"/>
+  <text x="30" y="450" fill="#5b2237" font-family="Arial,sans-serif" font-size="46" font-weight="700">05</text>
+  <g fill="#5b2237"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

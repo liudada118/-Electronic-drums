@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Blue turntable, geometric record cover</title>
+  <rect width="480" height="480" fill="#91bdde"/>
+  <circle cx="218" cy="262" r="162" fill="#1d3d54"/>
+  <g fill="none" stroke="#4c789c" stroke-width="2"><circle cx="218" cy="262" r="143"/><circle cx="218" cy="262" r="127"/><circle cx="218" cy="262" r="111"/></g>
+  <circle cx="218" cy="262" r="64" fill="#e6f0e6"/>
+  <path d="M154 262a64 64 0 0 0 128 0z" fill="#91bdde"/>
+  <circle cx="218" cy="262" r="10" fill="#1d3d54"/>
+  <path d="M398 102v119l-72 87" fill="none" stroke="#e6f0e6" stroke-width="16" stroke-linejoin="round"/>
+  <circle cx="398" cy="102" r="21" fill="#1d3d54"/>
+  <path d="M306 304l24 19 22-27-24-19z" fill="#e6f0e6"/>
+  <g fill="#1d3d54" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#1d3d54" stroke-width="1"/>
+  <text x="30" y="450" fill="#1d3d54" font-family="Arial,sans-serif" font-size="46" font-weight="700">06</text>
+  <g fill="#1d3d54"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

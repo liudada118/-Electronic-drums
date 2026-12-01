@@ -1,0 +1,15 @@
+Pearl Master Studio Pack 1
+Author: enoe
+Source: https://oramics.github.io/sampled/DRUMS/pearl-master-studio/
+License: Creative Commons Attribution 3.0 (CC BY 3.0)
+License URL: https://creativecommons.org/licenses/by/3.0/
+
+Eight of the pack's WAV files are distributed here unchanged:
+crash-01, hihat-closed, kick-01, ride-01, snare-01, tom-01, tom-02, tom-03.
+Checked on 2026-11-16: each file is byte-for-byte identical to the one published at the source above.
+
+Playback only: BEATLAB plays the files as they are. A hit may start a fraction of a millisecond into
+a file where it begins with silence, and its loudness follows the strength of the hit.
+
+These are generic acoustic drum recordings, not the factory sound set of any electronic drum product.
+The "Electric" kit is synthesized in the app and uses no recordings.

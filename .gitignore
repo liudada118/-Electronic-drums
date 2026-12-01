@@ -1,0 +1,21 @@
+# What must not leave this computer, and what is only generated. The sub-folders keep their own .gitignore as well
+# (beatlab-stems: models, input, output; hifive-integration: .state; app-prototype/assets/music: the demo track).
+
+# Credentials and account data
+.env.local
+/account-service/data/
+
+# Contains the internal demo track (tianwailaiwu.mp3), which is not licensed for distribution
+/存档/app-prototype.zip
+
+# Python environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Lock files that Word / WPS leave next to an open document
+~$*
+
+# Superseded export without heading styles (see README); the "-带格式" file replaces it
+/产品文档/PRD-传感器玩具电子鼓-v0.4-飞书导入版.docx

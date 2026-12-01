@@ -1,0 +1,29 @@
+# systemd unit for the BEATLAB account service. Template: NOT tested on a server yet (see deploy/DEPLOY.md).
+# Install as /etc/systemd/system/beatlab-account.service
+[Unit]
+Description=BEATLAB account service
+After=network.target
+
+[Service]
+Type=simple
+User=beatlab
+Group=beatlab
+WorkingDirectory=/opt/beatlab-account
+# Settings (ACCOUNT_ENV=production, ACCOUNT_SECRET, ...) are read from /opt/beatlab-account/.env.local by the service itself.
+ExecStart=/opt/beatlab-account/.venv/bin/python server.py
+Restart=on-failure
+RestartSec=3
+
+# The service only needs its own folder (the database lives in data/).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/beatlab-account/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
