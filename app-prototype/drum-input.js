@@ -15,6 +15,9 @@
 
   const browserSerial = navigator.serial && typeof navigator.serial.requestPort === 'function' ? navigator.serial : null;
   const localSerial = window.BeatLocalSerial && window.BeatLocalSerial.supported ? window.BeatLocalSerial : null;
+  // Web Bluetooth (M2P2 notifications); drum-bluetooth.js is loaded just before this file.
+  const bluetooth = window.BeatBluetooth && window.BeatBluetooth.supported && window.BeatBluetooth.supported() ? window.BeatBluetooth : null;
+  const btClient = bluetooth ? bluetooth.createClient(null, {}) : null;
   const STORE = 'beatlab-sensor';
   const BAUD_RATES = [1000000, 921600, 460800, 230400, 115200];
   const BUFFER_BYTES = 1 << 16;        // the port's read buffer; the default of 255 bytes holds 2.5 ms of data
@@ -35,7 +38,7 @@
   };
   // Stream errors after which the port goes on with a new stream; anything else means the drum is gone.
   const RECOVERABLE = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'];
-  const defaults = Object.assign({}, sensor.DEFAULTS, { baudRate: 1000000, transport: localSerial ? 'local' : 'browser', autoConnect: true, view: 'processed', hold: false, side: 'drum' });
+  const defaults = Object.assign({}, sensor.DEFAULTS, { baudRate: 1000000, transport: localSerial ? 'local' : browserSerial ? 'browser' : 'bluetooth', autoConnect: true, view: 'processed', hold: false, side: 'drum' });
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -63,7 +66,7 @@
     if (Number.isFinite(saved.retriggerMs)) settings.retriggerMs = clamp(saved.retriggerMs, 30, 150);
     if (BAUD_RATES.includes(saved.baudRate)) settings.baudRate = saved.baudRate;
     if (typeof saved.autoConnect === 'boolean') settings.autoConnect = saved.autoConnect;
-    if (saved.transport === 'browser' || (saved.transport === 'local' && localSerial)) settings.transport = saved.transport;
+    if (saved.transport === 'browser' || (saved.transport === 'local' && localSerial) || (saved.transport === 'bluetooth' && bluetooth)) settings.transport = saved.transport;
     if (saved.view === 'raw' || saved.view === 'processed') settings.view = saved.view;
     if (typeof saved.hold === 'boolean') settings.hold = saved.hold;
     if (saved.side === 'drum' || saved.side === 'front') settings.side = saved.side;
@@ -71,7 +74,8 @@
   }
 
   const settings = loadSettings();
-  let serial = settings.transport === 'local' ? localSerial : browserSerial;
+  let serial = settings.transport === 'local' ? localSerial : settings.transport === 'browser' ? browserSerial : null;
+  const transportReady = () => (settings.transport === 'bluetooth' ? !!bluetooth : !!serial);
   let localPorts = [], selectedPath = '', portsMessage = '', portsLoading = false, portsGeneration = 0;
   const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (_) { /* storage full or blocked */ } };
   const msPerByte = () => 10000 / settings.baudRate;       // ten bits on the wire for every byte
@@ -184,9 +188,22 @@
     render();
   }
 
+  // A new connection starts from nothing: no unfinished frame, no strikes from the last time.
+  function resetSession() {
+    overruns = 0;
+    record = new Uint8Array(Math.max(1, Math.ceil(RECORD_SECONDS * settings.baudRate / 10)));
+    recordAt = 0;
+    recordFilled = 0;
+    strikes = [];
+    strikeCount = 0;
+    selected = null;
+    rate.frames = 0; rate.bytes = 0; rate.at = performance.now(); rate.fps = 0; rate.bps = 0;
+  }
+
   // `chosen` is a port the page may already use; without it the browser asks the user to pick one,
   // which only works from a click.
   function connect(chosen) {
+    if (settings.transport === 'bluetooth') return connectBluetooth();
     if (!serial || pendingConnect || closing || port || status === 'connecting' || status === 'connected') return Promise.resolve();
     const run = ++generation;
     manualOff = false;
@@ -219,19 +236,59 @@
       }
       pipeline.reset();
       pipeline.configure({ msPerByte: msPerByte() });
-      overruns = 0;
-      record = new Uint8Array(Math.ceil(RECORD_SECONDS * settings.baudRate / 10));
-      recordAt = 0;
-      recordFilled = 0;
-      strikes = [];
-      strikeCount = 0;
-      selected = null;
-      rate.frames = 0; rate.bytes = 0; rate.at = performance.now(); rate.fps = 0; rate.bps = 0;
+      resetSession();
       setStatus('connected', '');
       loop = readLoop(target);
     })();
     const settled = task.finally(() => { if (pendingConnect === settled) pendingConnect = null; });
     pendingConnect = settled;
+    return settled;
+  }
+
+  // Bluetooth: no port, no baud rate. drum-bluetooth.js opens the chooser from this click, subscribes
+  // to the drum's notifications and turns them into UART frames for the same pipeline.
+  function connectBluetooth() {
+    if (!btClient || pendingConnect || closing || status === 'connecting' || status === 'connected') return Promise.resolve();
+    const run = ++generation;
+    manualOff = false;
+    setStatus('connecting', '');
+    const task = (async () => {
+      try {
+        await btClient.connect({
+          onBytes: (bytes, at) => { if (run === generation) onBytes(bytes, Number.isFinite(at) ? at : performance.now()); },
+          onSixteenBit: () => {
+            if (run === generation) toast('鼓发来的是 16 位压力数据：这里只接收 8 位，请把设备的 BYTES 设为 1。');
+          },
+          onDisconnect: () => { if (run === generation) closeBluetooth('error', '鼓的连接断了。检查电量和配对，再点“连接鼓”。'); },
+        });
+      } catch (error) {
+        if (run !== generation) return;
+        if (error && error.code === 'bleUnsupported') { setStatus('error', '这个浏览器没有蓝牙接口。请用电脑上的 Chrome 或 Edge。'); return; }
+        if (error && error.code === 'bleInsecure') { setStatus('error', '蓝牙只能在 https 或本机地址（127.0.0.1）的页面上使用。'); return; }
+        setStatus('error', (error && error.message) || '蓝牙连接失败，再试一次。');
+        return;
+      }
+      if (run !== generation) { btClient.disconnect(); return; }
+      pipeline.reset();
+      pipeline.configure({ msPerByte: 0 });      // notification times are when the page took them
+      resetSession();
+      setStatus('connected', '');
+    })();
+    const settled = task.finally(() => { if (pendingConnect === settled) pendingConnect = null; });
+    pendingConnect = settled;
+    return settled;
+  }
+
+  function closeBluetooth(finalStatus, text) {
+    if (closing) return closing;
+    ++generation;
+    setStatus('closing', '正在断开鼓，请稍候…');
+    const task = (async () => {
+      try { if (btClient) await btClient.disconnect(); } catch (_) { /* the link is already gone */ }
+      setStatus(finalStatus, text);
+    })();
+    const settled = task.finally(() => { if (closing === settled) closing = null; });
+    closing = settled;
     return settled;
   }
 
@@ -293,13 +350,14 @@
 
   function disconnect() {
     manualOff = true;
+    if (settings.transport === 'bluetooth') return closeBluetooth('idle', '');
     return closeConnection('idle', '');
   }
 
   // A drum the page was allowed to use before is opened without asking: after a reload, and when
-  // it is plugged in again.
+  // it is plugged in again. Bluetooth always asks (the chooser needs a click), so it never does this.
   async function autoConnect(candidate) {
-    if (!serial || !settings.autoConnect || manualOff || pendingConnect || closing || port) return;
+    if (settings.transport === 'bluetooth' || !serial || !settings.autoConnect || manualOff || pendingConnect || closing || port) return;
     const run = generation;
     let target = candidate || null;
     if (!target) {
@@ -360,6 +418,13 @@
   }
 
   function statusLine() {
+    if (settings.transport === 'bluetooth') {
+      if (!bluetooth) return '这个浏览器用不了蓝牙。请在电脑上用 Chrome 或 Edge，通过 https 或 http://127.0.0.1 打开本页面。';
+      if (status === 'connected') return rate.fps > 0 ? `已连接 · 每秒约 ${Math.round(rate.fps)} 帧（蓝牙通知）` : '已连接，正在等鼓的数据…一直没数据的话，确认鼓开着并且已经配对。';
+      if (status === 'connecting') return '正在连接…在浏览器弹出的蓝牙列表里选鼓，再确认。';
+      if (message) return message;
+      return '打开鼓的电源，点“连接鼓”，在浏览器弹出的列表里选它。服务 FFF0、通知 FFF1，不需要波特率。';
+    }
     if (!serial) return '这个浏览器读不了串口。请在电脑上用 Edge 或 Chrome，通过 http://127.0.0.1:8765 打开本页面。';
     if (status === 'connected') {
       if (!(rate.fps > 0)) return '已连接，正在等鼓的数据…一直没有的话，检查波特率。';
@@ -381,11 +446,11 @@
       <div class="sp-layout">
         <div class="sp-connect">
           <p class="sp-status" id="sp-status" role="status"></p>
-          <div class="sp-row sp-transport-row"><label for="sp-transport">连接方式</label><select id="sp-transport"><option value="local" ${localSerial ? '' : 'disabled'}>本机连接（推荐）</option><option value="browser" ${browserSerial ? '' : 'disabled'}>浏览器直连</option></select></div>
+          <div class="sp-row sp-transport-row"><label for="sp-transport">连接方式</label><select id="sp-transport"><option value="local" ${localSerial ? '' : 'disabled'}>本机连接（推荐）</option><option value="browser" ${browserSerial ? '' : 'disabled'}>浏览器直连</option><option value="bluetooth" ${bluetooth ? '' : 'disabled'}>蓝牙连接</option></select></div>
           <p class="hint" id="sp-mode-note"></p>
           <div class="sp-row" id="sp-local-row"><label for="sp-port">串口</label><select id="sp-port"><option value="">选择鼓的串口</option></select><button type="button" class="btn ghost" data-sp="refresh" id="sp-refresh">刷新</button></div>
           <p class="hint" id="sp-port-note" role="status"></p>
-          <div class="sp-row"><label for="sp-baud">波特率</label><select id="sp-baud">${BAUD_RATES.map((value) => `<option value="${value}">${value}</option>`).join('')}</select><button type="button" class="btn" data-sp="connect" id="sp-connect">连接鼓</button></div>
+          <div class="sp-row" id="sp-baud-row"><label for="sp-baud">波特率</label><select id="sp-baud">${BAUD_RATES.map((value) => `<option value="${value}">${value}</option>`).join('')}</select><button type="button" class="btn" data-sp="connect" id="sp-connect">连接鼓</button></div>
         </div>
         <div class="sp-main">
           <h3>传感器数据</h3>
@@ -453,8 +518,11 @@
       else if (target.id === 'sp-transport') {
         if (port || pendingConnect || closing) { render(); return; }
         ++generation; ++portsGeneration; portsLoading = false;
-        settings.transport = target.value === 'local' && localSerial ? 'local' : 'browser';
-        serial = settings.transport === 'local' ? localSerial : browserSerial;
+        const value = target.value;
+        if (value === 'local' && localSerial) settings.transport = 'local';
+        else if (value === 'browser' && browserSerial) settings.transport = 'browser';
+        else if (value === 'bluetooth' && bluetooth) settings.transport = 'bluetooth';
+        serial = settings.transport === 'local' ? localSerial : settings.transport === 'browser' ? browserSerial : null;
         manualOff = true;
         saveSettings(); setStatus('idle', ''); refreshPorts();
       }
@@ -613,21 +681,25 @@
     if (!dialog) return;
     const line = $('#sp-status', dialog);
     line.textContent = statusLine();
-    line.dataset.state = serial ? status : 'error';
+    line.dataset.state = transportReady() ? status : 'error';
     const busy = !!port || status === 'connecting' || status === 'closing';
     const transport = $('#sp-transport', dialog);
     transport.value = settings.transport;
     transport.disabled = busy;
-    $('#sp-mode-note', dialog).textContent = settings.transport === 'local'
-      ? '由当前本机服务连接鼓，页面接收数据。'
-      : 'CH341 在此电脑上曾在接收数据时蓝屏，建议使用本机连接。';
+    $('#sp-mode-note', dialog).textContent = settings.transport === 'bluetooth'
+      ? '通过蓝牙接收鼓的通知（服务 FFF0 / 特征 FFF1），不需要波特率，也不需要插 USB 线。'
+      : settings.transport === 'local'
+        ? '由当前本机服务连接鼓，页面接收数据。'
+        : 'CH341 在此电脑上曾在接收数据时蓝屏，建议使用本机连接。';
     renderPorts();
+    const baudRow = $('#sp-baud-row', dialog);
+    if (baudRow) baudRow.hidden = settings.transport === 'bluetooth';
     const baud = $('#sp-baud', dialog);
     baud.value = String(settings.baudRate);
     baud.disabled = busy;
     const button = $('#sp-connect', dialog);
     button.textContent = port && status === 'error' ? '重试断开' : status === 'connected' ? '断开' : status === 'connecting' ? '正在连接…' : status === 'closing' ? '正在断开…' : '连接鼓';
-    button.disabled = !serial || status === 'connecting' || status === 'closing';
+    button.disabled = !transportReady() || status === 'connecting' || status === 'closing';
     $('#sp-strict', dialog).checked = settings.strict;
     $('#sp-auto', dialog).checked = settings.autoConnect;
     for (const [name, value] of [['View', settings.view], ['Side', settings.side]]) {
@@ -913,12 +985,12 @@
   if (serial) autoConnect();
 
   window.BeatDrumInput = {
-    get supported() { return !!serial; },
+    get supported() { return transportReady(); },
     open: openPanel,
     connect,
     disconnect,
     /** A few words for the pages' own dialog. */
-    statusText: () => (!serial ? '此浏览器不支持' : status === 'connected' ? '已连接' : status === 'connecting' ? '正在连接…' : status === 'closing' ? '正在断开…' : port ? '断开未完成' : status === 'error' ? '已断开' : '未连接'),
+    statusText: () => (!transportReady() ? '此浏览器不支持' : status === 'connected' ? '已连接' : status === 'connecting' ? '正在连接…' : status === 'closing' ? '正在断开…' : port ? '断开未完成' : status === 'error' ? '已断开' : '未连接'),
     /**
      * Where a point of the sensor is in the picture. x, y: a spot inside it that no number, name
      * or outline covers, in canvas pixels. fx, fy: its middle as a share of the picture's width and height.
@@ -933,7 +1005,8 @@
     getState: () => {
       const held = heldStrike();
       return {
-        supported: !!serial, status, message, settings: Object.assign({}, settings), open: !!(dialog && dialog.open),
+        supported: transportReady(), status, message, settings: Object.assign({}, settings), open: !!(dialog && dialog.open),
+        bluetooth: btClient ? btClient.stats() : null,
         stats: Object.assign(pipeline.stats, { framesPerSecond: rate.fps, bytesPerSecond: rate.bps, overruns }),
         levels: Array.from(pipeline.levels), threshold: pipeline.threshold, fullScale: pipeline.fullScale, recordedBytes: recordFilled,
         /** Which strike the picture is held on, or 'live'. */

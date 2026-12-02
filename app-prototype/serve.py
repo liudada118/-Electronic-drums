@@ -37,6 +37,8 @@ def write_log():
 
 class PreviewHandler(SimpleHTTPRequestHandler):
     root = ROOT
+    # Windows' mimetypes knows no .webp; the drum mat artwork is served as image/webp.
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".webp": "image/webp"}
 
     def do_GET(self):
         if handle_drum_get(self):

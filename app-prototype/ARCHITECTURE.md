@@ -1,14 +1,16 @@
 # BEATLAB 原型架构
 
-最后更新于：2026-11-30
+最后更新于：2026-12-02
 
 ## 1. 项目概述与技术栈
 
-本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖华语选曲预览、原创示范跟练、六项闯关、自由演奏及本机记录。当前曲库包含 18 首华语选曲、6 首可跟练的原创短节奏，以及 2 首 CC BY 4.0 完整歌曲：可以看着鼓点提示整曲跟练，也可以不看提示自由跟打。已核验的华语曲目连接 Apple Music 官方试听播放器；华语曲目未开通整曲鼓谱跟练，不构成完整商业曲库。当前使用键盘和触控模拟击打；产品硬件、蓝牙 / USB 协议尚未实现。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
+本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖华语选曲预览、原创示范跟练、六项闯关、自由演奏及本机记录。当前曲库包含 18 首华语选曲、6 首可跟练的原创短节奏，以及 2 首 CC BY 4.0 完整歌曲：可以看着鼓点提示整曲跟练，也可以不看提示自由跟打。已核验的华语曲目连接 Apple Music 官方试听播放器；华语曲目未开通整曲鼓谱跟练，不构成完整商业曲库。当前除了键盘和触控，也可以接传感器鼓演奏：USB 串口（本机服务或浏览器直连）和蓝牙（FFF0/FFF1 通知）都已接进页面；实机延迟与听感尚未验收。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
 
 使用原生 HTML、CSS、JavaScript，无框架、打包步骤或 npm 运行依赖；`serve.py` 使用 Python 标准库提供本机页面与 MP3 字节范围响应。华语试听依赖 Apple Music 官方嵌入播放器及网络。Canvas 2D 绘制谱面，Web Audio 在本机合成声音，`localStorage` 保存少量用户记录。HIFIVE 在线曲库通过本机 8766 服务的受限 API 查询，密钥由该服务读取，前端不保存凭据。原型本身没有数据库；账号和云端的练习记录由独立的账号服务（`../account-service`，本机 8767 端口）提供，只有用户登录之后页面才会访问它。
 
 传感器鼓可以直接插在电脑上用。通过本项目 `serve.py` 访问时，默认由本机 Python 服务使用可选依赖 pyserial 读取 USB 串口，页面通过同源 HTTP 获取原始字节，再完成分帧、数据处理和击打识别。这条路径绕过浏览器的 Web Serial 原生读取；面板保留“浏览器直连”作为兼容选项。已观察到本机 CH341 驱动在浏览器接收数据时蓝屏，本机连接是规避该读取路径的方案，尚未通过真实设备验证能否完全避免驱动蓝屏。
+
+2026-12-02 起面板新增“蓝牙连接”：通过 Web Bluetooth 订阅鼓的 FFF0 服务 / FFF1 通知特征，收到的是 M2P2 记录（固定 PackBits 编码、IEEE CRC32 校验、可选姿态尾部），`drum-bluetooth.js` 把它们还原成与串口相同的 `AA 55 03 99` + 1024 点帧，再进入同一个 `BeatSensor` 流水线。蓝牙不需要波特率，也不经过本机服务；16 位压力记录会被正确解码和校验，但不送进 8 位引擎。真实蓝牙设备的端到端延迟、与 USB 数据的一致性尚未验证。
 
 ## 2. 目录与加载顺序
 
@@ -34,15 +36,17 @@ app-prototype/
 ├── engine.js             BeatEngine 谱面生成与判定
 ├── drum-sensor.js        BeatSensor：传感器鼓的分帧、点位与八个鼓区、数据处理、击打识别（不依赖浏览器）
 ├── drum-input.js         BeatDrumInput：用 Web Serial 读鼓的串口，连接与调试面板，把击打交给 BeatLab.receiveHit
+├── drum-bluetooth.js     BeatBluetooth：Web Bluetooth 读鼓的通知，解出 M2P2 记录并还原 UART 帧
 ├── drum-input.css        传感器鼓面板与状态按钮的样式
 ├── account.js            BeatAccount：可选登录、账号弹窗，三项练习记录跟随账号并与账号服务同步
 ├── account.css           账号按钮与账号弹窗的样式
 ├── assets/cover-*.svg    六张原创曲库封面
 ├── assets/music/        两首官方原始 MP3 与 sources.json 来源/哈希记录
-├── assets/drums/        原声鼓组的八个 WAV 采样与 ATTRIBUTION.txt 署名
+├── assets/drums/        原声鼓组的八个 WAV 采样、ATTRIBUTION.txt 署名和自由演奏鼓面图 drums-face.webp
 ├── tests/engine.test.cjs 谱面生成与判定引擎测试
 ├── tests/full-track-charts.test.cjs 鼓点编排、MP3 帧数校验
 ├── tests/drum-sensor.test.cjs 传感器鼓的分帧、数据处理、击打识别测试，含一段真鼓的数据
+├── tests/bluetooth-m2p2.test.cjs M2P2 解码、PackBits、CRC 与蓝牙客户端测试，不需要浏览器
 ├── tests/fixtures/drum-pc-idle.bin 真鼓 1.2 秒的原始串口数据（2026-11-17 在电脑上抓取，无人敲击）
 ├── tests/account.test.cjs 账号模块测试：服务地址、存储键的切换、同步与数据清洗（不需要浏览器）
 ├── tests/e2e/            浏览器检查、预览服务检查、鼓声与音乐对齐的测量脚本（需 Playwright）
@@ -52,7 +56,7 @@ app-prototype/
 └── ARCHITECTURE.md
 ```
 
-`index.html` 先加载 `styles.css → catalog.css → hifive-catalog.css → full-tracks.css → drum-input.css → account.css`，再通过 `defer` 依次执行 `audio.js → engine.js → catalog.js → hifive-catalog.js → full-tracks-data.js → full-track-charts.js → sync-player.js → full-tracks.js → account.js → app.js → drum-sensor.js → drum-local-serial.js → drum-input.js`。前三个脚本分别公开 `BeatAudio`、`BeatEngine`、`BeatCatalog`，供 `app.js` 使用；`account.js` 公开 `BeatAccount`，必须排在 `app.js` 之前；`engine.js`、`full-track-charts.js` 和 `drum-sensor.js` 同时支持 CommonJS，便于独立测试。改动过的脚本和样式通过 `?v=` 版本号换新地址，避免浏览器沿用旧缓存。本机页面、示范与鼓声资源位于本目录；官方试听在打开歌曲详情后加载外部 iframe，必须联网。建议通过静态 HTTP 服务访问；详情提供官方歌曲页跳转。
+`index.html` 先加载 `styles.css → catalog.css → hifive-catalog.css → full-tracks.css → drum-input.css → account.css`，再通过 `defer` 依次执行 `audio.js → engine.js → catalog.js → hifive-catalog.js → full-tracks-data.js → full-track-charts.js → sync-player.js → full-tracks.js → account.js → app.js → drum-sensor.js → drum-local-serial.js → drum-bluetooth.js → drum-input.js`。前三个脚本分别公开 `BeatAudio`、`BeatEngine`、`BeatCatalog`，供 `app.js` 使用；`account.js` 公开 `BeatAccount`，必须排在 `app.js` 之前；`drum-bluetooth.js` 公开 `BeatBluetooth`，必须排在 `drum-input.js` 之前；`engine.js`、`full-track-charts.js` 和 `drum-sensor.js` 同时支持 CommonJS，便于独立测试。改动过的脚本和样式通过 `?v=` 版本号换新地址，避免浏览器沿用旧缓存。本机页面、示范与鼓声资源位于本目录；官方试听在打开歌曲详情后加载外部 iframe，必须联网。建议通过静态 HTTP 服务访问；详情提供官方歌曲页跳转。
 
 ## 3. 核心模块与数据流
 
@@ -233,6 +237,7 @@ flowchart LR
 `drum-input.js`（`BeatDrumInput`）是浏览器这一侧：
 
 - **连接方式**：默认“本机连接”，面板列出本机可用串口，明确选择后才打开。`drum-local-serial.js` 通过 `/api/drum/` 操作本机服务，串口数据仍进入原有 `BeatSensor` 管线。可显式选择“浏览器直连”，这时才调用 `navigator.serial.requestPort()`；本机 CH341 已观察到这条路径会蓝屏，不能把更换读取方式称为已修复驱动。
+- **蓝牙连接**：选择“蓝牙连接”后，`drum-bluetooth.js` 用 Web Bluetooth 打开设备列表，连接 FFF0 服务、订阅 FFF1 通知；收到的是 M2P2 记录，先按固定 PackBits 解压、校验 IEEE CRC32，再还原成 `AA 55 03 99` + 1024 字节的 UART 帧，交给同一个 `BeatSensor` 管线。不需要波特率，也不经过本机服务。16 位压力记录会被正确解码和校验，但不送进 8 位引擎，面板会提示把设备的 BYTES 设为 1。断开、切换方式或重新连接会清掉半条记录和旧读数。蓝牙只在 https 或本机地址（127.0.0.1）的页面上可用，每次连接都由用户点击授权，所以不自动重连。
 - **生命周期**：连接代次在选择、枚举和打开完成后重新核验；取消后迟到的打开结果必须关闭。停止先取消读取、等读循环释放锁，再关闭端口；关闭未确认时保留会话供重试，不把它伪装成已空闲。
 - **自动连接**：本机模式只尝试上次成功连接且仍存在的串口；没有历史选择时不自动打开设备。浏览器直连模式保持仅在已授权端口唯一时自动打开，并监听浏览器的重新插入事件。本机模式拔插后可刷新列表再手动连接。异步枚举完成后重新核验开关、代次和用户意图，用户断开后不在后台重连。
 - **面板**：从「输入与声音」弹窗里“传感器鼓”一行的「连接与调试」进入。窗口够宽时分栏显示：左边是连接和设置（波特率；只接受完整的帧、底噪扣除；八个区的能量条与门槛、灵敏度、连击间隔；帧率、坏帧与丢弃字节、击打数；自动连接；“保存最近 15 秒的原始数据”，把串口上收到的原始字节下载成 `.bin` 文件），右边是数据监视。窗口窄时上下排列。
@@ -289,7 +294,7 @@ flowchart LR
 
 ## 5. 传感器接入位置
 
-传感器鼓有两条接入路径，最后都调用下面的接口。电脑上，页面自己通过 Web Serial 读鼓（`drum-input.js`，见第 3 节）。手机上，独立的安卓应用 `F:\beatlab-mobile` 把这些页面原样打包，由原生模块读 USB 串口、识别击打并用原生音频发声（见该工程的 README 与 ARCHITECTURE）。
+传感器鼓的几条接入路径最后都调用下面的接口。电脑上，页面可以通过本机服务或 Web Serial 读 USB 串口，也可以选择“蓝牙连接”读 FFF0/FFF1 通知（都在 `drum-input.js` 里，见第 3 节）。手机上，独立的安卓应用 `F:\beatlab-mobile` 把这些页面原样打包，由原生模块读 USB 串口、识别击打并用原生音频发声（见该工程的 README 与 ARCHITECTURE）。
 
 ```js
 // 先在界面开启声音，进入自由演奏或跟练页面，并保持输入启用。
@@ -304,17 +309,19 @@ BeatLab.matRows;     // [[0,1,2],[3,4],[5,6,7]]：鼓垫三排各是哪几条轨
 
 `receiveHit` 校验鼓区（八个标识之一；四鼓版本的 `tom` 仍被接受，按中音通鼓处理，其他名称忽略）并将力度限制在 0.05–1，复用键盘 / 触控的发声与判定流程。可选的 `at` 是击打发生的时刻，使用 `performance.now()` 的时钟，省略时取调用时刻；可选的 `silent: true` 只做鼓面闪动、录制和判定，不让页面再发一次鼓声。两个参数都省略时行为与原来相同。`pause()` 只在跟练进行中且未暂停时生效。`getState` 返回页面、输入开关、音频状态、已在用采样的鼓数 `drumSamples`、录制 / 回放状态、历史数量、曲库总数 `catalogCount`（本地精选与原创示范，当前 24）、可跟练示范数 `readyCount`（当前 6）、官方试听数 `previewCount`、带鼓点提示的完整歌曲数 `guidedTrackCount`（当前 2），当前曲库来源 `librarySource`，以及当前会话的示范 / 暂停状态、时间、判定统计、时长、目标数 `targets`、项目 ID、速度；整曲跟练时还有 `music`（是否接入音频图、音乐位置、播放速度、是否在等待加载）。
 
-`at` 目前只在整曲跟练中参与判定（与键盘、触控事件的时间戳走同一条路径）；示范短曲和闯关仍按调用发生时的音频时钟判定。接口不接受序列号或设备标识，设备协议适配、设备时钟到页面时钟的换算、重复触发过滤及断连处理由调用方负责：浏览器里是 `drum-input.js`，安卓应用里是原生模块，两边的延迟校准都还没有做。传感器的原始读数还需标定成相对击打强弱；当前 0–1 参数不代表物理力值。BLE / USB、原生移动音频和实测延迟仍是独立待开发工作。
+`at` 目前只在整曲跟练中参与判定（与键盘、触控事件的时间戳走同一条路径）；示范短曲和闯关仍按调用发生时的音频时钟判定。接口不接受序列号或设备标识，设备协议适配、设备时钟到页面时钟的换算、重复触发过滤及断连处理由调用方负责：浏览器里是 `drum-input.js`，安卓应用里是原生模块，两边的延迟校准都还没有做。传感器的原始读数还需标定成相对击打强弱；当前 0–1 参数不代表物理力值。蓝牙已接入浏览器页面；蓝牙的实测延迟、与 USB 数据的一致性以及安卓端的蓝牙接入仍未验证。
 
 ## 6. 验证入口
 
 可在本目录执行引擎测试：
 
 ```powershell
-node --test tests/engine.test.cjs tests/full-track-charts.test.cjs tests/drum-sensor.test.cjs
+node --test tests/engine.test.cjs tests/full-track-charts.test.cjs tests/drum-sensor.test.cjs tests/bluetooth-m2p2.test.cjs
 ```
 
 第一个文件针对谱面与判定逻辑（含整曲谱面的展开和分段速度）；第二个文件检查每首歌的鼓点编排是否可演奏（顺序、网格、密度、军鼓位置、停顿处留空），以及 `full-tracks-data.js` 里写的 MP3 帧数、无缝播放标记是否与音频文件一致。内部演示曲目的 MP3 不入库，文件不在时跳过它的文件检查。它们不覆盖真实声音、硬件、移动设备或端到端延迟；浏览器内的实测见 [QA.md](./QA.md)。
+
+第四个文件针对蓝牙：官方 37 字节全零 M2P2 样例必须还原为 1028 字节、1024 个 0、CRC 8C2938CD；另检查 PackBits 的 0x80 / 0xFF 语义、坏 CRC、半条记录、16 位与姿态尾部，以及用假 Web Bluetooth 设备核对订阅、通知转帧、16 位标记和断开清理。
 
 第三个文件针对传感器鼓的数据：字节怎样切成帧（包括缺字节、多字节、数据里恰好出现分隔符、从半帧处接入）、帧的时刻、底噪扣除、击打识别（八个区、连击间隔、串扰、静止负载、中途卡顿），落点的计算（均匀与偏向一侧的受力、已有负载不拉偏结果、只看一个鼓区），并用真鼓的一段数据核对“每一帧都完整、静止时不触发”，以及人为删掉字节后两种分帧规则的差别。
 
@@ -367,6 +374,7 @@ node tests/e2e/account.cjs             # 13 项：注册、登录、记录跟随
 | 2026-11-18 | 本机串口连接与生命周期协调 | 默认复用 serve.py + pyserial 采集，页面用同源二进制流；补充取消、迟到连接清理及关闭失败重试；模拟数据完整链路验证，不代表内核驱动已修复 |
 | 2026-11-30 | 可选的账号登录 | 新增 `account.js`：手机号验证码注册 / 登录、密码登录、我的账号（昵称、密码、退出）、注销账号；右上角的账号入口在手机宽度下也显示。依赖独立的账号服务；不登录时与之前相同 |
 | 2026-11-30 | 练习记录跟随账号 | 登录后收藏、成绩、录音改存账号自己的键，并与账号服务同步；连不上时的改动之后补传；游客记录不上传、不覆盖、不删除 |
+| 2026-12-02 | 自由演奏鼓面与蓝牙连接 | 自由演奏改用工作台附件的鼓面图（2048×1176，八个透明热区覆盖，键盘与点击不变）；传感器面板新增“蓝牙连接”，按 FFF0/FFF1 通知接收 M2P2 记录并还原成原有 UART 帧；16 位记录只解码不演奏。未接实机验证 |
 
 
 ## 8. 更新日志
@@ -409,3 +417,7 @@ node tests/e2e/account.cjs             # 13 项：注册、登录、记录跟随
 | 2026-11-30 | 新增功能 | 新增 `account.js`、`account.css`；`index.html` 加载这两个文件，并新增填写账号服务地址的 `<meta name="beatlab-account-api">`；`app.js` 的 `readStore` / `saveStore` 经账号模块取键，顶栏按钮改为账号入口，文件末尾注册登录状态变化的处理；`app.js` 的版本号改为 20261130.1 |
 | 2026-11-30 | 修复缺陷 | 「我的记录」页的记录标题改为转义输出：记录现在可能来自账号服务，不能再直接拼进页面 |
 | 2026-11-30 | 文档更新 | 新增 `tests/account.test.cjs`（20 项）和 `tests/e2e/account.cjs`（13 项）；原有的单元测试、`test_drum_bridge`、`full-songs.cjs`、`drum-input.cjs`、`drum-local.cjs`、`drum-bridge.cjs`、`serve-check.py` 在改动后重跑（结果见 QA.md）；README、QA 同步 |
+| 2026-12-02 | 新增功能 | 新增 `drum-bluetooth.js`：Web Bluetooth 连接 FFF0/FFF1，M2P2 解码（PackBits、CRC32、姿态尾部）还原 UART 帧接入原流水线；`drum-input.js` 增加“蓝牙连接”方式，16 位记录只解码不进引擎 |
+| 2026-12-02 | 新增功能 | 自由演奏鼓面改用工作台附件 artwork（`assets/drums/drums-face.webp`，2048×1176）：八个透明热区覆盖在图上，原键盘、点击、水波和录制不变 |
+| 2026-12-02 | 修复缺陷 | `serve.py` 为 `.webp` 补 `image/webp` 响应头，避免 Windows 上按 `application/octet-stream` 返回 |
+| 2026-12-02 | 文档更新 | 新增 `tests/bluetooth-m2p2.test.cjs`（11 项）；`tests/e2e/drum-input.cjs` 17 项与相关单元测试重跑通过 |

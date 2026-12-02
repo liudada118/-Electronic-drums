@@ -7,3 +7,24 @@
 @media(max-height:600px) and (min-width:571px){.topbar{height:60px}.page.game-page{padding-top:15px}.stage{height:220px}.game-stats{padding:8px 18px}.game-header{margin-bottom:10px}.game-pad{min-height:44px;padding:5px 3px}.sidebar{padding-top:20px}.nav-label{margin-top:25px}.sidebar-bottom{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}.cover-button:hover img{transform:none}}
 @media(hover:none) and (pointer:coarse){.drum-pad kbd,.game-pad kbd{display:none}}
+/* Free play, 2026-12-02: the drum mat artwork from the workbench attachment. The picture carries the
+   eight zones; every pad is a transparent hotspot over its zone, so the image stays whole and the
+   buttons stay focusable. Positions are percentages of the 2048x1176 picture. */
+.drum-kit{display:block;position:relative;width:100%;max-width:760px;aspect-ratio:2048/1176;margin:22px auto 14px;border-radius:16px;overflow:hidden;background:url("assets/drums/drums-face.webp") center/100% 100% no-repeat}
+.drum-kit .drum-pad{position:absolute;transform:translate(-50%,-50%);width:var(--w);height:var(--h);aspect-ratio:auto;border:0;border-radius:16%;background:transparent;box-shadow:none;filter:none;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;touch-action:manipulation;transition:background .12s ease-out}
+.drum-kit .drum-pad:nth-child(4),.drum-kit .drum-pad:nth-child(5){border-radius:50%}
+.drum-kit .drum-pad:nth-child(1){left:34.75%;top:13.3%;--w:23%;--h:18%}
+.drum-kit .drum-pad:nth-child(2){left:60.6%;top:12.6%;--w:22.5%;--h:17%}
+.drum-kit .drum-pad:nth-child(3){left:85.75%;top:13.3%;--w:23%;--h:18%}
+.drum-kit .drum-pad:nth-child(4){left:37.5%;top:49.2%;--w:26%;--h:45%}
+.drum-kit .drum-pad:nth-child(5){left:77.25%;top:48.8%;--w:27%;--h:47%}
+.drum-kit .drum-pad:nth-child(6){left:34.75%;top:82.5%;--w:23%;--h:18%}
+.drum-kit .drum-pad:nth-child(7){left:60.6%;top:82.1%;--w:22.5%;--h:17%}
+.drum-kit .drum-pad:nth-child(8){left:85.75%;top:82.5%;--w:23%;--h:18%}
+.drum-kit .drum-pad strong{font-size:clamp(10px,1.5vw,15px);color:#eef4fb;text-shadow:0 1px 8px #000,0 0 2px #000}
+.drum-kit .drum-pad span{font-size:clamp(7px,1vw,10px);color:#b9c6d4;letter-spacing:1px;text-shadow:0 1px 6px #000}
+.drum-kit .drum-pad kbd{position:static;margin-top:2px;font-size:clamp(7px,.95vw,10px);color:#9fb6cb;background:#0009;border:1px solid #ffffff2e;border-radius:4px;padding:0 5px;font-family:var(--font)}
+.drum-kit .drum-pad:hover{background:radial-gradient(ellipse at center,#ffffff14 0%,transparent 72%)}
+.drum-kit .drum-pad:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.drum-kit .drum-pad.hit{background:radial-gradient(ellipse at center,color-mix(in srgb,var(--pad-color),transparent 42%) 0%,transparent 72%);filter:none;box-shadow:none}
+@media(hover:none) and (pointer:coarse){.drum-kit .drum-pad kbd{display:none}}
