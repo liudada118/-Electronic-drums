@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from datetime import datetime, timezone
 
 from .config import PHONE
 
@@ -11,9 +12,18 @@ ITEM_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 SHORT_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CODE = re.compile(r"[0-9]{6}")
 WORD = re.compile(r"[A-Za-z]{1,12}")
+HASH = re.compile(r"[0-9a-f]{64}")
+STAMP = re.compile(r"[0-9T:.Z+-]{10,35}")   # an ISO moment, as app.js writes them
+INVITE = re.compile(r"[A-Za-z0-9]{12}")
+PADS = frozenset(("kick", "snare", "hat", "tomHi", "tomMid", "tomLo", "crash", "ride"))
+RATINGS = frozenset(("perfect", "good", "wrong", "extra"))
+DIFFICULTIES = frozenset(("easy", "normal"))
+SPEEDS = (0.75, 1.0, 1.25)
 MAX_FAVORITES = 500
 MAX_HISTORY = 100
 MAX_NOTES = 6000
+MAX_EVENTS = 2000
+MAX_FAV_OPS = 500
 ZERO_WIDTH_JOINER = chr(0x200D)
 
 
@@ -64,15 +74,15 @@ def _bad() -> Invalid:
     return Invalid("invalid_data", "练习数据的格式不正确")
 
 
-def _number(value, low: float, high: float):
+def _number(value, low: float, high: float, bad=_bad):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
-        raise _bad()
+        raise bad()
     return value
 
 
-def _match(value, pattern: re.Pattern) -> str:
+def _match(value, pattern: re.Pattern, bad=_bad) -> str:
     if not isinstance(value, str) or not pattern.fullmatch(value):
-        raise _bad()
+        raise bad()
     return value
 
 
@@ -127,4 +137,116 @@ def recording(value):
     return {"notes": notes, "duration": _number(value.get("duration"), 0, 600)}
 
 
+def _bad_score() -> Invalid:
+    return Invalid("invalid_score", "成绩数据的格式不正确")
+
+
+def _integer(value, low: int, high: int) -> int:
+    # Every counter the judge keeps is a whole number; 87.0 is accepted as 87, 87.5 is not.
+    if isinstance(value, float) and not value.is_integer():
+        raise _bad_score()
+    return int(_number(value, low, high, _bad_score))
+
+
+def _member(value, allowed: frozenset) -> str:
+    if not isinstance(value, str) or value not in allowed:
+        raise _bad_score()
+    return value
+
+
+def item_id(value) -> str:
+    if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+        raise Invalid("invalid_item", "没有这首曲目")
+    return value
+
+
+def score_event(value) -> dict:
+    """One strike as the page's judge recorded it. A miss is not a strike: the service works those out itself.
+    engine.js keeps t as null when a strike had no usable time; it counts as an extra."""
+    if not isinstance(value, dict):
+        raise _bad_score()
+    delta, note_id, when = value.get("deltaMs"), value.get("noteId"), value.get("t")
+    return {
+        "pad": _member(value.get("pad"), PADS),
+        "t": None if when is None else _number(when, 0, 7200, _bad_score),
+        "rating": _member(value.get("rating"), RATINGS),
+        "deltaMs": None if delta is None else _integer(delta, -5000, 5000),
+        "noteId": None if note_id is None else _match(note_id, SHORT_ID, _bad_score),
+    }
+
+
+SCORE_STATS = {"score": 100, "hits": 10000, "perfect": 10000, "good": 10000, "miss": 10000, "wrong": 10000,
+               "extra": 10000, "maxCombo": 10000, "total": 10000}
+
+
+def score_submission(value) -> dict:
+    """A finished run: which chart, every strike in order, the counters the page showed and how long it lasted."""
+    if not isinstance(value, dict):
+        raise _bad_score()
+    events, stats = value.get("events"), value.get("stats")
+    if not isinstance(events, list) or len(events) > MAX_EVENTS or not isinstance(stats, dict):
+        raise _bad_score()
+    speed = _number(value.get("speed"), 0.1, 4, _bad_score)
+    if speed not in SPEEDS:
+        raise _bad_score()
+    return {
+        "itemId": _match(value.get("itemId"), ITEM_ID, _bad_score),
+        "difficulty": _member(value.get("difficulty"), DIFFICULTIES),
+        "speed": float(speed),
+        "chartHash": _match(value.get("chartHash"), HASH, _bad_score),
+        "events": [score_event(event) for event in events],
+        "stats": {name: _integer(stats.get(name), 0, high) for name, high in SCORE_STATS.items()},
+        "duration": _number(value.get("duration"), 0, 7200, _bad_score),
+    }
+
+
+def circle_name(value) -> str:
+    text = " ".join(unicodedata.normalize("NFC", value).split()) if isinstance(value, str) else ""
+    if not 1 <= len(text) <= 30 or _unprintable(text.replace(ZERO_WIDTH_JOINER, "")):
+        raise Invalid("invalid_circle_name", "圈子名称需要 1–30 个字符")
+    return text
+
+
+def invite_code(value) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if not INVITE.fullmatch(text):
+        raise Invalid("invalid_invite_code", "邀请码是 12 位字母或数字")
+    return text
+
+
+def instant(text) -> float | None:
+    """Seconds since 1970 for an ISO moment such as the page's new Date().toISOString(); None if it is no real date."""
+    try:
+        moment = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def timestamp(value):
+    """A moment from the page, written like a history date. None stands for "not given"."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not STAMP.fullmatch(value) or instant(value) is None:
+        raise _bad()
+    return value
+
+
+def fav_ops(value):
+    """Favourite changes made on one device, in the order they were made: an add or a remove of one item, and when."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > MAX_FAV_OPS:
+        raise _bad()
+    ops = []
+    for op in value:
+        if not isinstance(op, dict) or op.get("op") not in ("add", "remove") or op.get("at") is None:
+            raise _bad()
+        ops.append({"id": _match(op.get("id"), ITEM_ID), "op": op["op"], "at": timestamp(op["at"])})
+    return ops
+
+
+# The three records an account keeps, each stored in a column of its own name.
 DATA_FIELDS = {"favorites": favorites, "history": history, "recording": recording}
+# What a page sends alongside them so that two devices merge instead of overwriting each other.
+SYNC_FIELDS = {"favOps": fav_ops, "clearBefore": timestamp, "recUpdatedAt": timestamp}

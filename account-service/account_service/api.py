@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
@@ -63,10 +63,36 @@ class DataUpdate(Strict):
     favorites: Any = None
     history: Any = None
     recording: Any = None
+    favOps: Any = None
+    clearBefore: Any = None
+    recUpdatedAt: Any = None
 
 
 class DeleteRequest(Strict):
     code: str = Field(max_length=16)
+
+
+class ScoreSubmit(Strict):
+    # Numbers and lists are checked by validation.score_submission: pydantic would turn true into 1.0.
+    itemId: str = Field(max_length=80)
+    difficulty: str = Field(max_length=16)
+    speed: Any
+    chartHash: str = Field(max_length=64)
+    events: Any
+    stats: Any
+    duration: Any
+
+
+class BoardToggle(Strict):
+    onBoard: StrictBool  # true or false only: pydantic would read "no" or 0 as an answer
+
+
+class CircleCreate(Strict):
+    name: str = Field(max_length=200)
+
+
+class JoinCircle(Strict):
+    inviteCode: str = Field(max_length=32)
 
 
 def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
@@ -278,6 +304,57 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
     def account_delete(body: DeleteRequest, request: Request, auth: Signed):
         service.delete_account(auth, body.code, client_ip(request))
         return {"ok": True}
+
+    @app.patch("/api/account/board")
+    def account_board(body: BoardToggle, auth: Signed):
+        return {"user": service.toggle_board(auth, body.onBoard)}
+
+    @app.post("/api/scores")
+    def score_submit(body: ScoreSubmit, auth: Signed):
+        return {"score": service.submit_score(auth, body.model_dump())}
+
+    @app.get("/api/leaderboard/{item_id}")
+    def leaderboard(item_id: str, period: Literal["week", "all"] = "all"):
+        return service.get_leaderboard(item_id, period)
+
+    @app.get("/api/leaderboard/{item_id}/me")
+    def leaderboard_me(item_id: str, auth: Signed, period: Literal["week", "all"] = "all"):
+        return {"best": service.get_my_best(auth, item_id, period)}
+
+    @app.post("/api/circles")
+    def circle_create(body: CircleCreate, auth: Signed):
+        return {"circle": service.create_circle(auth, body.name)}
+
+    @app.get("/api/circles")
+    def circles(auth: Signed):
+        return {"circles": service.list_circles(auth)}
+
+    @app.post("/api/circles/join")
+    def circle_join(body: JoinCircle, auth: Signed):
+        return {"circle": service.join_circle(auth, body.inviteCode)}
+
+    @app.get("/api/circles/{circle_id}")
+    def circle(circle_id: int, auth: Signed):
+        return service.get_circle(auth, circle_id)
+
+    @app.delete("/api/circles/{circle_id}")
+    def circle_disband(circle_id: int, auth: Signed):
+        service.disband_circle(auth, circle_id)
+        return {"ok": True}
+
+    @app.delete("/api/circles/{circle_id}/leave")
+    def circle_leave(circle_id: int, auth: Signed):
+        service.leave_circle(auth, circle_id)
+        return {"ok": True}
+
+    @app.delete("/api/circles/{circle_id}/members/{user_id}")
+    def circle_kick(circle_id: int, user_id: int, auth: Signed):
+        service.kick_member(auth, circle_id, user_id)
+        return {"ok": True}
+
+    @app.get("/api/circles/{circle_id}/leaderboard/{item_id}")
+    def circle_leaderboard(circle_id: int, item_id: str, auth: Signed, period: Literal["week", "all"] = "all"):
+        return service.get_circle_leaderboard(auth, circle_id, item_id, period)
 
     @app.get("/api/admin/users")
     def admin_users(auth: Signed, query: Annotated[str, Query(max_length=40)] = "",

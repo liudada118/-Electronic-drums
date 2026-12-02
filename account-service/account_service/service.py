@@ -6,12 +6,13 @@ import json
 import logging
 import math
 import re
+import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from . import validation
+from . import judge, validation
 from .config import Settings
 from .db import Database
 from .security import (hash_password, keyed_digest, mask_phone, new_code, new_token, token_digest, verify_password)
@@ -30,6 +31,13 @@ PASSWORD_FAILURES_PER_IP = 30     # in ten minutes
 MAX_SESSIONS = 10                 # per account; the oldest are signed out
 DATA_BYTES = 256 * 1024           # per stored field
 ACCOUNT_PURPOSES = ("password", "delete")
+PERIODS = ("week", "all")
+BOARD_LIMIT = 100                 # lines on any leaderboard
+INVITE_LENGTH = 12
+INVITE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+INVITE_TRIES = 10
+FAV_LOG_LIMIT = 2000              # favourite changes remembered per account, newest first
+CST = timezone(timedelta(hours=8))
 
 
 class ApiError(Exception):
@@ -58,9 +66,31 @@ def _iso(stamp) -> str | None:
     return None if stamp is None else datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds")
 
 
+def _text(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _not_after(moment: str, now: float) -> float:
+    """A moment a device reported, never later than the service's own clock: a device whose clock runs ahead
+    must not clear plays that have not happened yet or outrank changes made after it."""
+    return min(validation.instant(moment), now)
+
+
+def monday_00_cst(now: float) -> float:
+    """The Monday 00:00 (China standard time) the current week began at, as seconds since 1970. Today counts."""
+    local = datetime.fromtimestamp(now, CST)
+    monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    return monday.timestamp()
+
+
 def _public(row) -> dict:
     return {"id": row["id"], "phone": mask_phone(row["phone"]), "nickname": row["nickname"], "role": row["role"],
-            "hasPassword": bool(row["password_hash"]), "createdAt": _iso(row["created_at"])}
+            "hasPassword": bool(row["password_hash"]), "onBoard": bool(row["on_board"]),
+            "createdAt": _iso(row["created_at"])}
+
+
+def _board_answer(period: str, item_id: str, now: float, entries: list) -> dict:
+    return {"period": period, "itemId": item_id, "updatedAt": _iso(now), "entries": entries}
 
 
 class AccountService:
@@ -312,17 +342,79 @@ class AccountService:
         return {"favorites": stored["favorites"] or [], "history": stored["history"] or [],
                 "recording": stored["recording"], "updatedAt": _iso(row["updated_at"]) if row else None}
 
+    @staticmethod
+    def _merge_favorites(favorites: list, log: dict, ops: list, now: float) -> tuple[list, dict]:
+        """Each item ends up as the latest change to it says, whichever device made that change. The log keeps the
+        latest change per item, so a device that comes back online late cannot undo a newer add or remove."""
+        merged, log = dict.fromkeys(favorites), dict(log)   # dict: an ordered set
+        for op in ops:
+            at = _not_after(op["at"], now)
+            known = log.get(op["id"])
+            if known is not None and at < known["at"]:
+                continue
+            log[op["id"]] = {"op": op["op"], "at": at}
+            if op["op"] == "add":
+                merged.setdefault(op["id"])
+            else:
+                merged.pop(op["id"], None)
+        if len(log) > FAV_LOG_LIMIT:  # the oldest changes are the least likely to meet a late device
+            log = dict(sorted(log.items(), key=lambda item: item[1]["at"], reverse=True)[:FAV_LOG_LIMIT])
+        return list(merged)[:validation.MAX_FAVORITES], log
+
+    @staticmethod
+    def _merge_history(stored: list, incoming: list, clear_before: float | None) -> list:
+        """Both lists, each entry once (by id), newest first, without anything older than the last clear."""
+        entries, seen = [], set()
+        for entry in stored + incoming:
+            if entry["id"] in seen:
+                continue
+            seen.add(entry["id"])
+            if clear_before is None or (validation.instant(entry["date"]) or 0) >= clear_before:
+                entries.append(entry)
+        entries.sort(key=lambda entry: validation.instant(entry["date"]) or 0, reverse=True)  # a date that cannot be read: oldest
+        return entries[:validation.MAX_HISTORY]
+
+    def _merge_data(self, stored: dict, incoming: dict, now: float) -> dict:
+        """Two devices, one account. Favourites merge by their changes, history as a union, the recording by which
+        device saved it later. A record sent without that information (favOps, clearBefore, recUpdatedAt) replaces
+        what was stored, as it always did: a page from before the merge keeps working."""
+        merged = dict(stored)
+        if incoming.get("favOps") is not None:
+            merged["favorites"], merged["fav_ops"] = self._merge_favorites(stored["favorites"] or [], stored["fav_ops"],
+                                                                           incoming["favOps"], now)
+        elif "favorites" in incoming:
+            merged["favorites"] = incoming["favorites"]
+
+        if incoming.get("clearBefore") is not None:
+            # A clear outlives the request that made it: what is older never comes back, from any device.
+            cutoff = _not_after(incoming["clearBefore"], now)
+            merged["clear_before"] = cutoff if stored["clear_before"] is None else max(stored["clear_before"], cutoff)
+            merged["history"] = self._merge_history(stored["history"] or [], incoming.get("history") or [],
+                                                    merged["clear_before"])
+        elif "history" in incoming:
+            merged["history"] = incoming["history"]
+
+        if "recording" in incoming:
+            if incoming.get("recUpdatedAt") is None:  # last write wins, and it is the latest one from now on
+                merged["recording"], merged["rec_updated_at"] = incoming["recording"], now
+            else:
+                saved_at = _not_after(incoming["recUpdatedAt"], now)
+                if stored["rec_updated_at"] is None or saved_at > stored["rec_updated_at"]:
+                    merged["recording"], merged["rec_updated_at"] = incoming["recording"], saved_at
+        return merged
+
     def put_data(self, auth: Auth, raw: dict) -> dict:
-        """Replaces the given fields as a whole; the last write wins."""
+        """Saves what the page sent. Two devices are merged (see _merge_data) instead of the last write winning."""
         if not raw:
             raise ApiError(400, "invalid_request", "没有要保存的内容")
-        texts = {}
+        incoming = {}
         for name, value in raw.items():
-            if name not in validation.DATA_FIELDS:
+            check = validation.DATA_FIELDS.get(name) or validation.SYNC_FIELDS.get(name)
+            if check is None:
                 raise ApiError(400, "invalid_request", "请求内容不符合要求")
-            cleaned = validation.DATA_FIELDS[name](value)
-            texts[name] = None if cleaned is None else json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
-            if texts[name] is not None and len(texts[name].encode("utf-8")) > DATA_BYTES:
+            incoming[name] = check(value)
+            # Merging never grows a record past this: favourites and history keep their caps.
+            if name in validation.DATA_FIELDS and len(_text(incoming[name]).encode("utf-8")) > DATA_BYTES:
                 raise ApiError(413, "data_too_large", "这部分练习数据太大，无法保存")
         now = self.clock()
         user_id = auth.user["id"]
@@ -330,8 +422,16 @@ class AccountService:
             with self.db.tx() as conn:
                 conn.execute("INSERT INTO user_data (user_id, updated_at) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING",
                              (user_id, now))
-                for name, text in texts.items():  # names were checked against DATA_FIELDS above
-                    conn.execute(f"UPDATE user_data SET {name} = ?, updated_at = ? WHERE user_id = ?", (text, now, user_id))
+                row = conn.execute("SELECT * FROM user_data WHERE user_id = ?", (user_id,)).fetchone()
+                stored = {name: None if row[name] is None else json.loads(row[name]) for name in validation.DATA_FIELDS}
+                stored.update(fav_ops=json.loads(row["fav_ops"]) if row["fav_ops"] else {},
+                              clear_before=row["clear_before"], rec_updated_at=row["rec_updated_at"])
+                merged = self._merge_data(stored, incoming, now)
+                conn.execute("UPDATE user_data SET favorites = ?, history = ?, recording = ?, fav_ops = ?, clear_before = ?,"
+                             " rec_updated_at = ?, updated_at = ? WHERE user_id = ?",
+                             (*(None if merged[name] is None else _text(merged[name]) for name in validation.DATA_FIELDS),
+                              _text(merged["fav_ops"]) if merged["fav_ops"] else None, merged["clear_before"],
+                              merged["rec_updated_at"], now, user_id))
         except sqlite3.IntegrityError:  # the account was deleted while this request was on its way
             raise ApiError(401, "unauthorized", "登录已失效，请重新登录") from None
         return {"updatedAt": _iso(now)}
@@ -352,6 +452,215 @@ class AccountService:
                 self._audit(conn, user_id, "account.delete", user_id, now)
         if failure:
             raise failure
+
+    # ---- scores and leaderboards ----------------------------------------------------------------------------
+
+    def submit_score(self, auth: Auth, raw) -> dict:
+        """A finished run counts only after the service plays its strikes through the judge itself."""
+        body = validation.score_submission(raw)
+        item_id, difficulty, speed = body["itemId"], body["difficulty"], body["speed"]
+        # A lesson can share its bare id with a song ('pulse'); the chart the page played tells which one it was.
+        chart, lesson = judge.get_chart(item_id, difficulty, speed), judge.get_lesson_chart(item_id, difficulty, speed)
+        played_lesson = lesson is not None and (chart is None or lesson["hash"] == body["chartHash"])
+        if judge.blacklisted(item_id) or played_lesson or (chart is not None and chart.get("isLesson")):
+            raise ApiError(403, "item_not_ranked", "这首曲目不参加排行榜")
+        if chart is None:
+            raise ApiError(404, "chart_not_found", "没有这份谱面")
+        if body["chartHash"] != chart["hash"]:
+            raise ApiError(400, "chart_mismatch", "谱面与服务器不一致，请刷新后再试")
+        result = judge.rejudge(chart, body["events"], speed, item_id)
+        if abs(result["score"] - body["stats"]["score"]) > 1:
+            raise ApiError(400, "score_mismatch", "成绩核对未通过")
+        if body["duration"] < chart["duration"] * 0.6:
+            raise ApiError(400, "too_short", "演奏时间过短")
+        now = self.clock()
+        with self.db.tx() as conn:
+            score_id = conn.execute(
+                "INSERT INTO score_submissions (user_id, item_id, difficulty, speed, score, hits, perfect, good_, miss,"
+                " wrong, extra, max_combo, total, chart_hash, submitted_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (auth.user["id"], item_id, difficulty, speed, result["score"], result["hits"], result["perfect"],
+                 result["good"], result["miss"], result["wrong"], result["extra"], result["maxCombo"], result["total"],
+                 chart["hash"], now)).lastrowid
+        # The counters of the replay, not the ones the page claimed.
+        return {"id": score_id, "itemId": item_id, "difficulty": difficulty, "speed": speed, "score": result["score"],
+                "hits": result["hits"], "perfect": result["perfect"], "good": result["good"], "miss": result["miss"],
+                "wrong": result["wrong"], "extra": result["extra"], "maxCombo": result["maxCombo"],
+                "total": result["total"], "submittedAt": _iso(now)}
+
+    @staticmethod
+    def _since(period: str, now: float) -> float:
+        if period not in PERIODS:
+            raise ApiError(400, "invalid_period", "榜单周期只能是 week 或 all")
+        return monday_00_cst(now) if period == "week" else 0
+
+    def _board(self, conn, item_id: str, period: str, now: float, circle_id: int | None = None) -> dict:
+        """One line per person, their best run only. A public board leaves out everyone who opted out;
+        a circle board shows every member either way. updatedAt is when this answer was made."""
+        since = self._since(period, now)
+        if judge.blacklisted(item_id):
+            return _board_answer(period, item_id, now, [])
+        # A disabled account is off every board: disabling is how an admin takes down an unsuitable nickname.
+        join, where, params = "", ["s.item_id = ?", "s.submitted_at >= ?", "u.status = 'active'"], [item_id, since]
+        if circle_id is None:
+            where.append("u.on_board = 1")
+        else:
+            join = " JOIN circle_members m ON m.user_id = s.user_id AND m.circle_id = ?"
+            params.insert(0, circle_id)
+        # At the same score, whoever got there first stands higher.
+        rows = conn.execute(
+            "SELECT user_id, nickname, score, hits, max_combo, submitted_at FROM (SELECT s.id, s.user_id, u.nickname,"
+            " s.score, s.hits, s.max_combo, s.submitted_at, ROW_NUMBER() OVER (PARTITION BY s.user_id"
+            " ORDER BY s.score DESC, s.submitted_at, s.id) AS place FROM score_submissions s"
+            " JOIN users u ON u.id = s.user_id" + join + " WHERE " + " AND ".join(where) + ")"
+            " WHERE place = 1 ORDER BY score DESC, submitted_at, id LIMIT ?", (*params, BOARD_LIMIT)).fetchall()
+        entries = [{"rank": rank, "userId": row["user_id"], "nickname": row["nickname"], "score": row["score"],
+                    "hits": row["hits"], "maxCombo": row["max_combo"], "submittedAt": _iso(row["submitted_at"])}
+                   for rank, row in enumerate(rows, 1)]
+        return _board_answer(period, item_id, now, entries)
+
+    def get_leaderboard(self, item_id, period: str = "all") -> dict:
+        """The public board. Anyone may read it; players who opted out are not on it."""
+        item_id = validation.item_id(item_id)
+        with self.db.tx(write=False) as conn:
+            return self._board(conn, item_id, period, self.clock())
+
+    def get_my_best(self, auth: Auth, item_id, period: str = "all") -> dict | None:
+        """The player's own best, on or off the public board."""
+        item_id = validation.item_id(item_id)
+        since = self._since(period, self.clock())
+        row = None
+        if not judge.blacklisted(item_id):
+            with self.db.tx(write=False) as conn:
+                row = conn.execute(
+                    "SELECT * FROM score_submissions WHERE user_id = ? AND item_id = ? AND submitted_at >= ?"
+                    " ORDER BY score DESC, submitted_at, id LIMIT 1", (auth.user["id"], item_id, since)).fetchone()
+        if row is None:
+            return None
+        return {"score": row["score"], "hits": row["hits"], "maxCombo": row["max_combo"],
+                "difficulty": row["difficulty"], "speed": row["speed"], "submittedAt": _iso(row["submitted_at"])}
+
+    def toggle_board(self, auth: Auth, on_board: bool) -> dict:
+        with self.db.tx() as conn:
+            conn.execute("UPDATE users SET on_board = ? WHERE id = ?", (1 if on_board else 0, auth.user["id"]))
+            user = conn.execute("SELECT * FROM users WHERE id = ?", (auth.user["id"],)).fetchone()
+        return _public(user)
+
+    # ---- circles --------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _invite_code() -> str:
+        return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LENGTH))
+
+    @staticmethod
+    def _circle_view(row, members: int) -> dict:
+        return {"id": row["id"], "name": row["name"], "ownerId": row["owner_id"], "inviteCode": row["invite_code"],
+                "memberCount": members, "createdAt": _iso(row["created_at"])}
+
+    @staticmethod
+    def _circle(conn, circle_id: int):
+        row = conn.execute("SELECT * FROM circles WHERE id = ?", (circle_id,)).fetchone()
+        if row is None:
+            raise ApiError(404, "circle_not_found", "没有这个圈子")
+        return row
+
+    @staticmethod
+    def _members(conn, circle_id: int) -> int:
+        return conn.execute("SELECT COUNT(*) FROM circle_members WHERE circle_id = ?", (circle_id,)).fetchone()[0]
+
+    @staticmethod
+    def _member_of(conn, circle, user_id: int) -> bool:
+        return circle["owner_id"] == user_id or conn.execute(
+            "SELECT 1 FROM circle_members WHERE circle_id = ? AND user_id = ?", (circle["id"], user_id)).fetchone() is not None
+
+    def _require_member(self, conn, circle, user_id: int) -> None:
+        if not self._member_of(conn, circle, user_id):
+            raise ApiError(403, "not_member", "你还不在这个圈子里")
+
+    @staticmethod
+    def _require_owner(circle, user_id: int) -> None:
+        if circle["owner_id"] != user_id:
+            raise ApiError(403, "not_owner", "只有圈子的创建者可以这样做")
+
+    def create_circle(self, auth: Auth, name) -> dict:
+        name, now, user_id = validation.circle_name(name), self.clock(), auth.user["id"]
+        with self.db.tx() as conn:
+            for _ in range(INVITE_TRIES):
+                invite_code = self._invite_code()
+                taken = conn.execute("SELECT 1 FROM circles WHERE invite_code = ?", (invite_code,)).fetchone()
+                if taken is not None:
+                    continue
+                circle_id = conn.execute("INSERT INTO circles (name, owner_id, invite_code, created_at) VALUES (?, ?, ?, ?)",
+                                         (name, user_id, invite_code, now)).lastrowid
+                conn.execute("INSERT INTO circle_members (circle_id, user_id, joined_at) VALUES (?, ?, ?)",
+                             (circle_id, user_id, now))  # the creator is a member from the start
+                row = conn.execute("SELECT * FROM circles WHERE id = ?", (circle_id,)).fetchone()
+                return self._circle_view(row, 1)
+        raise ApiError(500, "server_error", "服务出错了，请稍后再试")
+
+    def list_circles(self, auth: Auth) -> list:
+        user_id = auth.user["id"]
+        with self.db.tx(write=False) as conn:
+            rows = conn.execute(
+                "SELECT c.*, (SELECT COUNT(*) FROM circle_members m WHERE m.circle_id = c.id) AS members FROM circles c"
+                " WHERE c.owner_id = ? OR c.id IN (SELECT circle_id FROM circle_members WHERE user_id = ?)"
+                " ORDER BY c.id", (user_id, user_id)).fetchall()
+        return [self._circle_view(row, row["members"]) for row in rows]
+
+    def join_circle(self, auth: Auth, invite_code) -> dict:
+        code, now, user_id = validation.invite_code(invite_code), self.clock(), auth.user["id"]
+        with self.db.tx() as conn:
+            circle = conn.execute("SELECT * FROM circles WHERE invite_code = ?", (code,)).fetchone()
+            if circle is None:
+                raise ApiError(404, "circle_not_found", "没有这个邀请码")
+            # Joining twice is not an error: the same answer, with one membership.
+            conn.execute("INSERT INTO circle_members (circle_id, user_id, joined_at) VALUES (?, ?, ?)"
+                         " ON CONFLICT (circle_id, user_id) DO NOTHING", (circle["id"], user_id, now))
+            return self._circle_view(circle, self._members(conn, circle["id"]))
+
+    def get_circle(self, auth: Auth, circle_id: int) -> dict:
+        with self.db.tx(write=False) as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_member(conn, circle, auth.user["id"])
+            members = self._members(conn, circle_id)
+            rows = conn.execute(
+                "SELECT m.user_id, u.nickname, m.joined_at FROM circle_members m JOIN users u ON u.id = m.user_id"
+                " WHERE m.circle_id = ? ORDER BY m.joined_at, m.user_id", (circle_id,)).fetchall()
+        return {"circle": self._circle_view(circle, members),
+                "members": [{"userId": row["user_id"], "nickname": row["nickname"], "joinedAt": _iso(row["joined_at"])}
+                            for row in rows]}
+
+    def disband_circle(self, auth: Auth, circle_id: int) -> None:
+        with self.db.tx() as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_owner(circle, auth.user["id"])
+            conn.execute("DELETE FROM circles WHERE id = ?", (circle_id,))  # its members go with it (cascade)
+
+    def leave_circle(self, auth: Auth, circle_id: int) -> None:
+        with self.db.tx() as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_member(conn, circle, auth.user["id"])
+            if circle["owner_id"] == auth.user["id"]:
+                raise ApiError(400, "owner_cannot_leave", "创建者不能退出圈子，只能解散")
+            conn.execute("DELETE FROM circle_members WHERE circle_id = ? AND user_id = ?", (circle_id, auth.user["id"]))
+
+    def kick_member(self, auth: Auth, circle_id: int, target_user_id: int) -> None:
+        with self.db.tx() as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_owner(circle, auth.user["id"])
+            if target_user_id == circle["owner_id"]:
+                raise ApiError(400, "cannot_kick_owner", "创建者不能移出自己")
+            removed = conn.execute("DELETE FROM circle_members WHERE circle_id = ? AND user_id = ?",
+                                   (circle_id, target_user_id)).rowcount
+            if not removed:
+                raise ApiError(404, "member_not_found", "这个人不在圈子里")
+
+    def get_circle_leaderboard(self, auth: Auth, circle_id: int, item_id, period: str = "all") -> dict:
+        item_id = validation.item_id(item_id)
+        with self.db.tx(write=False) as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_member(conn, circle, auth.user["id"])
+            return self._board(conn, item_id, period, self.clock(), circle_id)
 
     # ---- admin ---------------------------------------------------------------------------------------------
 

@@ -262,10 +262,14 @@
     }).sort(function (a, b) { return a.note.time - b.note.time; });
     var total = entries.length;
     var counts;
+    // Every strike in the order it was judged (hits, wrong zones and extras; misses are not strikes). The
+    // account service plays them through its own judge before a submitted score counts.
+    var strikes;
 
     function reset() {
       entries.forEach(function (entry) { entry.state = 'pending'; });
       counts = { hits: 0, perfect: 0, good: 0, miss: 0, wrong: 0, extra: 0, combo: 0, maxCombo: 0 };
+      strikes = [];
     }
 
     function event(rating, entry, delta) {
@@ -291,6 +295,17 @@
       return chosen;
     }
 
+    function strike(pad, time, result) {
+      strikes.push({
+        pad: pad,
+        t: Number.isFinite(time) ? time : null,
+        rating: result.rating,
+        deltaMs: result.deltaMs,
+        noteId: result.note && result.note.id != null ? String(result.note.id) : null
+      });
+      return result;
+    }
+
     function hit(pad, time, velocity) {
       // Velocity is intentionally excluded from score until sensor calibration is verified.
       void velocity;
@@ -303,17 +318,17 @@
         counts[rating] += 1;
         counts.combo += 1;
         counts.maxCombo = Math.max(counts.maxCombo, counts.combo);
-        return event(rating, target, delta);
+        return strike(pad, time, event(rating, target, delta));
       }
       var wrongTarget = Number.isFinite(time) ? nearest(time, pad, false) : null;
       counts.combo = 0;
       if (wrongTarget) {
         wrongTarget.state = 'wrong';
         counts.wrong += 1;
-        return event('wrong', wrongTarget, time - wrongTarget.note.time);
+        return strike(pad, time, event('wrong', wrongTarget, time - wrongTarget.note.time));
       }
       counts.extra += 1;
-      return event('extra', null, null);
+      return strike(pad, time, event('extra', null, null));
     }
 
     function update(time) {
@@ -339,7 +354,11 @@
     }
 
     reset();
-    return { hit: hit, update: update, stats: stats, reset: reset };
+    return {
+      hit: hit, update: update, stats: stats, reset: reset,
+      // A copy each time: the record of a run cannot be changed from outside.
+      get _events() { return strikes.map(function (s) { return Object.assign({}, s); }); }
+    };
   }
 
   return {
