@@ -155,7 +155,8 @@ SECRET = "s" * 40
       "ACCOUNT_ALLOWED_ORIGINS": "http://app.example.com"}, "https"),
     ({"ACCOUNT_HOST": "0.0.0.0"}, "回环"),                                                               # development stays on this machine
     ({"ACCOUNT_ENV": "staging"}, "ACCOUNT_ENV"),
-    ({"ACCOUNT_SMS_MODE": "aliyun"}, "ACCOUNT_SMS_MODE"),
+    ({"ACCOUNT_SMS_MODE": "twilio"}, "ACCOUNT_SMS_MODE"),                                                # unknown channel
+    ({"ACCOUNT_SMS_MODE": "aliyun"}, "ALIYUN_"),                                                         # aliyun needs its four settings
     ({"ACCOUNT_ADMIN_PHONES": "13800000000,12345"}, "12345"),
     ({"ACCOUNT_ALLOWED_ORIGINS": "*"}, "来源"),
     ({"ACCOUNT_ALLOWED_ORIGINS": "https://app.example.com/path"}, "来源"),

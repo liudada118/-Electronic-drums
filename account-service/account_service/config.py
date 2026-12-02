@@ -14,10 +14,11 @@ PHONE = re.compile(r"1[3-9]\d{9}")
 KEYS = (
     "ACCOUNT_ENV", "ACCOUNT_HOST", "ACCOUNT_PORT", "ACCOUNT_DB_PATH", "ACCOUNT_SECRET", "ACCOUNT_SMS_MODE",
     "ACCOUNT_ADMIN_PHONES", "ACCOUNT_ALLOWED_ORIGINS", "ACCOUNT_TRUST_PROXY", "ACCOUNT_SESSION_DAYS",
+    "ALIYUN_ACCESS_KEY_ID", "ALIYUN_ACCESS_KEY_SECRET", "ALIYUN_SIGN_NAME", "ALIYUN_TEMPLATE_CODE",
 )
 DEFAULT_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
-# demo: the code is logged and also handed back to the page. console: the code is only logged.
-SMS_MODES = ("demo", "console")
+# demo: the code is logged and also handed back to the page. console: the code is only logged. aliyun: real SMS.
+SMS_MODES = ("demo", "console", "aliyun")
 
 
 class ConfigError(Exception):
@@ -36,6 +37,10 @@ class Settings:
     allowed_origins: tuple = DEFAULT_ORIGINS
     trust_proxy: bool = False
     session_days: int = 30
+    aliyun_access_key_id: str = ""
+    aliyun_access_key_secret: str = ""
+    aliyun_sign_name: str = ""
+    aliyun_template_code: str = ""
 
     @property
     def production(self) -> bool:
@@ -121,9 +126,17 @@ def load_settings(environ=None, env_file: Path | None = ROOT / ".env.local") -> 
 
     sms_mode = get("ACCOUNT_SMS_MODE", "demo")
     if sms_mode not in SMS_MODES:
-        raise ConfigError(f"ACCOUNT_SMS_MODE 只能是 {' / '.join(SMS_MODES)}（真实短信通道尚未接入）")
+        raise ConfigError(f"ACCOUNT_SMS_MODE 只能是 {' / '.join(SMS_MODES)}")
     if production and sms_mode == "demo":
         raise ConfigError("生产环境不能使用演示模式：演示模式会把验证码直接返回给页面。内部测试请改用 ACCOUNT_SMS_MODE=console")
+
+    aliyun_access_key_id = get("ALIYUN_ACCESS_KEY_ID")
+    aliyun_access_key_secret = get("ALIYUN_ACCESS_KEY_SECRET")
+    aliyun_sign_name = get("ALIYUN_SIGN_NAME")
+    aliyun_template_code = get("ALIYUN_TEMPLATE_CODE")
+    if sms_mode == "aliyun":
+        if not all([aliyun_access_key_id, aliyun_access_key_secret, aliyun_sign_name, aliyun_template_code]):
+            raise ConfigError("阿里云短信需要配置：ALIYUN_ACCESS_KEY_ID、ALIYUN_ACCESS_KEY_SECRET、ALIYUN_SIGN_NAME、ALIYUN_TEMPLATE_CODE")
 
     admin_phones = frozenset(part.strip() for part in get("ACCOUNT_ADMIN_PHONES").split(",") if part.strip())
     for phone in admin_phones:
@@ -140,4 +153,6 @@ def load_settings(environ=None, env_file: Path | None = ROOT / ".env.local") -> 
         env=env, host=host, port=port, db_path=db_path, secret=_secret(get("ACCOUNT_SECRET"), db_path, production),
         sms_mode=sms_mode, admin_phones=admin_phones, allowed_origins=origins,
         trust_proxy=get("ACCOUNT_TRUST_PROXY", "0").lower() in ("1", "true", "yes"), session_days=session_days,
+        aliyun_access_key_id=aliyun_access_key_id, aliyun_access_key_secret=aliyun_access_key_secret,
+        aliyun_sign_name=aliyun_sign_name, aliyun_template_code=aliyun_template_code,
     )
