@@ -36,7 +36,22 @@ function fakeService(routes = {}) {
     const route = state.routes[`${call.method} ${call.path}`];
     if (route) return reply(...route(call));
     if (call.path === '/api/account/data' && call.method === 'GET') return reply(200, { ...(stale || state.data), updatedAt: null });
-    if (call.path === '/api/account/data' && call.method === 'PUT') { Object.assign(state.data, call.body); return reply(200, { updatedAt: 'now' }); }
+    if (call.path === '/api/account/data' && call.method === 'PUT') {
+      // Merged the way the real service merges: per-item favourite changes, a clear that survives, the newer recording.
+      const body = call.body, data = state.data;
+      if (Array.isArray(body.favOps)) {
+        const set = new Set(Array.isArray(data.favorites) ? data.favorites : []);
+        body.favOps.forEach(op => { if (op.op === 'add') set.add(op.id); else set.delete(op.id); });
+        data.favorites = [...set];
+      } else if ('favorites' in body) data.favorites = body.favorites;
+      if ('clearBefore' in body) {
+        const cut = Date.parse(body.clearBefore) || 0, byId = new Map();
+        [...(data.history || []), ...(body.history || [])].forEach(entry => { if (!byId.has(entry.id)) byId.set(entry.id, entry); });
+        data.history = [...byId.values()].filter(entry => (Date.parse(entry.date) || 0) >= cut);
+      } else if ('history' in body) data.history = body.history;
+      if ('recording' in body) data.recording = body.recording;
+      return reply(200, { updatedAt: 'now' });
+    }
     if (call.path === '/api/account') return reply(200, { user: ALICE });
     if (call.path === '/api/auth/login') return reply(200, { token: 'token-alice', user: ALICE, isNew: true });
     if (call.path === '/api/auth/logout') return reply(200, { ok: true });
@@ -136,7 +151,9 @@ test('a saved change is uploaded once, after a pause, with the token', async () 
   await flushTimers();
   const puts = service.calls.filter(call => call.method === 'PUT');
   assert.equal(puts.length, 1);
-  assert.deepEqual(puts[0].body, { favorites: ['song-a', 'song-b'] }, 'only the record that changed');
+  assert.deepEqual(puts[0].body.favOps.map(op => [op.id, op.op]), [['song-a', 'add'], ['song-b', 'add']], 'only the record that changed, as per-item changes');
+  assert.ok(puts[0].body.favOps.every(op => typeof op.at === 'string' && op.at.length >= 20), 'each change carries its moment');
+  assert.equal('favorites' in puts[0].body, false, 'the whole list is not sent once the account is known');
   assert.equal(puts[0].auth, 'Bearer token-alice');
   assert.equal(core.syncState, 'idle');
   assert.equal(core.pending, false);
@@ -176,7 +193,7 @@ test('a record edited while its upload is on the way is sent again', async () =>
   assert.equal(await upload, false, 'not everything has been sent yet');
   assert.equal(core.pending, true);
   await flushTimers();
-  assert.deepEqual(service.calls.filter(call => call.method === 'PUT').map(call => call.body.favorites), [['one'], ['one', 'two']]);
+  assert.deepEqual(service.calls.filter(call => call.method === 'PUT').map(call => call.body.favOps.map(op => op.id)), [['one'], ['one', 'two']]);
   assert.equal(core.pending, false);
   assert.equal(core.syncState, 'idle');
 });
@@ -191,7 +208,8 @@ test('an answer that was already on its way does not undo an edit made in the me
   await new Promise(resolve => setImmediate(resolve));
   save('beatlab-favs', ['new']);                          // edited here while that request is out ...
   await flushTimers();                                    // ... and uploaded before the old answer arrives
-  assert.deepEqual(service.state.data.favorites, ['new']);
+  // The two are merged, not replaced: this device only knew the empty list, so its 'new' is added to 'old'.
+  assert.deepEqual(service.state.data.favorites, ['old', 'new']);
   assert.equal(core.pending, false);
   release();
   await refreshed;

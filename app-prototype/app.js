@@ -385,7 +385,7 @@
       case'replay':await replay();break;
       case'reset-search':state.query='';state.filter='全部';state.artist='全部歌手';render();break;
       case'clear-history':showDialog(`<div class="dialog-top"><h2 id="dialog-title">${window.BeatAccount?.user?'清空这个账号的演奏记录？':'清空本机演奏记录？'}</h2></div><p class="device-copy">${window.BeatAccount?.user?'云端保存的演奏记录也会清空。':''}收藏和自由演奏录音会保留。</p><div class="dialog-footer"><button class="btn secondary" data-action="close-dialog">保留记录</button><button class="btn" data-action="confirm-clear">清空记录</button></div>`);break;
-      case'confirm-clear':state.history=[];saveStore('beatlab-history',[]);closeDialog();render();break;
+      case'confirm-clear':state.history=[];window.BeatAccount?.dataCleared?.('beatlab-history');saveStore('beatlab-history',[]);closeDialog();render();break;
     }
   });
   document.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-pad]');if(!b||$('#dialog').open)return;e.preventDefault();const v=e.pointerType==='pen'&&e.pressure>0?e.pressure:(e.shiftKey?1:state.strength);hitPad(b.dataset.pad,v,e.timeStamp);});

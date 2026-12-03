@@ -262,8 +262,8 @@
     }).sort(function (a, b) { return a.note.time - b.note.time; });
     var total = entries.length;
     var counts;
-    // Every strike in the order it was judged (hits, wrong zones and extras; misses are not strikes). The
-    // account service plays them through its own judge before a submitted score counts.
+    // Every strike in the order it was judged (hits, wrong zones, extras and the notes the clock left
+    // behind as misses). The account service plays them through its own judge before a submitted score counts.
     var strikes;
 
     function reset() {
@@ -339,7 +339,7 @@
           entry.state = 'miss';
           counts.miss += 1;
           counts.combo = 0;
-          misses.push(event('miss', entry, time - entry.note.time));
+          misses.push(strike(entry.note.pad, entry.note.time, event('miss', entry, time - entry.note.time)));
         }
       });
       return misses;

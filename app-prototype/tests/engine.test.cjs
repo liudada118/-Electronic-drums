@@ -175,11 +175,12 @@ test('the strike record is a copy, and a reset starts it over', () => {
   assert.equal(judge._events.length, 1);
 });
 
-test('the strike record survives the missed notes of update', () => {
+test('the strike record carries the missed notes too, so slow input is judged the same way on the service', () => {
   const judge = createJudge([note('a', 'kick', 0), note('b', 'snare', 1)]);
   judge.hit('kick', 0);
-  assert.equal(judge.update(1.2).length, 1);   // the snare is missed: a miss is not a strike
-  assert.deepEqual(judge._events.map(e => [e.rating, e.noteId]), [['perfect', 'a']]);
+  assert.equal(judge.update(1.2).length, 1);   // the snare is missed
+  assert.deepEqual(judge._events.map(e => [e.rating, e.noteId]), [['perfect', 'a'], ['miss', 'b']]);
+  assert.equal(judge._events[1].t, 1);         // a miss stands at the note's own time
 });
 
 const song = {

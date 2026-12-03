@@ -235,7 +235,7 @@ def test_submitting_needs_a_session(env):
     {**submission("sunset", "easy", 1.0, SUNSET), "itemId": "../../etc"},
     {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "cowbell", "t": 1, "rating": "good"}]},
     {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": -1, "rating": "good"}]},
-    {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": 1, "rating": "miss"}]},
+    {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": 1, "rating": "bogus"}]},
     {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": 1, "rating": "good", "deltaMs": 9000}]},
     {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": 1, "rating": "good", "noteId": "a b"}]},
     {**submission("sunset", "easy", 1.0, SUNSET), "events": [{"pad": "kick", "t": 1, "rating": "good"}] * 2001},

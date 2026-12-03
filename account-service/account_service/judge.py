@@ -75,6 +75,7 @@ def rejudge(chart: dict, events, speed: float, item_id: str) -> dict:
     notes = sorted(chart["notes"], key=lambda note: note["time"])   # stable, as Array.prototype.sort is
     times = [note["time"] for note in notes]
     state = ["pending"] * len(notes)
+    by_id = {note.get("id"): index for index, note in enumerate(notes)}
     counts = {"hits": 0, "perfect": 0, "good": 0, "miss": 0, "wrong": 0, "extra": 0, "combo": 0, "maxCombo": 0}
     passed = 0           # notes before this index have been through update(): a miss is never taken back
     clock = -math.inf    # the latest time update() has seen
@@ -91,6 +92,15 @@ def rejudge(chart: dict, events, speed: float, item_id: str) -> dict:
         return chosen
 
     for event in events:
+        if event["rating"] == "miss":
+            # The page's clock left this note behind (slow sensor input included). The page knows when its own
+            # frames ran; the service does not, so the miss is carried in the strike list and applied as given.
+            index = by_id.get(event.get("noteId"))
+            if index is not None and state[index] == "pending":
+                state[index] = "miss"
+                counts["miss"] += 1
+                counts["combo"] = 0
+            continue
         pad, time = event["pad"], event["t"]
         if time is None:   # engine.js: a strike without a usable time finds no note
             counts["combo"] = 0

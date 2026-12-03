@@ -127,7 +127,12 @@
     const dirtyKey = () => cacheKey(session.user.id, 'dirty');
     function dirty() { const list = session ? parse(get(dirtyKey()), []) : []; return Array.isArray(list) ? list.filter(name => NAMES.includes(name)) : []; }
     function setDirty(list) { if (list.length) set(dirtyKey(), JSON.stringify(list)); else remove(dirtyKey()); }
-    function forget(id) { NAMES.concat('dirty').forEach(name => remove(cacheKey(id, name))); }
+    // What this device last knew of the account: the favourites it shares with the service, when history was last
+    // cleared, and when the recording was last saved. Two devices merge by these instead of overwriting each other.
+    const metaKey = () => cacheKey(session.user.id, 'meta');
+    function known() { const saved = parse(get(metaKey()), null); return saved && typeof saved === 'object' ? saved : {}; }
+    function setKnown(patch) { if (session) set(metaKey(), JSON.stringify(Object.assign(known(), patch))); }
+    function forget(id) { NAMES.concat('dirty', 'meta').forEach(name => remove(cacheKey(id, name))); }
     function forgetOthers(keep) {
       const doomed = [];
       try {
@@ -190,9 +195,34 @@
       if (!session) return true;
       const names = dirty();
       if (!names.length) { setSync('idle'); return true; }
-      const owner = session, seen = {}, body = {};
-      names.forEach(name => { seen[name] = revisions[name]; body[name] = readLocal(name); });
+      const owner = session, seen = {}, body = {}, state = known(), stamp = new Date().toISOString();
+      names.forEach(name => { seen[name] = revisions[name]; });
       const unchanged = name => names.includes(name) && revisions[name] === seen[name];
+      let sentRecordingAt = null;
+      if (names.includes('favorites')) {
+        const list = readLocal('favorites'), base = Array.isArray(state.favs) ? state.favs : null;
+        if (base) {
+          // Only what changed, each favourite with the moment it changed: a slow device cannot undo a newer change.
+          const before = new Set(base), after = new Set(list), ops = [];
+          list.forEach(id => { if (!before.has(id)) ops.push({ id, op: 'add', at: stamp }); });
+          base.forEach(id => { if (!after.has(id)) ops.push({ id, op: 'remove', at: stamp }); });
+          if (ops.length) body.favOps = ops;
+        } else body.favorites = list;   // the first sync after an upgrade: the whole list, as before
+      }
+      if (names.includes('history')) {
+        body.history = readLocal('history');
+        body.clearBefore = state.clearedAt || '1970-01-01T00:00:00.000Z';
+      }
+      if (names.includes('recording')) {
+        sentRecordingAt = state.recAt || stamp;
+        body.recording = readLocal('recording');
+        body.recUpdatedAt = sentRecordingAt;
+      }
+      if (!Object.keys(body).length) {   // added and removed again before it was sent: nothing to upload
+        setDirty(dirty().filter(name => !unchanged(name)));
+        setSync('idle');
+        return true;
+      }
       setSync('syncing');
       const run = (async () => {
         try {
@@ -205,6 +235,10 @@
           return false;
         }
         if (session !== owner) return false;
+        const patch = {};
+        if (names.includes('favorites') && unchanged('favorites')) patch.favs = readLocal('favorites');
+        if (sentRecordingAt) patch.recAt = sentRecordingAt;
+        if (Object.keys(patch).length) setKnown(patch);
         const rest = dirty().filter(name => !unchanged(name));   // edited again while the request was on its way
         setDirty(rest);
         if (rest.length) { setSync('pending'); schedulePush(800); return false; }
@@ -227,6 +261,7 @@
       if (session !== owner) return false;
       const pending = dirty();
       NAMES.forEach(name => { if (!pending.includes(name) && revisions[name] === seen[name]) writeLocal(name, sanitize[name](data[name])); });
+      if (!pending.includes('favorites') && revisions.favorites === seen.favorites) setKnown({ favs: sanitize.favorites(data.favorites) });
       setSync(pending.length ? 'pending' : 'idle');
       emit('data');
       return true;
@@ -261,10 +296,17 @@
         const name = FIELDS[key];
         if (!session || !name) return;
         revisions[name] += 1;
+        if (name === 'recording') setKnown({ recAt: new Date().toISOString() });
         const list = dirty();
         if (!list.includes(name)) setDirty(list.concat(name));
         setSync('pending');
         schedulePush(800);
+      },
+      // The page cleared a record. The clear travels with the next upload, so an older entry on another device
+      // cannot come back; favourites and the recording are kept.
+      dataCleared(key) {
+        if (!session || FIELDS[key] !== 'history') return;
+        setKnown({ clearedAt: new Date().toISOString() });
       },
       async config() { if (!config) config = await call('GET', '/api/config', undefined, false); return config; },
       requestCode(phone) { return call('POST', '/api/auth/code', { phone }, false); },
@@ -333,7 +375,7 @@
   function install(win) {
     const doc = win.document;
     const base = resolveBase(win);
-    const inert = { configured: false, user: null, storageKey: key => key, dataChanged() {}, onChange() { return () => {}; }, avatarHTML: () => '', open() {} };
+    const inert = { configured: false, user: null, storageKey: key => key, dataChanged() {}, dataCleared() {}, onChange() { return () => {}; }, avatarHTML: () => '', open() {} };
     if (!base || typeof win.fetch !== 'function') return inert;
     let storage;
     try { storage = win.localStorage; storage.getItem(SESSION_KEY); } catch (_) { return inert; }
@@ -744,8 +786,9 @@
       ui.circles = null; ui.circle = null; ui.members = null;
       if (!dialog.open) dialog.showModal();
       show();
-      try { await core.config(); }   // is the service there at all?
-      catch (_) { if (dialog.open && !core.user) show('unreachable'); return; }
+      // The sign-in form stays up even when the service cannot be reached: the reason shows in the form once a code
+      // is asked for.
+      try { await core.config(); } catch (_) { return; }
       if (core.user) { lastRefresh = Date.now(); core.refresh(); }
     }
 
