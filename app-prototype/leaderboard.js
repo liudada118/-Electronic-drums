@@ -9,6 +9,8 @@
   const DAY = 86400 * 1000;
   const CHINA = 8 * 3600 * 1000;      // the weekly boards start again on Monday 00:00, China time (UTC+8)
   const FRESH = 60 * 1000;            // a board read in the last minute is shown without asking again
+  const DOUBLE = 400;                 // ms: a press this soon after the one that asked for a confirmation is the second click of a double click (as in app.js)
+  const TOP = 100;                    // the best score there is: nobody passes it, at the same score whoever got there first stands higher
   const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const initial = name => Array.from(String(name || '').trim())[0] || '?';
   const hue = id => (Math.abs(Number(id) || 0) * 137) % 360;
@@ -45,9 +47,10 @@
 
   // Kept across mounts: app.js draws the whole page again on many occasions (sign-in, navigation, ...).
   // scope: 'public' or 'circle:<id>'; circles: my circles (null until read); circle: the open one with its members;
-  // confirm: a press that waits for its second press ('quit', 'kick:<id>'); notice: { where, kind, text }.
-  const view = { owner: null, onBoard: null, scope: 'public', item: '', period: 'week', circles: null, circle: null, confirm: '', notice: null,
-    drafts: {}, focusCircles: false, highlight: false };
+  // confirm: a press that waits for its second press ('quit', 'kick:<id>'), armed at armedAt; notice: { where, kind, text };
+  // lastRun: my latest run when the page was last drawn; circlesFailed / membersFailed: a list that could not be read.
+  const view = { owner: null, onBoard: null, scope: 'public', item: '', period: 'week', lastRun: undefined, circles: null, circle: null,
+    confirm: '', armedAt: 0, notice: null, drafts: {}, focusCircles: false, highlight: false, circlesFailed: false, membersFailed: 0 };
   const cache = new Map();            // `${scope}|${item}|${period}` -> { at, board, best, animate }
   const tickets = { board: 0, circles: 0, circle: 0 };
   let host = null, opts = null, current = null, unsubscribe = null, timer = 0, frame = 0, resetAt = 0, highlightTimer = 0;
@@ -76,7 +79,9 @@
   }
   function scopesHTML() {
     const circles = (view.circles || []).map(c => chip('circle:' + c.id, `${icon('users')}<span>${esc(c.name)}</span><small>${c.memberCount} 人</small>`));
-    return [chip('public', `${icon('globe')}<span>全站榜</span>`), ...circles,
+    // Not read (no network): the circles are not shown as if I had none.
+    const failed = view.circlesFailed ? `<button class="lb-chip lb-chip-retry" type="button" data-lb-circles>${icon('retry')}<span>圈子列表没有加载出来</span><small>重新加载</small></button>` : '';
+    return [chip('public', `${icon('globe')}<span>全站榜</span>`), ...circles, failed,
       `<button class="lb-chip lb-chip-add" type="button" data-lb-manage>${icon('plus')}<span>加入 / 新建圈子</span></button>`].join('');
   }
   function periodsHTML() {
@@ -99,7 +104,7 @@
     return `<li class="lb-seat lb-seat-${rank}${mine ? ' me' : ''}" aria-label="第 ${rank} 名 ${esc(entry.nickname)} ${entry.score} 分"><div class="lb-crown-wrap">${crown(rank)}</div>`
       + `<span class="lb-halo"><span class="lb-avatar" style="--hue:${hue(entry.userId)}">${esc(initial(entry.nickname))}</span></span>`
       + `<strong class="lb-seat-name">${esc(entry.nickname)}${mine ? '<em>我</em>' : ''}</strong>`
-      + `<span class="lb-seat-score"><b data-count="${entry.score}">${entry.score}</b>分</span><div class="lb-pedestal"><span>${rank}</span></div></li>`;
+      + `<span class="lb-seat-score"><b data-count="${entry.score}" aria-hidden="true">${entry.score}</b><span class="sr-only">${entry.score}</span>分</span><div class="lb-pedestal"><span>${rank}</span></div></li>`;
   }
   function rowHTML(entry, index, me, top) {
     const mine = entry.userId === me;
@@ -126,7 +131,8 @@
     const entries = current.board.entries, me = myId();
     const podium = `<ol class="lb-podium" aria-label="前三名">${[1, 2, 3].map(rank => seatHTML(entries[rank - 1], rank, me)).join('')}</ol>`;
     const rest = entries.slice(3);
-    const empty = entries.length ? '' : `<p class="lb-empty-line">${view.period === 'week' ? '这周还没有人上榜，' : '还没有人上榜，'}现在打一局，你就是第一名！</p>`;
+    const optedOut = !circleId(view.scope) && !account().user.onBoard;   // nothing I play shows on the public board
+    const empty = entries.length ? '' : `<p class="lb-empty-line">${view.period === 'week' ? '这周还没有人上榜' : '还没有人上榜'}${optedOut ? '。' : '，现在打一局，你就是第一名！'}</p>`;
     return `${boardHeadHTML(entries.length)}${podium}${empty}${rest.length ? `<ol class="lb-list" start="4">${rest.map((e, i) => rowHTML(e, i, me, entries[0].score)).join('')}</ol>` : ''}`;
   }
 
@@ -146,6 +152,12 @@
         line = '王座是你的';
         detail = second ? `领先第二名「${esc(second.nickname)}」${mine.score - second.score} 分，守住它！` : '目前只有你上榜，叫上朋友来挑战吧。';
         progress = 100;
+      } else if (entries[index - 1].score >= TOP) {   // a full score cannot be passed, only equalled
+        const ahead = entries[index - 1];
+        line = mine.score >= TOP ? '你也是满分' : `再拿 ${TOP - mine.score} 分就是满分`;
+        detail = mine.score >= TOP ? `「${esc(ahead.nickname)}」比你先拿到 100 分，同分时先拿到的排在前面`
+          : `「${esc(ahead.nickname)}」已经拿到满分，同分时先拿到的排在前面，打出满分就能追平分数`;
+        progress = Math.max(6, mine.score);
       } else {
         const ahead = entries[index - 1], need = ahead.score - mine.score + 1;
         line = `再拿 ${need} 分`;
@@ -154,18 +166,20 @@
       }
       return `<section class="lb-me${index < 3 ? ` podium-${index + 1}` : ''}"><div class="lb-me-label">${where}</div>`
         + `<div class="lb-me-rank"><b>${mine.rank}</b><span>名</span>${index < 3 ? `<span class="lb-me-crown">${crown(index + 1)}</span>` : ''}</div>`
-        + `<div class="lb-me-score">最好成绩 <b>${mine.score}</b> 分 · 超过了 ${beaten}% 的上榜玩家</div>`
+        + `<div class="lb-me-score">最好成绩 <b>${mine.score}</b> 分 · ${beaten > 0 ? `超过了 ${beaten}% 的上榜玩家` : '已经上榜，往上冲吧'}</div>`
         + `<div class="lb-progress" aria-hidden="true"><i style="width:${progress}%"></i></div><p class="lb-me-line"><strong>${line}</strong>${detail}</p>${go}</section>`;
     }
     let line, detail, extra = '';
-    if (best && !circleId(view.scope) && !user.onBoard) {
-      line = `最好成绩 ${best.score} 分`;
-      detail = '你没有参加公开排行榜，这个成绩只显示在圈子排行榜上。';
+    if (!circleId(view.scope) && !user.onBoard) {   // with or without a score: nothing I play shows on this board
+      line = best ? `最好成绩 ${best.score} 分` : view.period === 'week' ? '这周还没有成绩' : '还没有成绩';
+      detail = '你没有参加公开排行榜，成绩只显示在圈子排行榜上。';
       extra = '<button class="small-link lb-link" type="button" data-account="open">去「我的账号」参加公开排行榜</button>';
     } else if (best) {
       const last = entries[entries.length - 1];
       line = `最好成绩 ${best.score} 分`;
-      detail = last ? `榜上最后一名是 ${last.score} 分，再拿 ${Math.max(1, last.score - best.score + 1)} 分就能挤进来` : '成绩正在上榜的路上，稍后刷新看看。';
+      detail = !last ? '成绩正在上榜的路上，稍后刷新看看。'
+        : last.score >= TOP ? '榜上的人都是满分，同分时先拿到的排在前面。'
+          : `榜上最后一名是 ${last.score} 分，再拿 ${Math.max(1, last.score - best.score + 1)} 分就能挤进来`;
     } else {
       line = view.period === 'week' ? '这周还没有成绩' : '还没有成绩';
       detail = !entries.length ? '现在打一局，你就是第一名！'
@@ -187,24 +201,29 @@
     const members = view.circle && view.circle.id === id && Array.isArray(view.circle.members) ? view.circle.members : null;
     const memberRows = members
       ? members.map(m => {
+        const press = view.confirm === 'kick:' + m.userId ? '确认移出' : '移出';
         const kick = owner && m.userId !== me
-          ? `<button class="lb-kick" type="button" data-lb-kick="${m.userId}">${view.confirm === 'kick:' + m.userId ? '确认移出' : '移出'}</button>` : '';
+          ? `<button class="lb-kick" type="button" data-lb-kick="${m.userId}" aria-label="${press} ${esc(m.nickname)}">${press}</button>` : '';
         return `<li><span class="lb-avatar small" style="--hue:${hue(m.userId)}">${esc(initial(m.nickname))}</span><span class="lb-member-name">${esc(m.nickname)}${m.userId === circle.ownerId ? '<i>圈主</i>' : ''}${m.userId === me ? '<i class="me">我</i>' : ''}</span>${kick}</li>`;
       }).join('')
-      : '<li class="lb-muted">正在加载成员…</li>';
+      : view.membersFailed === id
+        ? '<li class="lb-muted">成员名单没有加载出来<button class="lb-again" type="button" data-lb-members>重新加载</button></li>'
+        : '<li class="lb-muted">正在加载成员…</li>';
+    // Codes mix upper and lower case: shown in a type where I / l / 1 and O / 0 / o differ, in groups of four.
+    const code = circle.inviteCode ? circle.inviteCode.match(/.{1,4}/g).map(part => `<span>${esc(part)}</span>`).join('') : '—';
     const quit = view.confirm === 'quit'
       ? `<div class="lb-confirm"><p>${owner ? '解散后，这个圈子和它的排行榜都会删除，邀请码也不能再用。' : '退出后你不再出现在这个圈子的排行榜上，想回来要重新输入邀请码。'}</p>`
         + `<div><button class="btn secondary" type="button" data-lb-cancel>先不了</button><button class="btn lb-danger" type="button" data-lb-quit>${owner ? '确认解散' : '确认退出'}</button></div></div>`
       : `<button class="lb-quit" type="button" data-lb-quit>${owner ? '解散圈子' : '退出圈子'}</button>`;
     return `<section class="lb-card lb-circle"><div class="lb-card-head"><h2>${icon('users')}${esc(circle.name)}</h2><span>${members ? members.length : circle.memberCount} 位成员${owner ? ' · 我建的' : ''}</span></div>`
-      + `<div class="lb-invite"><div><small>邀请码</small><strong>${esc(circle.inviteCode || '—')}</strong></div>${circle.inviteCode ? `<button class="btn secondary" type="button" data-lb-copy>${icon('copy')}复制</button>` : ''}</div>`
+      + `<div class="lb-invite"><div><small>邀请码 · 区分大小写</small><strong>${code}</strong></div>${circle.inviteCode ? `<button class="btn secondary" type="button" data-lb-copy>${icon('copy')}复制</button>` : ''}</div>`
       + `<p class="lb-muted">发给家人、同学或朋友，他们在「加入圈子」里输入就能加入。邀请码一直有效。</p>`
       + `<ul class="lb-members">${memberRows}</ul>${noticeHTML('circle')}${quit}</section>`;
   }
   function joinHTML() {
     return `<section class="lb-card lb-join${view.highlight ? ' highlight' : ''}" id="lb-join"><div class="lb-card-head"><h2>${icon('users')}加入或新建圈子</h2></div>`
       + `<p class="lb-muted">和家人、同学组成圈子，圈子里有自己的排行榜，没参加公开榜的成员也在。</p>`
-      + `<form class="lb-form" data-lb-form="join" novalidate><label><span>输入邀请码</span><span class="lb-inline"><input data-lb-draft="join" name="code" maxlength="16" autocomplete="off" spellcheck="false" placeholder="12 位字母或数字" value="${esc(view.drafts.join || '')}"><button class="btn" type="submit">加入</button></span></label></form>`
+      + `<form class="lb-form" data-lb-form="join" novalidate><label><span>输入邀请码</span><span class="lb-inline"><input data-lb-draft="join" name="code" maxlength="16" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="12 位字母或数字，区分大小写" value="${esc(view.drafts.join || '')}"><button class="btn" type="submit">加入</button></span></label></form>`
       + `<form class="lb-form" data-lb-form="create" novalidate><label><span>新建圈子</span><span class="lb-inline"><input data-lb-draft="create" name="name" maxlength="30" autocomplete="off" placeholder="例如：周末鼓手团" value="${esc(view.drafts.create || '')}"><button class="btn secondary" type="submit">新建</button></span></label></form>`
       + `${noticeHTML('join')}</section>`;
   }
@@ -224,24 +243,36 @@
       <div class="lb-bar"><div class="lb-scopes" data-lb-region="scopes">${scopesHTML()}</div><div data-lb-region="periods">${periodsHTML()}</div></div>
       <div class="lb-songs" data-lb-region="songs" role="group" aria-label="选择歌曲">${songsHTML()}</div>
       <div class="lb-grid">
-        <section class="lb-board" data-lb-region="board" aria-live="polite">${boardHTML()}</section>
+        <section class="lb-board" data-lb-region="board">${boardHTML()}</section>
         <aside class="lb-side"><div data-lb-region="me">${meHTML()}</div><div data-lb-region="circle">${circleHTML()}</div><div data-lb-region="join">${joinHTML()}</div></aside>
-      </div></div>`;
+      </div><p class="sr-only" data-lb-live aria-live="polite"></p></div>`;
   }
 
   const REGIONS = { scopes: scopesHTML, periods: periodsHTML, songs: songsHTML, board: boardHTML, me: meHTML, circle: circleHTML, join: joinHTML };
   function keepDrafts() {
     if (host) host.querySelectorAll('[data-lb-draft]').forEach(el => { view.drafts[el.dataset.lbDraft] = el.value; });
   }
+  // The control with the keyboard focus gets it back in its new copy (the same switch, the same member's 移出); from
+  // 解散 / 退出 it goes to 先不了, and back.
+  const FOCUS_NEXT = { 'data-lb-quit': '[data-lb-cancel]', 'data-lb-cancel': '[data-lb-quit]' };
   function paint(...names) {
     if (!host) return;
     keepDrafts();
+    const had = root.document.activeElement;
+    const region = had && had !== host && host.contains(had) ? had.closest('[data-lb-region]') : null;
+    const mark = region && names.includes(region.dataset.lbRegion) ? [...had.attributes].find(a => a.name.startsWith('data-lb-')) : null;
     names.forEach(name => {
       const el = host.querySelector(`[data-lb-region="${name}"]`);
       if (!el) return;
       el.innerHTML = REGIONS[name]();
       if (name === 'board') el.classList.remove('lb-animate');
     });
+    if (!mark || had.isConnected) return;
+    const twin = (FOCUS_NEXT[mark.name] && region.querySelector(FOCUS_NEXT[mark.name]))
+      || [...region.querySelectorAll(`[${mark.name}]`)].find(el => el.getAttribute(mark.name) === mark.value);
+    if (!twin) return;
+    twin.focus({ preventScroll: true });
+    if (twin.tagName === 'INPUT') twin.setSelectionRange(twin.value.length, twin.value.length);
   }
   function paintAll() {
     if (!host) return;
@@ -268,11 +299,28 @@
 
   // ---- what is read ---------------------------------------------------------------------------------------------
 
+  // One sentence for screen readers per board that arrives. The board itself is not a live region: it would be read
+  // out whole at every switch, and every step of the count-up with it.
+  function announce() {
+    const el = host && host.querySelector('[data-lb-live]');
+    if (!el || !current || current.loading) return;
+    const item = itemOf(view.item), circle = circleOf(circleId(view.scope));
+    const board = `${item ? item.title : ''}，${circle ? `圈子「${circle.name}」` : '全站'}${view.period === 'week' ? '本周榜' : '总榜'}`;
+    let text;
+    if (current.error) text = `${board}：${current.error}`;
+    else {
+      const entries = current.board.entries, mine = entries.find(e => e.userId === myId());
+      text = `${board}，${entries.length ? `${entries.length} 人上榜` : '还没有人上榜'}${mine ? `，你排第 ${mine.rank} 名` : ''}`;
+    }
+    if (el.textContent !== text) el.textContent = text;
+  }
   function showBoard(entry) {
     current = entry;
     paint('board', 'me');
+    announce();
     if (entry.animate) { entry.animate = false; animateBoard(); }
   }
+  const sameBoard = (a, b) => JSON.stringify([a.board.entries, a.best]) === JSON.stringify([b.board.entries, b.best]);
   async function loadBoard(force) {
     if (!signedIn() || !view.item) return;
     const key = keyOf(), scope = view.scope, item = view.item, period = view.period, ticket = ++tickets.board, hit = cache.get(key);
@@ -290,21 +338,26 @@
       if (ticket !== tickets.board || !host) return;
       const entry = { at: Date.now(), board, best: (mine && mine.best) || null, animate: !hit };
       cache.set(key, entry);
+      // Read again and nothing changed: what is on screen (drawn from the same board just above) stays as it is.
+      if (hit && current === hit && sameBoard(hit, entry)) { current = entry; return; }
       showBoard(entry);
     } catch (error) {
       if (ticket !== tickets.board || !host) return;
-      if (circleId(scope) && (error.status === 403 || error.status === 404)) { circleGone(circleId(scope), error.message); return; }
-      if (!hit) { current = { error: error.message || '排行榜没有加载出来，请稍后再试。' }; paint('board', 'me'); }
+      if (circleId(scope) && (error.status === 403 || error.status === 404)) { circleGone(circleId(scope)); return; }
+      if (!hit) { current = { error: error.message || '排行榜没有加载出来，请稍后再试。' }; paint('board', 'me'); announce(); }
     }
   }
   async function loadCircles() {
     if (!signedIn()) return;
     const ticket = ++tickets.circles;
-    let circles;
-    try { circles = await account().listCircles(); } catch (_) { circles = null; }
+    let circles = null;
+    try { circles = await account().listCircles(); } catch (_) { /* below */ }
     if (ticket !== tickets.circles || !host) return;
+    // A failed read keeps the list known from before. With none known, the page does not act as if I had no circles:
+    // the chips say so and offer to read again, and 我的圈子 → 打开 waits for the list.
     if (circles) view.circles = circles;
-    else if (!view.circles) view.circles = [];
+    view.circlesFailed = !view.circles;
+    if (view.circlesFailed) { paint('scopes'); return; }
     const open = circleId(view.scope);
     if (open && !view.circles.some(c => c.id === open)) { view.scope = 'public'; view.circle = null; paint('board', 'me', 'circle'); loadBoard(); }
     paint('scopes', 'circle');
@@ -312,11 +365,13 @@
   }
   async function loadCircle(id) {
     const ticket = ++tickets.circle;
+    view.membersFailed = 0;
     let circle;
     try { circle = await account().getCircle(id); }
     catch (error) {
       if (ticket !== tickets.circle || !host) return;
-      if (error.status === 403 || error.status === 404) circleGone(id, error.message);
+      if (error.status === 403 || error.status === 404) circleGone(id);
+      else if (circleId(view.scope) === id) { view.membersFailed = id; paint('circle'); }
       return;
     }
     if (ticket !== tickets.circle || !host || circleId(view.scope) !== id || !circle) return;
@@ -324,21 +379,23 @@
     view.circles = (view.circles || []).map(c => (c.id === id ? Object.assign({}, c, { name: circle.name, inviteCode: circle.inviteCode, memberCount: circle.members.length || circle.memberCount }) : c));
     paint('circle', 'scopes');
   }
-  // Disbanded, or I was taken out of it in the meantime.
-  function circleGone(id, message) {
-    view.circles = (view.circles || []).filter(c => c.id !== id);
+  // Disbanded, or I was taken out of it in the meantime. The service's own words ("你还不在这个圈子里") would read
+  // oddly to someone who was just removed.
+  function circleGone(id) {
+    if (view.circles) view.circles = view.circles.filter(c => c.id !== id);
     if (circleId(view.scope) === id) { view.scope = 'public'; view.circle = null; view.confirm = ''; }
     [...cache.keys()].forEach(key => { if (key.startsWith(`circle:${id}|`)) cache.delete(key); });
-    view.notice = { where: 'join', kind: 'error', text: message || '这个圈子已经不在了' };
+    view.notice = { where: 'join', kind: 'error', text: '这个圈子已经解散，或者你已经不在里面了' };
     paint('scopes', 'circle', 'join');
     loadBoard();
+    loadCircles();   // a list asked for before this would bring the circle back
   }
 
   // ---- what is done ---------------------------------------------------------------------------------------------
 
   function selectScope(scope) {
     if (scope === view.scope) return;
-    view.scope = scope; view.confirm = ''; view.notice = null;
+    view.scope = scope; view.confirm = ''; view.notice = null; view.membersFailed = 0;
     const id = circleId(scope);
     if (id && (!view.circle || view.circle.id !== id)) view.circle = null;
     paint('scopes', 'circle', 'join');
@@ -379,11 +436,20 @@
     view.notice = { where, kind, text };
     paint(where);
   }
+  // Who is asking. An answer that comes back after a sign-out, or after someone else has signed in on this device,
+  // is not shown to the next person: still() is false then.
+  function asker() {
+    const acct = account(), id = myId();
+    return () => Boolean(acct && acct.user && acct.user.id === id);
+  }
+  // A press that waits for its second press; armedJustNow(): this press is the second click of a double click.
+  function arm(what) { view.confirm = what; view.armedAt = performance.now(); paint('circle'); }
+  const armedJustNow = () => performance.now() - view.armedAt < DOUBLE;
   async function busy(form, where, work) {
-    const buttons = [...form.querySelectorAll('button')];
+    const buttons = [...form.querySelectorAll('button')], still = asker();
     buttons.forEach(b => { b.disabled = true; });
-    try { await work(); }
-    catch (error) { if (host) notify(where, 'error', error.message || '没有成功，请稍后再试'); }
+    try { await work(still); }
+    catch (error) { if (host && still()) notify(where, 'error', error.message || '没有成功，请稍后再试'); }
     finally { buttons.forEach(b => { if (b.isConnected) b.disabled = false; }); }
   }
   function enterCircle(circle, text) {
@@ -396,13 +462,18 @@
     paint('scopes', 'circle', 'join');
     loadBoard(true);
     if (!view.circle) loadCircle(circle.id);
+    loadCircles();   // a list asked for before the change would leave the circle out
   }
   async function join(form) {
     const code = (form.querySelector('input').value || '').replace(/\s+/g, '');
     if (!code) { notify('join', 'error', '请输入邀请码'); return; }
     if (!/^[A-Za-z0-9]{12}$/.test(code)) { notify('join', 'error', '邀请码是 12 位字母或数字，请核对后再输入'); return; }
-    await busy(form, 'join', async () => {
-      const circle = await account().joinCircle(code);
+    await busy(form, 'join', async still => {
+      const circle = await account().joinCircle(code).catch(error => {
+        if (error.code === 'circle_not_found') error.message = '没有这个邀请码。邀请码区分大小写，请核对后再输入';
+        throw error;
+      });
+      if (!still()) return;
       view.drafts.join = '';
       const field = host && host.querySelector('[data-lb-draft="join"]');
       if (field) field.value = '';
@@ -412,8 +483,9 @@
   async function create(form) {
     const name = (form.querySelector('input').value || '').trim().replace(/\s+/g, ' ');
     if (!name || Array.from(name).length > 30) { notify('join', 'error', '圈子名称需要 1–30 个字符'); return; }
-    await busy(form, 'join', async () => {
+    await busy(form, 'join', async still => {
       const circle = await account().createCircle(name);
+      if (!still()) return;
       view.drafts.create = '';
       const field = host && host.querySelector('[data-lb-draft="create"]');
       if (field) field.value = '';
@@ -429,45 +501,56 @@
   async function kick(userId, button) {
     const id = circleId(view.scope);
     if (!id) return;
-    if (view.confirm !== 'kick:' + userId) { view.confirm = 'kick:' + userId; paint('circle'); return; }   // a second press confirms
+    if (view.confirm !== 'kick:' + userId) { arm('kick:' + userId); return; }   // a second press confirms,
+    if (armedJustNow()) return;                                               // but not the second click of a double click
+    const still = asker();
+    let text = '已移出圈子';
     button.disabled = true;
-    try {
-      await account().kickMember(id, userId);
-      if (!host || circleId(view.scope) !== id) return;
-      if (view.circle && view.circle.id === id) {
-        const members = view.circle.members.filter(m => m.userId !== userId);
-        view.circle = Object.assign({}, view.circle, { members, memberCount: members.length });
-        view.circles = (view.circles || []).map(c => (c.id === id ? Object.assign({}, c, { memberCount: members.length }) : c));
+    try { await account().kickMember(id, userId); }
+    catch (error) {
+      if (!host || !still()) return;
+      if (error.code === 'member_not_found') text = '这个人已经不在圈子里了';   // left on their own meanwhile: as good as removed
+      else if (error.status === 403 || error.status === 404) { circleGone(id); return; }
+      else {
+        if (circleId(view.scope) === id) { view.confirm = ''; notify('circle', 'error', error.message || '没有移出，请稍后再试'); }
+        return;
       }
-      view.confirm = '';
-      [...cache.keys()].forEach(key => { if (key.startsWith(`circle:${id}|`)) cache.delete(key); });
-      notify('circle', 'ok', '已移出圈子');
-      paint('scopes');
-      loadBoard(true);   // the board lists members only
-    } catch (error) {
-      if (host) notify('circle', 'error', error.message || '没有移出，请稍后再试');
     }
+    if (!still()) return;
+    [...cache.keys()].forEach(key => { if (key.startsWith(`circle:${id}|`)) cache.delete(key); });   // the board lists members only
+    if (view.circle && view.circle.id === id) {
+      const members = view.circle.members.filter(m => m.userId !== userId);
+      view.circle = Object.assign({}, view.circle, { members, memberCount: members.length });
+      view.circles = (view.circles || []).map(c => (c.id === id ? Object.assign({}, c, { memberCount: members.length }) : c));
+    }
+    if (!host || circleId(view.scope) !== id) return;
+    view.confirm = '';
+    notify('circle', 'ok', text);
+    paint('scopes');
+    loadBoard(true);
   }
   async function quit(button) {
     const id = circleId(view.scope), circle = circleOf(id);
     if (!circle) return;
-    if (view.confirm !== 'quit') { view.confirm = 'quit'; paint('circle'); return; }
-    const disband = circle.ownerId === myId();
+    if (view.confirm !== 'quit') { arm('quit'); return; }
+    if (armedJustNow()) return;
+    const disband = circle.ownerId === myId(), still = asker();
     button.disabled = true;
-    try {
-      await (disband ? account().disbandCircle(id) : account().leaveCircle(id));
-      if (!host) return;
-      view.circles = (view.circles || []).filter(c => c.id !== id);
-      [...cache.keys()].forEach(key => { if (key.startsWith(`circle:${id}|`)) cache.delete(key); });
-      view.scope = 'public'; view.circle = null; view.confirm = '';
-      view.notice = { where: 'join', kind: 'ok', text: disband ? `圈子「${circle.name}」已解散` : `已退出「${circle.name}」` };
-      paint('scopes', 'circle', 'join');
-      loadBoard();
-    } catch (error) {
-      if (!host) return;
-      if (error.status === 403 || error.status === 404) { circleGone(id, error.message); return; }
-      notify('circle', 'error', error.message || '没有成功，请稍后再试');
+    try { await (disband ? account().disbandCircle(id) : account().leaveCircle(id)); }
+    catch (error) {
+      if (!host || !still()) return;
+      if (error.status === 403 || error.status === 404) circleGone(id);
+      else if (circleId(view.scope) === id) notify('circle', 'error', error.message || '没有成功，请稍后再试');
+      return;
     }
+    if (!still()) return;
+    if (view.circles) view.circles = view.circles.filter(c => c.id !== id);
+    [...cache.keys()].forEach(key => { if (key.startsWith(`circle:${id}|`)) cache.delete(key); });
+    if (circleId(view.scope) === id) { view.scope = 'public'; view.circle = null; view.confirm = ''; }
+    view.notice = { where: 'join', kind: 'ok', text: disband ? `圈子「${circle.name}」已解散` : `已退出「${circle.name}」` };
+    paint('scopes', 'circle', 'join');
+    loadBoard();
+    loadCircles();   // a list asked for before the change would bring the circle back
   }
 
   function onClick(event) {
@@ -479,7 +562,9 @@
     else if (data.lbPeriod) selectPeriod(data.lbPeriod);
     else if ('lbManage' in data) focusJoin();
     else if ('lbPlay' in data) { if (opts.play && view.item) opts.play(view.item); }
-    else if ('lbRetry' in data) loadBoard(true);
+    else if ('lbRetry' in data) { loadBoard(true); if (view.circlesFailed) loadCircles(); }
+    else if ('lbCircles' in data) loadCircles();
+    else if ('lbMembers' in data) { loadCircle(circleId(view.scope)); paint('circle'); }
     else if ('lbCopy' in data) copyCode();
     else if (data.lbKick) kick(Number(data.lbKick), button);
     else if ('lbQuit' in data) quit(button);
@@ -522,15 +607,25 @@
     opts = options || {};
     const owner = myId();
     if (view.owner !== owner) {   // another person: nothing of the previous one stays
-      Object.assign(view, { owner, scope: 'public', circles: null, circle: null, confirm: '', notice: null, drafts: {}, highlight: false });
+      Object.assign(view, { owner, scope: 'public', item: '', lastRun: undefined, circles: null, circle: null, drafts: {}, highlight: false });
       cache.clear();
     }
-    view.onBoard = signedIn() ? account().user.onBoard : null;
+    // A press still waiting for its confirmation, a notice or a failed read belongs to the visit it happened in.
+    Object.assign(view, { confirm: '', notice: null, circlesFailed: false, membersFailed: 0 });
+    // Taking part in the public board or not, changed on another page since the last visit: the public boards I saw
+    // then are read again before they count as fresh.
+    const onBoard = signedIn() ? account().user.onBoard : null;
+    if (view.onBoard !== null && onBoard !== view.onBoard) cache.forEach((entry, key) => { if (key.startsWith('public|')) entry.at = 0; });
+    view.onBoard = onBoard;
+    // The song: that of my latest run when there has been one since the last visit, else the one chosen before.
+    // recent: the songs of my runs, latest first; lastRun: the id of the latest run (app.js, lessons left out).
+    const recent = opts.recent || [];
+    if (opts.lastRun !== view.lastRun) { view.lastRun = opts.lastRun; if (itemOf(recent[0])) view.item = recent[0]; }
     if (!itemOf(view.item)) {
       const ids = items().map(item => item.id);
-      view.item = (opts.recent || []).find(id => ids.includes(id)) || ids[0] || '';
+      view.item = recent.find(id => ids.includes(id)) || ids[0] || '';
     }
-    if (opts.focus === 'circles') view.focusCircles = true;
+    view.focusCircles = opts.focus === 'circles';   // only for this visit: never left over for a later one
     current = cache.get(keyOf()) || null;
     host.addEventListener('click', onClick);
     host.addEventListener('submit', onSubmit);
@@ -541,10 +636,11 @@
     timer = setInterval(tick, 1000);
     if (!signedIn()) return;
     if (current) animateBoard();
-    loadBoard();
+    loadBoard(true);   // a board kept from before stays on screen while it is read again: a run here or elsewhere since
     loadCircles();
     if (circleId(view.scope)) loadCircle(circleId(view.scope));
-    if (view.focusCircles && view.circles) applyFocus();
+    // Not before the navigation that draws this page has scrolled it to the top (app.js go()): that would undo the scroll.
+    if (view.focusCircles && view.circles) requestAnimationFrame(() => { if (host && view.focusCircles) applyFocus(); });
   }
   function unmount() {
     if (!host) return;
@@ -562,5 +658,12 @@
     opts = null;
   }
 
-  root.BeatLeaderboard = { mount, unmount, nextReset };
+  // A run of this song has just been accepted by the account service (app.js): every board of it, and my best on it,
+  // is read again instead of being shown from before the run.
+  function invalidate(itemId) {
+    [...cache.keys()].forEach(key => { if (key.split('|')[1] === itemId) cache.delete(key); });
+    if (host && view.item === itemId) loadBoard(true);
+  }
+
+  root.BeatLeaderboard = { mount, unmount, nextReset, invalidate };
 })(typeof window !== 'undefined' ? window : null);
