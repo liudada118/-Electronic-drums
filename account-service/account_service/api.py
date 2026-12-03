@@ -45,6 +45,11 @@ class PasswordLogin(Strict):
     password: str = Field(max_length=256)
 
 
+class AdminLogin(Strict):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
 class AccountCodeRequest(Strict):
     purpose: Literal["password", "delete"]
 
@@ -93,6 +98,34 @@ class CircleCreate(Strict):
 
 class JoinCircle(Strict):
     inviteCode: str = Field(max_length=32)
+
+
+class SongBody(Strict):
+    title: str | None = Field(default=None, max_length=120)
+    artist: str | None = Field(default=None, max_length=120)
+    bpm: int | None = None
+    difficulty: str | None = Field(default=None, max_length=16)
+    audioUrl: str | None = Field(default=None, max_length=500)
+    coverUrl: str | None = Field(default=None, max_length=500)
+    tags: list[str] | None = None
+    status: str | None = Field(default=None, max_length=16)
+
+
+class LicenseBody(Strict):
+    provider: str | None = Field(default=None, max_length=120)
+    licenseType: str | None = Field(default=None, max_length=80)
+    startsAt: str | None = Field(default=None, max_length=40)
+    expiresAt: str | None = Field(default=None, max_length=40)
+    status: str | None = Field(default=None, max_length=16)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ChartBody(Strict):
+    difficulty: str | None = Field(default=None, max_length=16)
+    noteCount: int | None = None
+    durationMs: int | None = None
+    data: Any = None
+    status: str | None = Field(default=None, max_length=16)
 
 
 def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
@@ -242,6 +275,13 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         return service.authenticate(token.strip())
 
     Signed = Annotated[Auth, Depends(signed_in)]
+
+    def member(auth: Signed) -> Auth:
+        if auth.kind != "user":  # the fixed admin account has no profile, password or practice data of its own
+            raise ApiError(403, "not_an_account", "固定管理员账号没有个人资料和练习数据")
+        return auth
+
+    Member = Annotated[Auth, Depends(member)]
     Page = Annotated[int, Query(ge=1, le=100000)]
 
     @app.get("/")
@@ -255,7 +295,7 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
     @app.get("/api/config")
     def public_config():
         return {"smsMode": settings.sms_mode, "codeLength": 6, "codeTtl": CODE_TTL, "codeInterval": CODE_INTERVAL,
-                "passwordMin": 8}
+                "passwordMin": 8, "adminLogin": bool(settings.admin_user)}
 
     @app.post("/api/auth/code")
     def auth_code(body: CodeRequest, request: Request):
@@ -271,46 +311,51 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         token, user = service.login_with_password(body.phone, body.password, client_ip(request))
         return {"token": token, "user": user}
 
+    @app.post("/api/admin/login")
+    def admin_login(body: AdminLogin, request: Request):
+        token, user = service.admin_login(body.username, body.password, client_ip(request))
+        return {"token": token, "user": user}
+
     @app.post("/api/auth/logout")
     def auth_logout(auth: Signed):
         service.logout(auth)
         return {"ok": True}
 
     @app.get("/api/account")
-    def account(auth: Signed):
+    def account(auth: Member):
         return {"user": service.profile(auth)}
 
     @app.patch("/api/account")
-    def account_rename(body: NicknameUpdate, auth: Signed):
+    def account_rename(body: NicknameUpdate, auth: Member):
         return {"user": service.rename(auth, body.nickname)}
 
     @app.post("/api/account/code")
-    def account_code(body: AccountCodeRequest, request: Request, auth: Signed):
+    def account_code(body: AccountCodeRequest, request: Request, auth: Member):
         return issued(request, service.send_account_code(auth, body.purpose, client_ip(request)))
 
     @app.put("/api/account/password")
-    def account_password(body: PasswordUpdate, request: Request, auth: Signed):
+    def account_password(body: PasswordUpdate, request: Request, auth: Member):
         return {"user": service.set_password(auth, body.newPassword, body.currentPassword, body.code, client_ip(request))}
 
     @app.get("/api/account/data")
-    def account_data(auth: Signed):
+    def account_data(auth: Member):
         return service.get_data(auth)
 
     @app.put("/api/account/data")
-    def account_data_save(body: DataUpdate, auth: Signed):
+    def account_data_save(body: DataUpdate, auth: Member):
         return service.put_data(auth, {name: getattr(body, name) for name in body.model_fields_set})
 
     @app.post("/api/account/delete")
-    def account_delete(body: DeleteRequest, request: Request, auth: Signed):
+    def account_delete(body: DeleteRequest, request: Request, auth: Member):
         service.delete_account(auth, body.code, client_ip(request))
         return {"ok": True}
 
     @app.patch("/api/account/board")
-    def account_board(body: BoardToggle, auth: Signed):
+    def account_board(body: BoardToggle, auth: Member):
         return {"user": service.toggle_board(auth, body.onBoard)}
 
     @app.post("/api/scores")
-    def score_submit(body: ScoreSubmit, auth: Signed):
+    def score_submit(body: ScoreSubmit, auth: Member):
         return {"score": service.submit_score(auth, body.model_dump())}
 
     @app.get("/api/leaderboard/{item_id}")
@@ -318,42 +363,42 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         return service.get_leaderboard(item_id, period)
 
     @app.get("/api/leaderboard/{item_id}/me")
-    def leaderboard_me(item_id: str, auth: Signed, period: Literal["week", "all"] = "all"):
+    def leaderboard_me(item_id: str, auth: Member, period: Literal["week", "all"] = "all"):
         return {"best": service.get_my_best(auth, item_id, period)}
 
     @app.post("/api/circles")
-    def circle_create(body: CircleCreate, auth: Signed):
+    def circle_create(body: CircleCreate, auth: Member):
         return {"circle": service.create_circle(auth, body.name)}
 
     @app.get("/api/circles")
-    def circles(auth: Signed):
+    def circles(auth: Member):
         return {"circles": service.list_circles(auth)}
 
     @app.post("/api/circles/join")
-    def circle_join(body: JoinCircle, auth: Signed):
+    def circle_join(body: JoinCircle, auth: Member):
         return {"circle": service.join_circle(auth, body.inviteCode)}
 
     @app.get("/api/circles/{circle_id}")
-    def circle(circle_id: int, auth: Signed):
+    def circle(circle_id: int, auth: Member):
         return service.get_circle(auth, circle_id)
 
     @app.delete("/api/circles/{circle_id}")
-    def circle_disband(circle_id: int, auth: Signed):
+    def circle_disband(circle_id: int, auth: Member):
         service.disband_circle(auth, circle_id)
         return {"ok": True}
 
     @app.delete("/api/circles/{circle_id}/leave")
-    def circle_leave(circle_id: int, auth: Signed):
+    def circle_leave(circle_id: int, auth: Member):
         service.leave_circle(auth, circle_id)
         return {"ok": True}
 
     @app.delete("/api/circles/{circle_id}/members/{user_id}")
-    def circle_kick(circle_id: int, user_id: int, auth: Signed):
+    def circle_kick(circle_id: int, user_id: int, auth: Member):
         service.kick_member(auth, circle_id, user_id)
         return {"ok": True}
 
     @app.get("/api/circles/{circle_id}/leaderboard/{item_id}")
-    def circle_leaderboard(circle_id: int, item_id: str, auth: Signed, period: Literal["week", "all"] = "all"):
+    def circle_leaderboard(circle_id: int, item_id: str, auth: Member, period: Literal["week", "all"] = "all"):
         return service.get_circle_leaderboard(auth, circle_id, item_id, period)
 
     @app.get("/api/admin/users")
@@ -374,6 +419,67 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
     @app.get("/api/admin/audit")
     def admin_audit(auth: Signed, page: Page = 1, pageSize: Annotated[int, Query(ge=1, le=100)] = 50):
         return service.admin_audit(auth, page, pageSize)
+
+    @app.get("/api/admin/me")
+    def admin_me(auth: Signed):
+        return {"user": service.admin_profile(auth)}
+
+    @app.get("/api/admin/overview")
+    def admin_overview(auth: Signed):
+        return service.admin_overview(auth)
+
+    @app.get("/api/admin/songs")
+    def admin_songs(auth: Signed, query: Annotated[str, Query(max_length=120)] = "",
+                    status: Annotated[str, Query(max_length=16)] = "", page: Page = 1,
+                    pageSize: Annotated[int, Query(ge=1, le=100)] = 20):
+        return service.admin_songs(auth, query, status, page, pageSize)
+
+    @app.post("/api/admin/songs")
+    def admin_song_create(body: SongBody, auth: Signed):
+        return {"song": service.admin_song_create(auth, body.model_dump(exclude_unset=True))}
+
+    @app.get("/api/admin/songs/{song_id}")
+    def admin_song(song_id: int, auth: Signed):
+        return {"song": service.admin_song(auth, song_id)}
+
+    @app.patch("/api/admin/songs/{song_id}")
+    def admin_song_update(song_id: int, body: SongBody, auth: Signed):
+        return {"song": service.admin_song_update(auth, song_id, body.model_dump(exclude_unset=True))}
+
+    @app.delete("/api/admin/songs/{song_id}")
+    def admin_song_delete(song_id: int, auth: Signed):
+        service.admin_song_delete(auth, song_id)
+        return {"ok": True}
+
+    @app.post("/api/admin/songs/{song_id}/licenses")
+    def admin_license_create(song_id: int, body: LicenseBody, auth: Signed):
+        return {"license": service.admin_license_create(auth, song_id, body.model_dump(exclude_unset=True))}
+
+    @app.patch("/api/admin/licenses/{license_id}")
+    def admin_license_update(license_id: int, body: LicenseBody, auth: Signed):
+        return {"license": service.admin_license_update(auth, license_id, body.model_dump(exclude_unset=True))}
+
+    @app.delete("/api/admin/licenses/{license_id}")
+    def admin_license_delete(license_id: int, auth: Signed):
+        service.admin_license_delete(auth, license_id)
+        return {"ok": True}
+
+    @app.post("/api/admin/songs/{song_id}/charts")
+    def admin_chart_create(song_id: int, body: ChartBody, auth: Signed):
+        return {"chart": service.admin_chart_create(auth, song_id, body.model_dump(exclude_unset=True))}
+
+    @app.get("/api/admin/charts/{chart_id}")
+    def admin_chart(chart_id: int, auth: Signed):
+        return {"chart": service.admin_chart(auth, chart_id)}
+
+    @app.patch("/api/admin/charts/{chart_id}")
+    def admin_chart_update(chart_id: int, body: ChartBody, auth: Signed):
+        return {"chart": service.admin_chart_update(auth, chart_id, body.model_dump(exclude_unset=True))}
+
+    @app.delete("/api/admin/charts/{chart_id}")
+    def admin_chart_delete(chart_id: int, auth: Signed):
+        service.admin_chart_delete(auth, chart_id)
+        return {"ok": True}
 
     app.mount("/admin", StaticFiles(directory=ROOT / "web" / "admin", html=True), name="admin")
     return app

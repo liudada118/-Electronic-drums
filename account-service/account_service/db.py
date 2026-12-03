@@ -63,7 +63,64 @@ MIGRATIONS = (
     );
     CREATE INDEX rate_events_lookup ON rate_events (bucket, key, created_at);
     """,
-    # Scores after the service replayed them, and the circles whose boards they appear on.
+    # 2: fixed-account admin sessions and the content library (songs, chart versions, licenses).
+    """
+    CREATE TABLE admin_sessions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash   TEXT NOT NULL UNIQUE,
+        credential   TEXT NOT NULL,  -- digest of the user name and password hash the session was opened with
+        created_at   REAL NOT NULL,
+        expires_at   REAL NOT NULL,
+        last_seen_at REAL NOT NULL
+    );
+
+    CREATE TABLE songs (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        title        TEXT NOT NULL,
+        artist       TEXT NOT NULL DEFAULT '',
+        bpm          INTEGER,
+        difficulty   TEXT NOT NULL DEFAULT 'normal' CHECK (difficulty IN ('easy', 'normal', 'hard', 'expert')),
+        status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+        audio_url    TEXT NOT NULL DEFAULT '',
+        cover_url    TEXT NOT NULL DEFAULT '',
+        tags         TEXT NOT NULL DEFAULT '',
+        created_at   REAL NOT NULL,
+        updated_at   REAL NOT NULL,
+        published_at REAL
+    );
+    CREATE INDEX songs_status ON songs (status);
+
+    CREATE TABLE charts (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id      INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+        version      INTEGER NOT NULL,
+        difficulty   TEXT NOT NULL CHECK (difficulty IN ('easy', 'normal', 'hard', 'expert')),
+        note_count   INTEGER NOT NULL DEFAULT 0,
+        duration_ms  INTEGER NOT NULL DEFAULT 0,
+        status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+        data         TEXT,
+        created_at   REAL NOT NULL,
+        published_at REAL,
+        UNIQUE (song_id, version)
+    );
+    CREATE INDEX charts_song ON charts (song_id);
+
+    CREATE TABLE licenses (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id      INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+        provider     TEXT NOT NULL,
+        license_type TEXT NOT NULL DEFAULT '',
+        starts_at    REAL,
+        expires_at   REAL,
+        status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+        note         TEXT NOT NULL DEFAULT '',
+        created_at   REAL NOT NULL,
+        updated_at   REAL NOT NULL
+    );
+    CREATE INDEX licenses_song ON licenses (song_id);
+    CREATE INDEX licenses_expiry ON licenses (expires_at);
+    """,
+    # 3: scores after the service replayed them, and the circles whose boards they appear on.
     """
     CREATE TABLE score_submissions (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,7 +160,7 @@ MIGRATIONS = (
     );
     CREATE INDEX cm_user ON circle_members (user_id);
     """,
-    # Taking part in the public board, and what a second device needs to merge instead of overwrite.
+    # 4: taking part in the public board, and what a second device needs to merge instead of overwrite.
     # SQLite only adds one column per statement; executescript runs them all.
     """
     ALTER TABLE users ADD COLUMN on_board INTEGER NOT NULL DEFAULT 1;
@@ -133,6 +190,12 @@ class Database:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version > len(MIGRATIONS):
                 raise RuntimeError(f"数据库版本 {version} 比这份程序认识的 {len(MIGRATIONS)} 新，请升级程序后再启动")
+            # The leaderboard (now 3 and 4) was first released as 2 and 3, before the content library (2) was merged in
+            # ahead of it. A database made in between has the leaderboard but not the library: add the library first.
+            if version in (2, 3) and not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_sessions'").fetchone():
+                version += 1
+                conn.executescript(f"BEGIN;\n{MIGRATIONS[1]}\nPRAGMA user_version = {version};\nCOMMIT;")
             for number in range(version, len(MIGRATIONS)):
                 # executescript commits whatever is open first, so the BEGIN has to be part of the script.
                 conn.executescript(f"BEGIN;\n{MIGRATIONS[number]}\nPRAGMA user_version = {number + 1};\nCOMMIT;")

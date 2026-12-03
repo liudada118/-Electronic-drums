@@ -80,7 +80,7 @@
     return notes.length?{notes,duration:saved.duration}:null;
   }
   const state = {page:'library',filter:'全部',artist:'全部歌手',sort:'recommended',query:'',favorites:readStore('beatlab-favs',[]),history:readStore('beatlab-history',[]),volume:.65,kit:'studio',strength:.7,input:true,session:null,recording:false,record:[],lastRecording:readRecording(),replaying:false,metro:false,bpm:90,lastHit:0,musicVolume:.55};
-  let toastTimer, replayTimer, recordingTimer, tickTimer, nextMetro=0, dialogItem=null, lastResult=null, raf=0, canvasSize={w:0,h:0};
+  let toastTimer, replayTimer, recordingTimer, tickTimer, nextMetro=0, dialogItem=null, dialogGuest=false, lastResult=null, raf=0, canvasSize={w:0,h:0};
   let modalOptions = {difficulty:'easy',speed:1};
   state.librarySource = ['hifive','full'].includes(new URLSearchParams(location.search).get('source'))?new URLSearchParams(location.search).get('source'):'curated';
   state.fullTrackId = window.BeatFullTrackCatalog?.[0]?.id || '';
@@ -166,7 +166,23 @@
   let dialogOpenedAt=0,dialogOpener=null,lastClick=null;
   function showDialog(html){const d=$('#dialog');d.innerHTML=`<div class="dialog-body">${html}</div>`;if(!d.open){d.showModal();dialogOpenedAt=performance.now();dialogOpener=lastClick;}}
   function closeDialog(){$$('iframe',$('#dialog')).forEach(el=>el.remove());$('#dialog').close();}
-  function openItem(item){if(!item)return;dialogItem=item;modalOptions={difficulty:'easy',speed:1};if(item.status==='pending'){pendingDialog(item);return;}if(item.status==='preview'){previewDialog(item);return;}itemDialog();}
+  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;dialogGuest=asGuest;modalOptions={difficulty:'easy',speed:1};if(item.status==='pending'){pendingDialog(item);return;}if(item.status==='preview'){previewDialog(item);return;}const ask=playPrompt(asGuest);if(ask){promptDialog(ask);return;}itemDialog();}
+  // Before the settings of a playable item, two reminders, each with a way past it: sign in (where there is an
+  // account service and nobody is signed in), then connect the sensor drum (where this browser can reach one and
+  // none is connected). Playing as a guest and playing with keys or touch stay possible.
+  // asGuest: the sign-in reminder has been passed by for this item.
+  function playPrompt(asGuest){
+    const account=window.BeatAccount,drum=window.BeatDrumInput;
+    if(!asGuest&&account?.configured&&!account.user)return'login';
+    return drum?.supported&&drum.getState().status!=='connected'?'device':'';
+  }
+  function promptDialog(kind){
+    const item=dialogItem,login=kind==='login';
+    if($('#dialog').open)closeDialog();   // opened anew, so the second click of a double click is ignored on it as well
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
+  }
+  // The account dialog and the sensor panel belong to their own modules: fn runs once the one just opened is closed.
+  function afterClosing(id,fn){const d=document.getElementById(id);if(d?.open)d.addEventListener('close',fn,{once:true});}
   function itemDialog(){const item=dialogItem;showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?'SMALL STEPS / BIG RHYTHM':item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','入门 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p><div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 BEATLAB 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);}
   function deviceDialog(){if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">输入与声音</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="device-visual">${icon('keys')}<span class="device-line"></span>${icon('phone')}<span class="device-line"></span>${icon('speaker')}</div><h3>先用双手，试试这段节奏。</h3><p class="device-copy" style="margin-top:10px">${window.BeatDrumInput?'可以用键盘和触控模拟鼓面，也可以把传感器鼓插到这台电脑的 USB 口上直接敲。声音在本机浏览器生成，无需联网。':'当前是可交互原型，使用键盘和触控模拟鼓面输入，尚未连接真实传感器。声音在本机浏览器生成，无需联网。'}</p>${window.BeatDrumInput?`<div class="device-state"><span>传感器鼓 · ${esc(window.BeatDrumInput.statusText())}</span><button class="btn secondary" data-sensor="open">连接与调试</button></div>`:''}<div class="device-state"><span>键盘 / 触控输入</span><button class="btn secondary" data-action="toggle-input">${state.input?'暂停输入':'恢复输入'}</button></div><div class="device-state"><span>本机音源</span><span style="color:var(--mint)" id="audio-status">${audio.ready?'已启用':'等待点击启用'}</span></div><div class="field" style="margin:20px 0 0"><div class="range-label"><label for="modal-volume">鼓声音量</label><output id="modal-volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="modal-volume" min="0" max="100" value="${state.volume*100}"></div><p class="hint">建议先调低系统音量，再试敲。这里不代表真实传感延迟测试。</p><div class="dialog-footer"><button class="btn" data-action="test-sound">${icon('speaker')}试敲声音</button></div>`);}
   function stopActivities(){window.BeatFullTracks?.pause();state.session?.music?.dispose();cancelAnimationFrame(raf);clearTimeout(replayTimer);clearInterval(recordingTimer);clearInterval(tickTimer);if(state.recording)stopRecording();state.replaying=false;state.metro=false;audio.stop();}
@@ -372,6 +388,12 @@
       case'sound':if(await enableAudio()){audio.hit('snare',.5);toast('声音已启用，试着敲敲鼓面');}break;
       case'test-sound':if(await enableAudio()){const start=audio.now+.05;padInfo.forEach((p,i)=>audio.hit(p.id,.6,start+i*.22));$('#audio-status').textContent='已启用';}break;
       case'toggle-input':state.input=!state.input;if(!state.input){if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();if(state.recording)stopRecording();clearInterval(tickTimer);state.metro=false;stopReplay();audio.stop();}deviceDialog();$$('.connection-pill').filter(el=>el.dataset.action==='device').forEach(el=>{el.classList.toggle('off',!state.input);el.innerHTML=`<i class="dot"></i>${state.input?'键盘 / 触控体验':'输入已暂停'}`;});break;
+      // The reminders before a playable item (see playPrompt). Going to sign in or to connect comes back to the
+      // same item when that dialog is closed: signed in or connected it moves on, otherwise the reminder is there again.
+      case'prompt-guest':closeDialog();openItem(dialogItem,true);break;
+      case'prompt-keys':closeDialog();itemDialog();break;
+      case'prompt-login':{const item=dialogItem;window.BeatAccount.open();afterClosing('account-dialog',()=>openItem(item));break;}
+      case'prompt-device':{const item=dialogItem,asGuest=dialogGuest;window.BeatDrumInput.open();afterClosing('sensor-panel',()=>openItem(item,asGuest));break;}
       case'start-play':case'start-demo':b.disabled=true;await startGame(dialogItem,modalOptions,b.dataset.action==='start-demo');b.disabled=false;break;
       case'pause-game':pauseGame();break;
       case'restart-game':{const s=state.session;await startGame(s.item,{speed:s.speed,difficulty:s.difficulty},s.demo);break;}

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .config import PHONE
 
@@ -25,6 +25,7 @@ MAX_NOTES = 6000
 MAX_EVENTS = 2000
 MAX_FAV_OPS = 500
 ZERO_WIDTH_JOINER = chr(0x200D)
+CHINA = timezone(timedelta(hours=8))  # license periods are written as calendar days in China
 
 
 class Invalid(ValueError):
@@ -68,6 +69,70 @@ def password(value, phone_number: str) -> str:
     if phone_number in value:
         raise Invalid("weak_password", "密码里不能包含手机号")
     return value
+
+
+def text(value, name: str, limit: int, required: bool = False) -> str:
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise Invalid("invalid_request", f"{name}格式不正确")
+    value = " ".join(unicodedata.normalize("NFC", value).split())
+    if required and not value:
+        raise Invalid("invalid_request", f"请填写{name}")
+    if len(value) > limit or _unprintable(value):
+        raise Invalid("invalid_request", f"{name}最多 {limit} 个字符")
+    return value
+
+
+def text_list(value, name: str, max_items: int, max_len: int) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > max_items:
+        raise Invalid("invalid_request", f"{name}最多 {max_items} 个")
+    return list(dict.fromkeys(item for item in (text(entry, name, max_len) for entry in value) if item))
+
+
+def integer(value, name: str, low: int, high: int) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise Invalid("invalid_request", f"{name}需要在 {low}–{high} 之间")
+    return value
+
+
+def choice(value, name: str, options: tuple) -> str:
+    if value not in options:
+        raise Invalid("invalid_request", f"{name}只能是 {' / '.join(options)}")
+    return value
+
+
+def url(value, name: str) -> str:
+    value = text(value, name, 500)
+    if value and not value.startswith(("https://", "http://", "/")):
+        raise Invalid("invalid_request", f"{name}需要是 http(s) 地址或站内路径")
+    return value
+
+
+def when(value, name: str, end_of_day: bool = False) -> float | None:
+    """A day (2026-12-31, taken as that day in China: its start, or its last second with end_of_day) or a full
+    ISO time. Nothing given means no limit."""
+    if value is None or value == "":
+        return None
+    text_value = value.strip() if isinstance(value, str) else ""
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text_value):
+            moment = datetime.fromisoformat(text_value).replace(tzinfo=CHINA)
+            if end_of_day:
+                moment = moment.replace(hour=23, minute=59, second=59)
+        elif 10 < len(text_value) <= 40:
+            moment = datetime.fromisoformat(text_value.replace("Z", "+00:00"))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=CHINA)
+        else:
+            raise ValueError(text_value)
+        return moment.timestamp()
+    except (ValueError, OverflowError, OSError):
+        raise Invalid("invalid_request", f"{name}格式不正确，应形如 2026-12-31") from None
 
 
 def _bad() -> Invalid:

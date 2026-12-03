@@ -44,26 +44,26 @@ def test_rights_follow_the_configuration_after_a_restart(env):
     assert env.client.get("/api/admin/users", headers=alice).status_code == 200
 
 
-def test_listing_masks_phones_and_can_search_filter_and_page(env):
+def test_listing_shows_full_phones_and_can_search_filter_and_page(env):
     admin = env.login(ADMIN)
     alice, _bob = env.login(ALICE), env.login(BOB)
     env.client.patch("/api/account", headers=alice, json={"nickname": "100%_drummer"})
     listing = env.client.get("/api/admin/users", headers=admin).json()
-    assert listing["total"] == 3 and [item["phone"] for item in listing["items"]] == ["138****0002", "138****0001", "138****0000"]
-    assert ALICE not in str(listing) and "password" not in str(listing).replace("hasPassword", "")
+    assert listing["total"] == 3 and [item["phone"] for item in listing["items"]] == [BOB, ALICE, ADMIN]
+    assert "password" not in str(listing).replace("hasPassword", "")
     assert listing["items"][1]["sessions"] == 1 and listing["items"][1]["status"] == "active"
 
     def ids(**params):
         return [item["phone"] for item in env.client.get("/api/admin/users", headers=admin, params=params).json()["items"]]
 
-    assert ids(query=ALICE) == ["138****0001"]          # whole number
-    assert ids(query="0002") == ["138****0002"]         # last four digits
-    assert ids(query="drummer") == ["138****0001"]      # nickname
-    assert ids(query="%") == ["138****0001"]            # a wildcard is searched as text
+    assert ids(query=ALICE) == [ALICE]                  # whole number
+    assert ids(query="0002") == [BOB]                   # last four digits
+    assert ids(query="drummer") == [ALICE]              # nickname
+    assert ids(query="%") == [ALICE]                    # a wildcard is searched as text
     assert ids(query="1381111") == []                   # no probing for parts of a number
-    assert ids(page=2, pageSize=2) == ["138****0000"]
+    assert ids(page=2, pageSize=2) == [ADMIN]
     env.client.post(f"/api/admin/users/{env.user_id(alice)}/disable", headers=admin)
-    assert ids(status="disabled") == ["138****0001"] and len(ids(status="active")) == 2
+    assert ids(status="disabled") == [ALICE] and len(ids(status="active")) == 2
     assert env.client.get("/api/admin/users", headers=admin, params={"pageSize": 500}).status_code == 400
 
 

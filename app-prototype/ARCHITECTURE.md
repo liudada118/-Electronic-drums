@@ -95,7 +95,11 @@ flowchart LR
 
 曲库支持歌手筛选，全部 / 可试听 / 风格 / 已收藏 / 可跟练分类，以及歌名、歌手、别名搜索；筛选条件取交集。排序支持精选顺序、歌手、歌名。“我的想练清单”与行内收藏状态共用 `state.favorites`，收藏或取消后即时刷新列表、数量和清单计数，并保存到 `localStorage`。
 
-`openItem()` 按状态分流：`preview` 打开官方试听，`pending` 显示未接入说明，`ready` 才进入示范设置。`startGame()` 拦截所有非 ready 的普通歌曲，练习关卡单独允许。试听入口不使用本机发声引擎或评分器。`previewDialog()` 校验 iframe 地址必须为 HTTPS 的 embed.music.apple.com，保留完整官方播放器；收藏时仅刷新按钮，避免重载正在播放的 iframe。关闭按钮、遮罩或外层原生 Escape 触发关闭时均销毁 iframe，防止转到鼓区后继续播放。焦点在跨源播放器内部时 Escape 可能由平台处理，需使用原型关闭按钮。详情中的独立示范入口明确切换到原创《日落慢拍》，不沿用热门歌曲名称或假装播放其音源。原型没有歌曲制作、编辑、导入或热门歌曲自动编谱功能。
+`openItem()` 按状态分流：`preview` 打开官方试听，`pending` 显示未接入说明，`ready` 才进入示范设置（之前先过下面的两步提醒）。`startGame()` 拦截所有非 ready 的普通歌曲，练习关卡单独允许。试听入口不使用本机发声引擎或评分器。`previewDialog()` 校验 iframe 地址必须为 HTTPS 的 embed.music.apple.com，保留完整官方播放器；收藏时仅刷新按钮，避免重载正在播放的 iframe。关闭按钮、遮罩或外层原生 Escape 触发关闭时均销毁 iframe，防止转到鼓区后继续播放。焦点在跨源播放器内部时 Escape 可能由平台处理，需使用原型关闭按钮。详情中的独立示范入口明确切换到原创《日落慢拍》，不沿用热门歌曲名称或假装播放其音源。原型没有歌曲制作、编辑、导入或热门歌曲自动编谱功能。
+
+**演奏前的两步提醒。** 能演奏的曲目（原创示范短曲、整曲鼓点跟练、闯关练习，包括从「我的记录」再玩和从试听弹窗进入示范曲）在打开演奏设置之前，`openItem()` 先问 `playPrompt()`：有账号服务而没有登录，显示登录提醒（「去登录」/「游客继续」）；这台浏览器能连接传感器鼓而鼓没有连上，显示连接提醒（「去连接设备」/「先用键盘 / 触控玩」）。两步都只是提醒：点第二个按钮就继续，不登录、不连鼓照样能演奏；只要条件还在，每次打开曲目都会再出现，没有“不再提示”。官方试听、待接入的歌、自由演奏和整曲自由跟打不提醒；已经开始的演奏里“再来一次”“听示范”“以更慢速度再练”也不提醒。没有账号服务时（安卓应用里、直接打开文件时）没有登录提醒；浏览器连不了鼓时（没有 Web Serial 和 Web Bluetooth，或在安卓应用里由原生模块连鼓、页面不知道连接状态）没有连接提醒。
+
+「去登录」打开账号弹窗，「去连接设备」打开传感器面板。这两个弹窗属于各自的模块，`app.js` 只在它们关闭时（`<dialog>` 的 `close` 事件，按 `account-dialog`、`sensor-panel` 两个 id 找到）对同一首曲目重新走一遍 `openItem()`：已登录或已连上就往下走，否则回到刚才的提醒。提醒弹窗每一步都重新打开，所以双击按钮时落在下一个弹窗上的第二下同样会被忽略（弹窗打开后 0.4 秒内、同一位置的点击不算）。显示提醒本身不访问账号服务。
 
 开始演奏时生成谱面和判定器，用 `AudioContext.currentTime` 建立会话时间基准，安排倒数和伴奏，并通过 `requestAnimationFrame` 绘制四轨谱面、更新漏击及界面。实际击打同时发声并送入判定器；示范模式自动播放目标音符，不计分、不写入历史。可跟练原创短节奏每段 8 小节，练习每段 4 小节；官方试听及待接入歌曲不进入此流程。
 
@@ -276,7 +280,7 @@ flowchart LR
 
 **`BeatAccount` 的接口。** `configured`、`user`（`{ id, nickname, phone, role, hasPassword }` 或 `null`，其中手机号是打码后的）、`syncState`（`idle` / `pending` / `syncing` / `offline`）、`storageKey(key)`、`dataChanged(key)`、`onChange(fn)`（回调收到原因：`session` / `data` / `profile` / `sync`）、`flush()`、`avatarHTML()`、`open()`、`close()`。
 
-**`app.js` 的改动只有四处。** `readStore` / `saveStore` 经 `storageKey` 取键，并在保存后通知账号模块；顶栏按钮改用 `BeatAccount.avatarHTML()`，没有账号服务时退回原来的按钮；「我的记录」页的记录标题改为转义输出（记录现在可能来自账号服务），页面说明和「清空记录」的提示按是否登录措辞；文件末尾注册 `onChange`。
+**`app.js` 里与账号有关的有五处。** 打开能演奏的曲目时的登录提醒（见上文 app.js 一节的“演奏前的两步提醒”）；`readStore` / `saveStore` 经 `storageKey` 取键，并在保存后通知账号模块；顶栏按钮改用 `BeatAccount.avatarHTML()`，没有账号服务时退回原来的按钮；「我的记录」页的记录标题改为转义输出（记录现在可能来自账号服务），页面说明和「清空记录」的提示按是否登录措辞；文件末尾注册 `onChange`。
 
 ## 4. 本机数据
 
@@ -328,8 +332,8 @@ node --test tests/engine.test.cjs tests/full-track-charts.test.cjs tests/drum-se
 `tests/e2e/` 是需要 Playwright 和 Edge 的浏览器检查，各自启动一份预览服务，不碰正在运行的 8765：
 
 ```powershell
-node tests/e2e/full-songs.cjs          # 整曲播放器、鼓点跟练、变速歌曲、八个鼓的鼓声和原有功能的 34 项检查
-node tests/e2e/drum-input.cjs          # 传感器鼓：连接、面板、数据处理、数据监视与击打落点、原始数据的记录、击打进入页面与跟练判定的 17 项检查（用替身串口，不需要鼓）
+node tests/e2e/full-songs.cjs          # 整曲播放器、鼓点跟练、变速歌曲、八个鼓的鼓声、演奏前的登录提醒和原有功能的 35 项检查
+node tests/e2e/drum-input.cjs          # 传感器鼓：连接、面板、数据处理、数据监视与击打落点、原始数据的记录、击打进入页面与跟练判定、演奏前的连接提醒的 19 项检查（用替身串口，不需要鼓）
 python tests/e2e/serve-check.py        # serve.py 的 Range、缓存头、路径与端口检查
 node tests/e2e/sync/measure.cjs <临时目录> funkorama normal 1 33 8843 pauses
 python tests/e2e/sync/analyse.py <临时目录> funkorama-normal-x1-pauses
@@ -341,7 +345,7 @@ python tests/e2e/sync/analyse.py <临时目录> funkorama-normal-x1-pauses
 
 ```powershell
 node --test tests/account.test.cjs     # 20 项：服务地址、游客与登录时的存储键、上传与取回、离线补传、晚到的旧数据不覆盖新改动、数据清洗、退出与失效
-node tests/e2e/account.cjs             # 13 项：注册、登录、记录跟随账号、昵称与密码、另一台设备、注销、管理后台、停用、服务不可用、安卓应用里保持原样
+node tests/e2e/account.cjs             # 14 项：注册、登录、记录跟随账号、昵称与密码、另一台设备、注销、管理后台、停用、服务不可用、安卓应用里保持原样、从演奏前的提醒里登录
 ```
 
 账号服务自己的测试（pytest，109 项）见 [账号服务的 README](../account-service/README.md)。
@@ -375,6 +379,7 @@ node tests/e2e/account.cjs             # 13 项：注册、登录、记录跟随
 | 2026-11-30 | 可选的账号登录 | 新增 `account.js`：手机号验证码注册 / 登录、密码登录、我的账号（昵称、密码、退出）、注销账号；右上角的账号入口在手机宽度下也显示。依赖独立的账号服务；不登录时与之前相同 |
 | 2026-11-30 | 练习记录跟随账号 | 登录后收藏、成绩、录音改存账号自己的键，并与账号服务同步；连不上时的改动之后补传；游客记录不上传、不覆盖、不删除 |
 | 2026-12-02 | 自由演奏鼓面与蓝牙连接 | 自由演奏改用工作台附件的鼓面图（2048×1176，八个透明热区覆盖，键盘与点击不变）；传感器面板新增“蓝牙连接”，按 FFF0/FFF1 通知接收 M2P2 记录并还原成原有 UART 帧；16 位记录只解码不演奏。未接实机验证 |
+| 2026-12-02 | 演奏前的登录与连接提醒 | 打开能演奏的曲目时，没有登录先提醒登录，登录之后没有连上传感器鼓再提醒连接；两步都可以跳过（游客继续、先用键盘 / 触控玩），每次都提示。从提醒里去登录或去连接，完成后回到同一首曲目。安卓应用里不提示 |
 
 
 ## 8. 更新日志
@@ -421,3 +426,5 @@ node tests/e2e/account.cjs             # 13 项：注册、登录、记录跟随
 | 2026-12-02 | 新增功能 | 自由演奏鼓面改用工作台附件 artwork（`assets/drums/drums-face.webp`，2048×1176）：八个透明热区覆盖在图上，原键盘、点击、水波和录制不变 |
 | 2026-12-02 | 修复缺陷 | `serve.py` 为 `.webp` 补 `image/webp` 响应头，避免 Windows 上按 `application/octet-stream` 返回 |
 | 2026-12-02 | 文档更新 | 新增 `tests/bluetooth-m2p2.test.cjs`（11 项）；`tests/e2e/drum-input.cjs` 17 项与相关单元测试重跑通过 |
+| 2026-12-02 | 新增功能 | `app.js`：`openItem()` 在演奏设置之前增加 `playPrompt()` / `promptDialog()` 两步提醒和 `afterClosing()`（账号弹窗、传感器面板关闭后回到同一首曲目）；`index.html` 中 app.js 的版本号改为 20261202.1。`account.js`、`drum-input.js` 没有改动 |
+| 2026-12-02 | 文档更新 | `tests/e2e/lib.cjs` 新增 `passPlayPrompts`，原有检查里打开曲目的 13 处改为先过提醒；新增 4 项检查：`full-songs.cjs` 35 项、`drum-input.cjs` 19 项、`account.cjs` 14 项，单元测试 97 项，全部通过；README、QA 同步 |

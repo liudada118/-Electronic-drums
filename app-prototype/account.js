@@ -814,6 +814,7 @@
       get syncState() { return core.syncState; },
       storageKey: core.storageKey,
       dataChanged: core.dataChanged,
+      dataCleared: core.dataCleared,
       onChange: core.onChange,
       flush: core.flush,
       avatarHTML, open, close,

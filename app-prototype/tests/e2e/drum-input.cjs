@@ -11,7 +11,7 @@
 // on `port` (default 8842, must be free) and never touches a preview that is already running.
 'use strict';
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { withApp, newPage, sleep } = require('./lib.cjs');
+const { withApp, newPage, sleep, passPlayPrompts } = require('./lib.cjs');
 const sensor = require('../../drum-sensor.js');
 const args = process.argv.slice(2);
 const ONLY = args.find(a => a.startsWith('only=')) || '';
@@ -388,6 +388,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       await page.evaluate(() => window.__drum.start());
       await connected(page);
       await page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(page);   // a guest: the sign-in reminder; the drum is connected, so there is none for it
       await page.locator('#dialog [data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && !s.paused && s.time > 0.3; }, null, { timeout: 20000 });
       const notes = await page.evaluate(() => BeatEngine.createSongChart(BeatFullTrackCharts.funkorama, { difficulty: 'easy', duration: 201 }).notes);
@@ -563,6 +564,87 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       await small.context.close();
       expect(fit.overflow <= 0 && fit.cards.every(width => width >= 80) && Math.abs(fit.shape - 33 / 23) < 0.02 && fit.numbers === false, JSON.stringify(fit));
       expect(small.problems.length === 0, small.problems.join(' ; '));
+    });
+
+    // The reminders that come before a song's settings (app.js, playPrompt). No account is involved here:
+    // the player goes on as a guest; signing in from the reminder is checked in account.cjs.
+    const reminder = page => page.evaluate(() => {
+      const d = document.querySelector('#dialog'), pass = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]');
+      return { open: d.open, reminder: pass ? pass.dataset.action : '', settings: !!d.querySelector('[data-action="start-play"]'), panel: !!(document.querySelector('#sensor-panel') || {}).open, text: d.innerText.replace(/\s+/g, ' ') };
+    });
+    await check('reminder: without a drum a song asks for one; connecting from there goes on to the song; with a drum it does not ask', async () => {
+      const b = await newPage(browser, { width: 1280, height: 900 });
+      await b.context.addInitScript(standIn);
+      await b.page.goto(base + '/?source=full');
+      await b.page.waitForFunction(() => window.BeatLab && window.BeatDrumInput);
+      await b.page.locator('[data-full-guided="funkorama"]').click();
+      await b.page.locator('#dialog [data-action="prompt-guest"]').click();
+      let now = await reminder(b.page);
+      expect(now.open && now.reminder === 'prompt-keys' && !now.settings, 'no reminder to connect the drum: ' + JSON.stringify(now));
+      expect(now.text.includes('还没有连接传感器鼓') && now.text.includes('Funkorama') && now.text.includes('未连接') && now.text.includes('去连接设备'), now.text);
+      await b.page.screenshot({ path: path.join(OUT, 'reminder-drum.png') });
+      // going to connect, then closing the panel without a drum: the same reminder again, not the one to sign in
+      await b.page.locator('#dialog [data-action="prompt-device"]').click();
+      now = await reminder(b.page);
+      expect(now.panel && !now.open, 'the panel should replace the reminder: ' + JSON.stringify(now));
+      await closePanel(b.page);
+      await b.page.waitForFunction(() => document.querySelector('#dialog').open);
+      now = await reminder(b.page);
+      expect(now.reminder === 'prompt-keys' && !now.panel, 'after closing the panel without a drum: ' + JSON.stringify(now));
+      // connecting from the reminder: closing the panel goes on to the settings of the same song
+      await b.page.locator('#dialog [data-action="prompt-device"]').click();
+      await b.page.locator('#sp-connect').click();
+      await b.page.waitForFunction(() => BeatDrumInput.getState().status === 'connected');
+      await b.page.evaluate(() => window.__drum.start());
+      await closePanel(b.page);
+      await b.page.waitForFunction(() => document.querySelector('#dialog').open);
+      now = await reminder(b.page);
+      expect(now.settings && !now.reminder && now.text.includes('Funkorama'), 'after connecting, the settings of the song should open: ' + JSON.stringify(now));
+      // the next song: the drum is there, so only the sign-in reminder comes up
+      await b.page.keyboard.press('Escape');
+      await b.page.locator('[data-full-guided="carefree"]').click();
+      const first = await reminder(b.page);
+      await b.page.locator('#dialog [data-action="prompt-guest"]').click();
+      now = await reminder(b.page);
+      expect(first.reminder === 'prompt-guest' && now.settings && !now.reminder && now.text.includes('Carefree'), 'with a drum connected: ' + JSON.stringify([first, now]));
+      // the keys still play when the reminder is passed by: disconnect, pass both reminders, start
+      await b.page.keyboard.press('Escape');
+      await b.page.evaluate(() => { window.__drum.stop(); return BeatDrumInput.disconnect(); });
+      await b.page.waitForFunction(() => BeatDrumInput.getState().status === 'idle');
+      await b.page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(b.page);
+      await b.page.locator('#dialog [data-action="start-play"]').click();
+      await b.page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 20000 });
+      await b.context.close();
+      expect(b.problems.length === 0, b.problems.join(' ; '));
+      return 'reminder shows the state of the drum; panel closed without a drum: reminder again; connected: settings; no reminder while connected; a song starts after passing it';
+    });
+
+    await check('reminder-absent: a browser that cannot reach a drum is not asked for one, and inside the Android app nothing is asked', async () => {
+      const plain = await newPage(browser, { width: 1280, height: 900 });
+      await plain.context.addInitScript(() => {
+        Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
+        localStorage.setItem('beatlab-sensor', JSON.stringify({ transport: 'browser' }));
+      });
+      await plain.page.goto(base + '/?source=full');
+      await plain.page.waitForFunction(() => window.BeatLab && window.BeatDrumInput);
+      const supported = await plain.page.evaluate(() => BeatDrumInput.supported);
+      await plain.page.locator('[data-full-guided="funkorama"]').click();
+      const first = await reminder(plain.page);
+      await plain.page.locator('#dialog [data-action="prompt-guest"]').click();
+      const second = await reminder(plain.page);
+      await plain.context.close();
+      expect(supported === false && first.reminder === 'prompt-guest' && second.settings && !second.reminder, 'without a way to a drum: ' + JSON.stringify([supported, first, second]));
+      expect(plain.problems.length === 0, plain.problems.join(' ; '));
+      const app = await newPage(browser, { width: 412, height: 915 });
+      await app.context.addInitScript(() => { window.ReactNativeWebView = { postMessage() {} }; });
+      await app.page.goto(base + '/?source=full');
+      await app.page.waitForFunction(() => window.BeatLab && window.BeatAccount);
+      await app.page.locator('[data-full-guided="funkorama"]').click();
+      const inApp = await reminder(app.page);
+      await app.context.close();
+      expect(inApp.settings && !inApp.reminder, 'inside the app the settings should open at once: ' + JSON.stringify(inApp));
+      expect(app.problems.length === 0, app.problems.join(' ; '));
     });
 
     await check('unsupported: a browser without Web Serial is told what to use', async () => {
