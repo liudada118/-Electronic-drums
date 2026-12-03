@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { withApp, newPage, sleep, portFree } = require('./lib.cjs');
+const { withApp, newPage, sleep, portFree, passPlayPrompts } = require('./lib.cjs');
 
 const APP = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
 const PORT = Number(process.argv[3] || 8848);
@@ -19,7 +19,7 @@ const SERVICE_DIR = path.resolve(APP, '..', 'account-service');
 const SERVICE = 'http://127.0.0.1:' + (PORT + 1);
 const PYTHON = process.env.ACCOUNT_PYTHON || path.join(SERVICE_DIR, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const SHOTS = process.env.SHOTS || '';
-const ADMIN = '13800000000', ALICE = '13811110001', BOB = '13822220002';
+const ADMIN = '13800000000', ALICE = '13811110001', BOB = '13822220002', CAROL = '13833330003';
 let checks = 0;
 const pass = text => { checks += 1; console.log('PASS account: ' + text); };
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); };
@@ -208,6 +208,7 @@ async function main({ browser, base }) {
   // ---- the dialog pauses a play-along; its result is saved to the account -----------------------------------------
   await second.page.click('[data-nav="lessons"]');
   await second.page.click('[data-lesson="pulse"]');
+  await passPlayPrompts(second.page);   // signed in, no drum connected: the reminder to connect one
   await second.page.click('#dialog [data-action="start-play"]');
   await second.page.waitForFunction(() => window.BeatLab.getState().session && !window.BeatLab.getState().session.paused);
   await openAccount(second.page);
@@ -359,6 +360,56 @@ async function main({ browser, base }) {
   assert.equal(await plain.page.locator('#account-dialog').count(), 0);
   assert.deepEqual(plain.problems, []);
   pass('inside the Android app (no account service configured) the old button and behaviour are kept');
+
+  // ---- a playable song reminds a guest to sign in; signing in from there goes on with the same song ----------------
+  // Last on purpose: it registers one more account, and the admin console check above counts the accounts.
+  const fresh = await device(browser, base);
+  const guest = fresh.page;
+  const showing = () => guest.evaluate(() => {
+    const d = document.querySelector('#dialog'), passBy = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]');
+    return { open: d.open, reminder: passBy ? passBy.dataset.action : '', settings: !!d.querySelector('[data-action="start-play"]'), text: d.open ? d.innerText.replace(/\s+/g, ' ') : '' };
+  });
+  await guest.click('[data-nav="lessons"]');
+  await guest.click('[data-lesson="pulse"]');
+  let shown = await showing();
+  assert.equal(shown.reminder, 'prompt-guest', JSON.stringify(shown));
+  assert.match(shown.text, /登录后，记录跟着你走.*找到第一拍.*游客继续.*去登录/);
+  await shot(guest, 'reminder-sign-in');
+  // "去登录" opens the sign-in dialog in place of the reminder; closed without signing in, the reminder is back
+  await guest.click('#dialog [data-action="prompt-login"]');
+  await guest.waitForSelector(dialog + '[open]');
+  assert.equal((await showing()).open, false);
+  assert.match(await guest.textContent(dialog), /登录 \/ 注册/);
+  await guest.click(dialog + ' [data-account="close"]');
+  await guest.waitForFunction(() => document.querySelector('#dialog').open);
+  shown = await showing();
+  assert.equal(shown.reminder, 'prompt-guest', JSON.stringify(shown));
+  assert.equal(await guest.evaluate(() => window.BeatAccount.user), null);
+  // signed in from the reminder: the same lesson goes on, now with the reminder to connect the drum
+  await guest.click('#dialog [data-action="prompt-login"]');
+  await guest.waitForSelector(dialog + '[open]');
+  await guest.fill(dialog + ' input[name="phone"]', CAROL);
+  await guest.click(dialog + ' [data-account="send-code"]');
+  await guest.waitForSelector(dialog + ' [data-role="demo-code"]');
+  await guest.click(dialog + ' [data-account="fill-code"]');
+  await guest.click(dialog + ' [data-role="submit"]');
+  await guest.waitForFunction(() => window.BeatAccount.user && !document.querySelector('#account-dialog').open);
+  await guest.waitForFunction(() => document.querySelector('#dialog').open);
+  shown = await showing();
+  assert.equal(shown.reminder, 'prompt-keys', JSON.stringify(shown));
+  assert.match(shown.text, /还没有连接传感器鼓.*找到第一拍.*未连接.*先用键盘 \/ 触控玩.*去连接设备/);
+  await shot(guest, 'reminder-drum');
+  await guest.click('#dialog [data-action="prompt-keys"]');
+  shown = await showing();
+  assert.ok(shown.settings && !shown.reminder && /找到第一拍/.test(shown.text), JSON.stringify(shown));
+  // signed in: the next song no longer asks to sign in, only for the drum
+  await guest.keyboard.press('Escape');
+  await guest.click('[data-lesson="alternating"]');
+  shown = await showing();
+  assert.equal(shown.reminder, 'prompt-keys', JSON.stringify(shown));
+  assert.match(shown.text, /左右有来有回/);
+  assert.deepEqual(unexpected(fresh.problems), []);
+  pass('a playable song reminds a guest to sign in; closing the sign-in dialog returns to the reminder; signed in from it, the same song goes on with the drum reminder');
 }
 
 (async () => {

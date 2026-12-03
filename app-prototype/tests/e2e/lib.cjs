@@ -70,4 +70,19 @@ async function newPage(browser, viewport = { width: 1440, height: 1000 }, extra 
   return { context, page, problems };
 }
 
-module.exports = { withApp, newPage, sleep, portFree, loadPlaywright, BROWSER, PYTHON };
+// A playable song first reminds a guest to sign in and, with no drum connected, to connect one (app.js,
+// playPrompt). Call this after opening a song: it presses the "go on without" button of each reminder that
+// shows, which leaves the song's settings dialog open. Whether the reminders show is checked elsewhere.
+async function passPlayPrompts(page) {
+  const skip = page.locator('#dialog [data-action="prompt-guest"], #dialog [data-action="prompt-keys"]');
+  for (let i = 0; i < 2; i += 1) {
+    await page.waitForSelector('#dialog[open]');
+    if (!(await skip.count())) return;
+    await skip.click();
+    // What opens next has a button in the same place, and the page ignores a click there for the first 0.4 s
+    // (the second click of a double click). A person reads first; a script has to wait.
+    await sleep(450);
+  }
+}
+
+module.exports = { withApp, newPage, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };

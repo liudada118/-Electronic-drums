@@ -8,7 +8,7 @@
 // `port` (default 8841, must be free) and never touches a preview that is already running.
 'use strict';
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { withApp, newPage, sleep } = require('./lib.cjs');
+const { withApp, newPage, sleep, passPlayPrompts } = require('./lib.cjs');
 const args = process.argv.slice(2);
 const ONLY = args.find(a => a.startsWith('only=')) || '';
 const plain = args.filter(a => !a.startsWith('only='));
@@ -374,7 +374,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
     });
 
     // ---------- guided mode (falling drum cues over the full song) ----------
-    await check('guided-entry: every song offers 看鼓点跟着打 and the setup dialog survives a double click', async () => {
+    await check('guided-entry: every song offers 看鼓点跟着打; the reminders and the setup dialog survive a double click', async () => {
       const { context, page } = await newPage(browser);
       await page.goto(base + '/?source=full');
       const n = await page.locator('[data-full-guided]').count();
@@ -384,34 +384,54 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await sleep(150);
       await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await sleep(500);
       const open = await page.evaluate(() => document.querySelector('#dialog').open);
+      await passPlayPrompts(page);
       const text = (await page.locator('#dialog').innerText()).replace(/\s+/g, ' ');
       await context.close();
       expect(open, 'dialog closed by the second click');
       expect(text.includes('入门') && text.includes('进阶') && text.includes('0.75') && text.includes('先听示范') && text.includes('incompetech.com'), 'dialog content: ' + text.slice(0, 200));
-      // wherever the card button sits, the second click of a double click must not press a dialog control
+      // Wherever the card button sits, the second click of a double click must not press a dialog control.
+      // The same holds for the button that passes a reminder: its second click lands on the dialog that opens next.
       const picked = [];
       for (const [w, h, touch] of [[1366, 650, false], [375, 667, true], [360, 740, true], [1440, 900, false]]) {
         for (const id of ['funkorama', 'carefree']) {
           const b = await newPage(browser, { width: w, height: h }, touch ? { hasTouch: true, isMobile: true } : {});
+          const where = w + 'x' + h + ' ' + id;
           await b.page.goto(base + '/?source=full');
-          const card = b.page.locator('[data-full-guided="' + id + '"]'); await card.scrollIntoViewIfNeeded();
-          const box = await card.boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2;
-          if (touch) { await b.page.touchscreen.tap(x, y); await sleep(120); await b.page.touchscreen.tap(x, y); }
-          else { await b.page.mouse.click(x, y); await sleep(120); await b.page.mouse.click(x, y); }
-          await sleep(500);
-          const state = await b.page.evaluate(() => { const d = document.querySelector('#dialog'); const speed = d.querySelector('[data-speed].active'), difficulty = d.querySelector('[data-difficulty].active'); return { open: d.open, page: BeatLab.getState().page, speed: speed && speed.dataset.speed, difficulty: difficulty && difficulty.dataset.difficulty }; });
+          const twice = async target => {
+            await target.scrollIntoViewIfNeeded();
+            const box = await target.boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2;
+            if (touch) { await b.page.touchscreen.tap(x, y); await sleep(120); await b.page.touchscreen.tap(x, y); }
+            else { await b.page.mouse.click(x, y); await sleep(120); await b.page.mouse.click(x, y); }
+            await sleep(500);
+          };
+          // which dialog is showing: a reminder (by the action of its "go on without" button) or the settings
+          const showing = () => b.page.evaluate(() => {
+            const d = document.querySelector('#dialog'), other = [...document.querySelectorAll('dialog[open]')].filter(el => el !== d).map(el => el.id);
+            const pass = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]'), speed = d.querySelector('[data-speed].active'), difficulty = d.querySelector('[data-difficulty].active');
+            return { open: d.open, other, page: BeatLab.getState().page, reminder: pass ? pass.dataset.action : '', speed: speed && speed.dataset.speed, difficulty: difficulty && difficulty.dataset.difficulty };
+          });
+          const untouched = state => state.open && !state.other.length && state.page === 'library';
+          await twice(b.page.locator('[data-full-guided="' + id + '"]'));
+          let state = await showing();
+          expect(untouched(state) && state.reminder === 'prompt-guest', 'after a double click on the card the sign-in reminder should be showing at ' + where + ': ' + JSON.stringify(state));
+          await twice(b.page.locator('#dialog [data-action="prompt-guest"]'));
+          state = await showing();
+          expect(untouched(state) && state.reminder === 'prompt-keys', 'after a double click on 游客继续 the drum reminder should be showing at ' + where + ': ' + JSON.stringify(state));
+          await twice(b.page.locator('#dialog [data-action="prompt-keys"]'));
+          state = await showing();
           await b.context.close();
-          picked.push(w + 'x' + h + ' ' + id);
-          expect(state.open && state.page === 'library' && state.speed === '1' && state.difficulty === 'easy', 'double click changed the dialog at ' + w + 'x' + h + ' ' + id + ': ' + JSON.stringify(state));
+          picked.push(where);
+          expect(untouched(state) && !state.reminder && state.speed === '1' && state.difficulty === 'easy', 'double click changed the dialog at ' + where + ': ' + JSON.stringify(state));
         }
       }
-      return 'dialog open with difficulty, speed, demo and credit; a double click leaves it untouched in ' + picked.length + ' placements';
+      return 'dialog open with difficulty, speed, demo and credit; double clicks on the card and on both reminders leave what opens next untouched in ' + picked.length + ' placements';
     });
 
     await check('guided-play: cues are judged against the music; pause freezes; resume plays a lead-in and the cues go on from the same place', async () => {
       const { context, page, problems } = await newPage(browser);
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
       const notes = await page.evaluate(() => BeatEngine.createSongChart(BeatFullTrackCharts.funkorama, { difficulty: 'easy', duration: 201 }).notes);
@@ -468,6 +488,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const present = await page.evaluate(src => fetch(src, { method: 'HEAD' }).then(r => r.ok, () => false), mapped.src);
       if (!present) { await context.close(); return mapped.id + ': audio file not present, skipped'; }
       await page.locator('[data-full-guided="' + mapped.id + '"]').click();
+      await passPlayPrompts(page);
       const dialog = (await page.locator('#dialog').innerText()).replace(/\s+/g, ' ');
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
@@ -513,6 +534,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.goto(base + '/?source=full');
       await page.evaluate(() => { const hit = BeatAudio.prototype.hit; window.__n = 0; BeatAudio.prototype.hit = function () { window.__n++; return hit.apply(this, arguments); }; });
       await page.locator('[data-full-guided="carefree"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-action="start-demo"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.demo && s.time > 9; }, null, { timeout: 30000 });
       const n = await page.evaluate(() => window.__n);
@@ -530,6 +552,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await context.route('**/assets/music/*.mp3', async r => { await sleep(1500); await r.continue(); });
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => BeatLab.getState().page === 'game');
       await page.keyboard.press('Space');
@@ -549,6 +572,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await context.route('**/assets/music/*.mp3', r => r.abort());
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => document.querySelector('#dialog').open && document.querySelector('#dialog').innerText.includes('音乐'), null, { timeout: 15000 });
       const text = (await page.locator('#dialog').innerText()).replace(/\s+/g, ' ');
@@ -572,6 +596,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await context.addInitScript(() => { const A = window.Audio; window.__audios = []; window.Audio = function (...a) { const el = new A(...a); window.__audios.push(el); return el; }; });
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="carefree"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-speed="1.25"]').click();
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
@@ -613,6 +638,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         const { context, page, problems } = await newPage(browser, { width: w, height: h }, { hasTouch: true, isMobile: true });
         await page.goto(base + '/?source=full');
         await page.locator('[data-full-guided="carefree"]').tap();
+        await passPlayPrompts(page);
         await page.locator('[data-action="start-play"]').tap();
         await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
         const m = await page.evaluate(() => ({
@@ -650,6 +676,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         const { context, page } = await newPage(browser, { width: w, height: h });
         await page.goto(base + '/?source=full');
         await page.locator('[data-full-guided="funkorama"]').click();
+        await passPlayPrompts(page);
         await page.locator('[data-action="start-play"]').click();
         await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
         const m = await page.evaluate(() => ({ stage: Math.round(document.querySelector('.stage').getBoundingClientRect().height), padBottom: Math.round(Math.max(...[...document.querySelectorAll('.game-pad')].map(p => p.getBoundingClientRect().bottom))), vh: innerHeight, canvas: document.querySelector('#chart').height > 0 }));
@@ -664,6 +691,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const { context, page } = await newPage(browser, { width: 768, height: 1024 }, { hasTouch: true });
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="funkorama"]').click();
+      await passPlayPrompts(page);
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
       const top0 = await page.evaluate(() => Math.round(document.querySelector('.stage').getBoundingClientRect().top));
@@ -679,12 +707,79 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       return 'stage stays at ' + m.top + ' px with the widest values, stats bar ' + m.bar + ' px';
     });
 
+    // ---------- reminders before a playable song (app.js, playPrompt) ----------
+    await check('reminder-guest: every playable entry reminds a guest to sign in, each time; previews and free play do not; closing it changes nothing', async () => {
+      const { context, page, problems } = await newPage(browser);
+      // the official preview is an Apple Music player from the internet: not loaded here
+      await context.route('https://embed.music.apple.com/**', r => r.abort());
+      const accountCalls = [];
+      page.on('request', request => { if (/^http:\/\/127\.0\.0\.1:8767\//.test(request.url())) accountCalls.push(request.url()); });
+      await page.goto(base + '/');
+      const showing = () => page.evaluate(() => {
+        const d = document.querySelector('#dialog'), pass = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]');
+        return { open: d.open, reminder: pass ? pass.dataset.action : '', title: d.open ? d.querySelector('h2').textContent : '', text: d.open ? d.innerText.replace(/\s+/g, ' ') : '', page: BeatLab.getState().page, other: [...document.querySelectorAll('dialog[open]')].filter(el => el !== d).length };
+      });
+      const seen = [];
+      const expectReminder = async (where, name) => {
+        const state = await showing();
+        expect(state.open && state.reminder === 'prompt-guest' && state.title.includes('登录') && state.text.includes(name) && state.text.includes('游客继续') && state.text.includes('去登录'), where + ': ' + JSON.stringify(state));
+        seen.push(where);
+      };
+      // an original demo song from the list
+      await page.locator('[data-filter="可跟练"]').first().click();
+      await page.locator('.catalog-row [data-song="sunset"]').first().click();
+      await expectReminder('demo song', '日落慢拍');
+      await page.screenshot({ path: path.join(OUT, 'reminder-sign-in.png') });
+      // closing it: no dialog, nothing started, and the same song asks again
+      await page.locator('#dialog [data-action="close-dialog"]').click();
+      let state = await showing();
+      expect(!state.open && state.page === 'library' && !state.other, 'after closing the reminder: ' + JSON.stringify(state));
+      await page.locator('.catalog-row [data-song="sunset"]').first().click();
+      await expectReminder('demo song again', '日落慢拍');
+      // passed once, it still comes up the next time
+      await passPlayPrompts(page);
+      state = await showing();
+      expect(state.open && !state.reminder && state.text.includes('开始演奏'), 'settings after passing the reminders: ' + JSON.stringify(state));
+      await page.keyboard.press('Escape');
+      await page.locator('.catalog-row [data-song="sunset"]').first().click();
+      await expectReminder('demo song after passing it once', '日落慢拍');
+      await page.keyboard.press('Escape');
+      // an official preview is only listened to: no reminder; the demo song offered inside it is playable, so it asks
+      await page.locator('[data-filter="可试听"]').first().click();
+      await page.locator('.catalog-row .catalog-song').first().click();
+      state = await showing();
+      expect(state.open && !state.reminder && state.title.includes('试听'), 'a preview should open without a reminder: ' + JSON.stringify(state));
+      await page.locator('#dialog [data-action="try-example"]').click();
+      await expectReminder('demo song from a preview', '日落慢拍');
+      await page.keyboard.press('Escape');
+      // a lesson
+      await page.locator('[data-nav="lessons"]').first().click();
+      await page.locator('[data-lesson="pulse"]').click();
+      await expectReminder('lesson', '找到第一拍');
+      await page.keyboard.press('Escape');
+      // a full song with drum cues asks; the same song played freely does not
+      await page.goto(base + '/?source=full');
+      await page.locator('[data-full-guided="funkorama"]').click();
+      await expectReminder('full song with cues', 'Funkorama');
+      await page.keyboard.press('Escape');
+      await page.locator('[data-full-track="funkorama"]').click();
+      await page.waitForFunction(() => BeatLab.getState().page === 'free');
+      state = await showing();
+      await context.close();
+      expect(!state.open && !state.other, 'free play should start without a reminder: ' + JSON.stringify(state));
+      expect(accountCalls.length === 0, 'a guest who only sees the reminder must not contact the account service: ' + accountCalls.join(' '));
+      const real = problems.filter(line => !line.includes('embed.music.apple.com') && !/net::ERR_FAILED/.test(line));
+      expect(!real.length, 'page problems: ' + real.join('; '));
+      return seen.length + ' reminders: ' + seen.join(', ') + '; none for a preview or free play';
+    });
+
     // ---------- things that must not change ----------
     await check('unchanged-demo-song: an original demo song still plays to its result and saves a record', async () => {
       const { context, page, problems } = await newPage(browser);
       await page.goto(base + '/');
       await page.locator('[data-filter="可跟练"]').first().click();
       await page.locator('.catalog-row [data-song="sunset"]').first().click();
+      await passPlayPrompts(page);
       await page.locator('[data-speed="1.25"]').click();
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.time > 0.05; }, null, { timeout: 15000 });
