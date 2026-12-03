@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { createCore, resolveBase, sanitize, install } = require('../account.js');
 
 const BASE = 'http://127.0.0.1:8767';
-const ALICE = { id: 7, nickname: '鼓手0001', phone: '138****0001', role: 'user', hasPassword: false };
+const ALICE = { id: 7, nickname: '鼓手0001', phone: '138****0001', role: 'user', hasPassword: false, onBoard: true };
 const ENTRY = { id: 'mhzk3a1b', itemId: 'full-funkorama', title: 'Funkorama', cover: 'city', lesson: null, bpm: 101,
   difficulty: 'easy', speed: 1, score: 87, duration: 199.6, date: '2026-11-29T08:00:00.000Z' };
 
@@ -36,7 +36,22 @@ function fakeService(routes = {}) {
     const route = state.routes[`${call.method} ${call.path}`];
     if (route) return reply(...route(call));
     if (call.path === '/api/account/data' && call.method === 'GET') return reply(200, { ...(stale || state.data), updatedAt: null });
-    if (call.path === '/api/account/data' && call.method === 'PUT') { Object.assign(state.data, call.body); return reply(200, { updatedAt: 'now' }); }
+    if (call.path === '/api/account/data' && call.method === 'PUT') {
+      // Merged the way the real service merges: per-item favourite changes, a clear that survives, the newer recording.
+      const body = call.body, data = state.data;
+      if (Array.isArray(body.favOps)) {
+        const set = new Set(Array.isArray(data.favorites) ? data.favorites : []);
+        body.favOps.forEach(op => { if (op.op === 'add') set.add(op.id); else set.delete(op.id); });
+        data.favorites = [...set];
+      } else if ('favorites' in body) data.favorites = body.favorites;
+      if ('clearBefore' in body) {
+        const cut = Date.parse(body.clearBefore) || 0, byId = new Map();
+        [...(data.history || []), ...(body.history || [])].forEach(entry => { if (!byId.has(entry.id)) byId.set(entry.id, entry); });
+        data.history = [...byId.values()].filter(entry => (Date.parse(entry.date) || 0) >= cut);
+      } else if ('history' in body) data.history = body.history;
+      if ('recording' in body) data.recording = body.recording;
+      return reply(200, { updatedAt: 'now' });
+    }
     if (call.path === '/api/account') return reply(200, { user: ALICE });
     if (call.path === '/api/auth/login') return reply(200, { token: 'token-alice', user: ALICE, isNew: true });
     if (call.path === '/api/auth/logout') return reply(200, { ok: true });
@@ -136,7 +151,9 @@ test('a saved change is uploaded once, after a pause, with the token', async () 
   await flushTimers();
   const puts = service.calls.filter(call => call.method === 'PUT');
   assert.equal(puts.length, 1);
-  assert.deepEqual(puts[0].body, { favorites: ['song-a', 'song-b'] }, 'only the record that changed');
+  assert.deepEqual(puts[0].body.favOps.map(op => [op.id, op.op]), [['song-a', 'add'], ['song-b', 'add']], 'only the record that changed, as per-item changes');
+  assert.ok(puts[0].body.favOps.every(op => typeof op.at === 'string' && op.at.length >= 20), 'each change carries its moment');
+  assert.equal('favorites' in puts[0].body, false, 'the whole list is not sent once the account is known');
   assert.equal(puts[0].auth, 'Bearer token-alice');
   assert.equal(core.syncState, 'idle');
   assert.equal(core.pending, false);
@@ -176,7 +193,7 @@ test('a record edited while its upload is on the way is sent again', async () =>
   assert.equal(await upload, false, 'not everything has been sent yet');
   assert.equal(core.pending, true);
   await flushTimers();
-  assert.deepEqual(service.calls.filter(call => call.method === 'PUT').map(call => call.body.favorites), [['one'], ['one', 'two']]);
+  assert.deepEqual(service.calls.filter(call => call.method === 'PUT').map(call => call.body.favOps.map(op => op.id)), [['one'], ['one', 'two']]);
   assert.equal(core.pending, false);
   assert.equal(core.syncState, 'idle');
 });
@@ -191,7 +208,8 @@ test('an answer that was already on its way does not undo an edit made in the me
   await new Promise(resolve => setImmediate(resolve));
   save('beatlab-favs', ['new']);                          // edited here while that request is out ...
   await flushTimers();                                    // ... and uploaded before the old answer arrives
-  assert.deepEqual(service.state.data.favorites, ['new']);
+  // The two are merged, not replaced: this device only knew the empty list, so its 'new' is added to 'old'.
+  assert.deepEqual(service.state.data.favorites, ['old', 'new']);
   assert.equal(core.pending, false);
   release();
   await refreshed;
@@ -327,4 +345,94 @@ test('a damaged saved session is ignored', () => {
     assert.equal(core.user, null, saved);
     assert.equal(core.storageKey('beatlab-favs'), 'beatlab-favs');
   }
+});
+
+// ---- scores, leaderboards and circles ----------------------------------------------------------------------------
+const SCORE = { itemId: 'sunset', difficulty: 'easy', speed: 1, chartHash: 'ab'.repeat(32), events: [{ pad: 'kick', t: 1, rating: 'perfect', deltaMs: 4, noteId: 'n0' }],
+  stats: { score: 96, hits: 40, perfect: 30, good: 10, miss: 1, wrong: 0, extra: 0, maxCombo: 12, total: 41 }, duration: 21.3 };
+const RANKED = { rank: 1, userId: 9, nickname: '高手', score: 96, hits: 40, maxCombo: 30, submittedAt: '2026-12-01T08:00:00+00:00' };
+
+test('a finished play is posted; the public board is read without the session, my best with it', async () => {
+  const { core, service } = harness({ routes: {
+    'POST /api/scores': () => [200, { ok: true, id: 5 }],
+    'GET /api/leaderboard/sunset?period=all': () => [200, { period: 'all', itemId: 'sunset', updatedAt: '2026-12-01T08:00:00+00:00',
+      entries: [RANKED, { ...RANKED, rank: 2, userId: 10, score: 120 }, 'junk', { ...RANKED, rank: 3, userId: 11, nickname: '<img src=x>' }] }],
+    'GET /api/leaderboard/sunset?period=week': () => [200, { period: 'week', itemId: 'sunset', entries: [] }],
+    'GET /api/leaderboard/sunset/me': () => [200, { best: { score: 88, hits: 30, maxCombo: 20, difficulty: 'easy', speed: 1, submittedAt: '2026-12-01T08:00:00+00:00' } }]
+  } });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  await core.submitScore(SCORE);
+  const board = await core.getLeaderboard('sunset');
+  const week = await core.getLeaderboard('sunset', 'week');
+  const mine = await core.getMyBest('sunset');
+  assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
+    ['POST', '/api/scores', 'Bearer token-alice'],
+    ['GET', '/api/leaderboard/sunset?period=all', null],
+    ['GET', '/api/leaderboard/sunset?period=week', null],
+    ['GET', '/api/leaderboard/sunset/me', 'Bearer token-alice']
+  ]);
+  assert.deepEqual(service.calls[0].body, SCORE, 'the strikes go up as they were judged');
+  assert.equal(board.period, 'all');
+  assert.equal(board.entries.length, 2, 'a score above 100 and an entry that is not a record are dropped');
+  assert.deepEqual(board.entries[0], RANKED);
+  assert.equal(board.entries[1].nickname, '<img src=x>', 'nicknames stay text: the page escapes them');
+  assert.deepEqual(week.entries, []);
+  assert.deepEqual(mine, { best: { score: 88, hits: 30, maxCombo: 20, difficulty: 'easy', speed: 1, submittedAt: '2026-12-01T08:00:00+00:00' } });
+});
+
+test('the public board can be left and joined again, and a profile answer without the field keeps the setting', async () => {
+  const { core, storage, events } = harness({ routes: {
+    'PATCH /api/account/board': call => [200, { onBoard: call.body.onBoard }],
+    'GET /api/account': () => [200, { user: { id: 7, nickname: '鼓手0001', phone: '138****0001', role: 'user', hasPassword: false } }]
+  } });
+  await core.login('13811110001', '123456');
+  assert.equal(core.user.onBoard, true);
+  await core.toggleBoard(false);
+  assert.equal(core.user.onBoard, false);
+  assert.equal(JSON.parse(storage.getItem('beatlab-account')).user.onBoard, false, 'the setting survives a reload');
+  assert.ok(events.includes('profile'));
+  await core.refresh();
+  assert.equal(core.user.onBoard, false, 'the profile did not mention it, so it did not change');
+  await core.toggleBoard(true);
+  assert.equal(core.user.onBoard, true);
+  await assert.rejects(core.getMyBest('sunset'), error => error.code === 'not_found', 'an address the service does not have is an error, not a crash');
+});
+
+test('circles are created, listed, joined, kicked and left through the account service', async () => {
+  const circle = { id: 3, name: '周末鼓手团', ownerId: 7, inviteCode: 'ABC123', memberCount: 2, createdAt: '2026-12-01T08:00:00+00:00' };
+  const members = [{ userId: 7, nickname: '鼓手0001', joinedAt: '2026-12-01T08:00:00+00:00' }, { userId: 9, nickname: 'Bob', joinedAt: '2026-12-01T09:00:00+00:00' }];
+  const { core, service } = harness({ routes: {
+    'POST /api/circles': () => [200, { circle }],
+    'GET /api/circles': () => [200, { circles: [circle, { id: 'x' }] }],
+    'POST /api/circles/join': () => [200, { circle }],
+    'GET /api/circles/3': () => [200, { circle, members: [members[0], members[1], 'junk'] }],
+    'DELETE /api/circles/3': () => [200, { ok: true }],
+    'DELETE /api/circles/3/leave': () => [200, { ok: true }],
+    'DELETE /api/circles/3/members/9': () => [200, { ok: true }],
+    'GET /api/circles/3/leaderboard/full-carefree?period=all': () => [200, { period: 'all', itemId: 'full-carefree', entries: [RANKED] }]
+  } });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  assert.deepEqual(await core.createCircle('周末鼓手团'), { ...circle, members: [] });
+  assert.deepEqual(await core.listCircles(), [circle]);
+  await core.joinCircle('ABC123');
+  assert.deepEqual(await core.getCircle(3), { ...circle, members });
+  await core.kickMember(3, 9);
+  await core.leaveCircle(3);
+  await core.disbandCircle(3);
+  const board = await core.getCircleLeaderboard(3, 'full-carefree');
+  assert.deepEqual(board.entries, [RANKED]);
+  assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
+    ['POST', '/api/circles', 'Bearer token-alice'],
+    ['GET', '/api/circles', 'Bearer token-alice'],
+    ['POST', '/api/circles/join', 'Bearer token-alice'],
+    ['GET', '/api/circles/3', 'Bearer token-alice'],
+    ['DELETE', '/api/circles/3/members/9', 'Bearer token-alice'],
+    ['DELETE', '/api/circles/3/leave', 'Bearer token-alice'],
+    ['DELETE', '/api/circles/3', 'Bearer token-alice'],
+    ['GET', '/api/circles/3/leaderboard/full-carefree?period=all', 'Bearer token-alice']
+  ]);
+  assert.deepEqual(service.calls[0].body, { name: '周末鼓手团' });
+  assert.deepEqual(service.calls[2].body, { inviteCode: 'ABC123' });
 });

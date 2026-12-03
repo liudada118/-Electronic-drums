@@ -344,13 +344,17 @@ async function main({ browser, base }) {
   // ---- the account service is not running ------------------------------------------------------------------------
   const offline = await device(browser, base, undefined, 'http://127.0.0.1:9');
   await openAccount(offline.page);
-  await offline.page.waitForFunction(() => /账号服务没有连接上/.test(document.querySelector('#account-dialog').textContent));
+  await offline.page.fill(dialog + ' input[name="phone"]', ALICE);
+  await offline.page.click(dialog + ' [data-account="send-code"]');
+  await offline.page.waitForSelector(dialog + ' [data-role="error"]:not([hidden])');
+  assert.match(await offline.page.textContent(dialog + ' [data-role="error"]'), /账号服务没有连接上/);
+  assert.ok(await offline.page.$(dialog + ' input[name="phone"]'), 'the sign-in form is still there');
   await shot(offline.page, 'unreachable');
   await offline.page.click(dialog + ' [data-account="close"]');
   await offline.page.click('[data-favorite]');
   assert.equal((await stored(offline.page, 'beatlab-favs')).length, 1);
   assert.ok(offline.problems.every(line => line.includes('127.0.0.1:9') || /ERR_CONNECTION_REFUSED|ERR_UNSAFE_PORT|Failed to load resource/.test(line)), offline.problems.join('\n'));
-  pass('with the account service down the dialog says so and the app keeps working as guest');
+  pass('with the account service down the sign-in form stays, says so when a code is asked for, and the app keeps working as guest');
 
   // ---- without a configured service nothing changes (the Android app, a file opened directly) -------------------
   const plain = await newPage(browser);

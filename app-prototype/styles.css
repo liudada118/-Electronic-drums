@@ -28,3 +28,23 @@
 .drum-kit .drum-pad:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .drum-kit .drum-pad.hit{background:radial-gradient(ellipse at center,color-mix(in srgb,var(--pad-color),transparent 42%) 0%,transparent 72%);filter:none;box-shadow:none}
 @media(hover:none) and (pointer:coarse){.drum-kit .drum-pad kbd{display:none}}
+
+/* Leaderboards (app.js, account.js): the song dialog's top three, the result page and the circle boards.
+   Each row is one person; the rank, the nickname and the score, and the signed-in person's own row stands out. */
+.result-leaderboard,.item-leaderboard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.item-leaderboard{margin:-10px 0 20px}
+.leaderboard{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.leaderboard-row{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:8px;font-size:13px;line-height:1.5}
+.leaderboard-row:nth-child(odd){background:#23272c}
+.leaderboard-row.me{background:#294038;color:var(--mint)}
+.leaderboard-row .rank{flex:none;width:24px;color:var(--subtle);font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
+.leaderboard-row:nth-child(1) .rank,.leaderboard-row:nth-child(2) .rank,.leaderboard-row:nth-child(3) .rank{color:var(--yellow)}
+.leaderboard-row .nick{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leaderboard-row .score{flex:none;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mint)}
+.leaderboard-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:2px}
+.leaderboard-head h3{font-size:14px}
+.leaderboard-head span{font-size:11px;color:var(--subtle)}
+.item-leaderboard .field-title{margin-bottom:2px}
+.item-leaderboard .leaderboard{margin-top:6px}
+.result-leaderboard>.hint:first-child,.item-leaderboard>.hint:first-child{margin-top:0}
+@media(max-width:570px){.result-leaderboard,.item-leaderboard{padding:13px 12px}.leaderboard-row{gap:9px;padding:7px 8px;font-size:12px}}

@@ -120,6 +120,54 @@ MIGRATIONS = (
     CREATE INDEX licenses_song ON licenses (song_id);
     CREATE INDEX licenses_expiry ON licenses (expires_at);
     """,
+    # 3: scores after the service replayed them, and the circles whose boards they appear on.
+    """
+    CREATE TABLE score_submissions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        item_id      TEXT NOT NULL,
+        difficulty   TEXT NOT NULL CHECK (difficulty IN ('easy', 'normal')),
+        speed        REAL NOT NULL,
+        score        INTEGER NOT NULL CHECK (score >= 0 AND score <= 100),
+        hits         INTEGER NOT NULL,
+        perfect      INTEGER NOT NULL,
+        good_        INTEGER NOT NULL,
+        miss         INTEGER NOT NULL,
+        wrong        INTEGER NOT NULL,
+        extra        INTEGER NOT NULL,
+        max_combo    INTEGER NOT NULL,
+        total        INTEGER NOT NULL,
+        chart_hash   TEXT NOT NULL,
+        submitted_at REAL NOT NULL
+    );
+    CREATE INDEX ss_board ON score_submissions (item_id, score DESC, submitted_at);
+    CREATE INDEX ss_user  ON score_submissions (user_id, item_id, score DESC);
+    CREATE INDEX ss_week  ON score_submissions (item_id, submitted_at, score DESC);
+    CREATE TABLE circles (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL,
+        owner_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        invite_code TEXT NOT NULL UNIQUE,
+        created_at  REAL NOT NULL
+    );
+    CREATE INDEX circles_owner  ON circles (owner_id);
+    CREATE INDEX circles_invite ON circles (invite_code);
+    CREATE TABLE circle_members (
+        circle_id INTEGER NOT NULL REFERENCES circles (id) ON DELETE CASCADE,
+        user_id   INTEGER NOT NULL REFERENCES users (id)   ON DELETE CASCADE,
+        joined_at REAL NOT NULL,
+        PRIMARY KEY (circle_id, user_id)
+    );
+    CREATE INDEX cm_user ON circle_members (user_id);
+    """,
+    # 4: taking part in the public board, and what a second device needs to merge instead of overwrite.
+    # SQLite only adds one column per statement; executescript runs them all.
+    """
+    ALTER TABLE users ADD COLUMN on_board INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE user_data ADD COLUMN fav_ops TEXT;
+    ALTER TABLE user_data ADD COLUMN rec_updated_at REAL;
+    ALTER TABLE user_data ADD COLUMN clear_before REAL;
+    """,
 )
 
 

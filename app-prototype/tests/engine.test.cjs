@@ -142,6 +142,47 @@ test('velocity does not change score and empty charts produce finite zero scores
   assert.equal(empty.stats().score, 0);
 });
 
+test('every strike is recorded in order with what it hit, for the account service to judge again', () => {
+  const judge = createJudge([note('a', 'kick', 1), note('b', 'snare', 2), note('c', 'tomMid', 3)]);
+  assert.deepEqual(judge._events, []);
+  judge.hit('kick', 1.04);                                  // perfect (40 ms)
+  judge.hit('snare', 2.1);                                  // good (100 ms)
+  judge.hit('kick', 1.1);                                   // extra: the kick target is used up
+  judge.hit('hat', 3.01);                                   // wrong zone: the nearest unused target is the mid tom
+  assert.deepEqual(judge._events, [
+    { pad: 'kick', t: 1.04, rating: 'perfect', deltaMs: 40, noteId: 'a' },
+    { pad: 'snare', t: 2.1, rating: 'good', deltaMs: 100, noteId: 'b' },
+    { pad: 'kick', t: 1.1, rating: 'extra', deltaMs: null, noteId: null },
+    { pad: 'hat', t: 3.01, rating: 'wrong', deltaMs: 10, noteId: 'c' }
+  ]);
+  // A strike without a usable time is judged as an extra and says so.
+  const loose = createJudge([note('d', 'tomLo', 0.5)]);
+  loose.hit('tomLo', NaN);
+  assert.deepEqual(loose._events, [{ pad: 'tomLo', t: null, rating: 'extra', deltaMs: null, noteId: null }]);
+});
+
+test('the strike record is a copy, and a reset starts it over', () => {
+  const judge = createJudge([note('a', 'kick', 1)]);
+  judge.hit('kick', 1);
+  const taken = judge._events;
+  taken[0].rating = 'extra';
+  taken.push('invented');
+  assert.equal(judge._events.length, 1);
+  assert.equal(judge._events[0].rating, 'perfect');
+  judge.reset();
+  assert.deepEqual(judge._events, []);
+  judge.hit('kick', 1);
+  assert.equal(judge._events.length, 1);
+});
+
+test('the strike record carries the missed notes too, so slow input is judged the same way on the service', () => {
+  const judge = createJudge([note('a', 'kick', 0), note('b', 'snare', 1)]);
+  judge.hit('kick', 0);
+  assert.equal(judge.update(1.2).length, 1);   // the snare is missed
+  assert.deepEqual(judge._events.map(e => [e.rating, e.noteId]), [['perfect', 'a'], ['miss', 'b']]);
+  assert.equal(judge._events[1].t, 1);         // a miss stands at the note's own time
+});
+
 const song = {
   bpm: 120, beatsPerBar: 4, downbeat: 0.25, swing: 0.5, lastEvent: 9,
   patterns: {
