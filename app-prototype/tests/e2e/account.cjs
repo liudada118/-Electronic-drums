@@ -28,7 +28,9 @@ async function startService(dataDir) {
   if (!(await portFree(PORT + 1))) throw new Error('port ' + (PORT + 1) + ' is in use; refusing to talk to an unknown service');
   const env = Object.assign({}, process.env, {
     ACCOUNT_DB_PATH: path.join(dataDir, 'accounts.sqlite3'), ACCOUNT_ALLOWED_ORIGINS: 'http://127.0.0.1:' + PORT,
-    ACCOUNT_ADMIN_PHONES: ADMIN, ACCOUNT_SMS_MODE: 'demo', ACCOUNT_ENV: 'development', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1'
+    // Explicit, so a developer's own .env.local (fixed admin account) cannot clash with this phone-admin run.
+    ACCOUNT_ADMIN_PHONES: ADMIN, ACCOUNT_ADMIN_USER: '', ACCOUNT_ADMIN_PASSWORD_HASH: '',
+    ACCOUNT_SMS_MODE: 'demo', ACCOUNT_ENV: 'development', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1'
   });
   const child = spawn(PYTHON, [path.join(SERVICE_DIR, 'server.py'), '--port', String(PORT + 1)], { cwd: SERVICE_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -296,11 +298,13 @@ async function main({ browser, base }) {
   await admin.click('#send-code');
   await admin.waitForSelector('#demo-code');
   await admin.click('#sign-in-submit');
+  await admin.waitForSelector('#overview:not([hidden])');
+  await admin.click('[data-tab="users"]');
   await admin.waitForSelector('#users-body tr[data-user-id]');
   await shot(admin, 'admin-users');
   const table = await admin.textContent('#users-body');
-  assert.match(table, /138\*\*\*\*0001/);
-  assert.ok(!table.includes(ALICE) && !table.includes(BOB.slice(-4)), 'phones are masked; the deleted account is gone');
+  assert.ok(table.includes(ALICE), 'the console shows the full phone number');
+  assert.ok(!table.includes(BOB), 'the deleted account is gone');
   assert.match(await admin.textContent('#users-count'), /共 2 个账号/);
   const aliceRow = `#users-body tr[data-user-id="${user.id}"]`;
   assert.match(await admin.textContent(aliceRow), /Leo 小鼓手/);
@@ -321,7 +325,7 @@ async function main({ browser, base }) {
   assert.ok(!/138/.test(audit), 'the audit log holds ids only');
   await shot(admin, 'admin-audit');
   assert.deepEqual(unexpected(console_.problems), []);
-  pass('the admin console refuses a non-admin, lists masked accounts, disables one after confirmation and records it');
+  pass('the admin console refuses a non-admin, lists full phone numbers, disables one after confirmation and records it');
 
   // ---- a disabled account is signed out on its device; the page falls back to guest -------------------------------
   await second.page.reload();

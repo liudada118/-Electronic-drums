@@ -11,9 +11,13 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 PHONE = re.compile(r"1[3-9]\d{9}")
+ADMIN_USER = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+# What security.hash_password writes: scrypt$N$r$p$salt$digest. A password typed here in clear is refused.
+PASSWORD_HASH = re.compile(r"scrypt\$\d{1,9}\$\d{1,3}\$\d{1,3}\$[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]+={0,2}")
 KEYS = (
     "ACCOUNT_ENV", "ACCOUNT_HOST", "ACCOUNT_PORT", "ACCOUNT_DB_PATH", "ACCOUNT_SECRET", "ACCOUNT_SMS_MODE",
-    "ACCOUNT_ADMIN_PHONES", "ACCOUNT_ALLOWED_ORIGINS", "ACCOUNT_TRUST_PROXY", "ACCOUNT_SESSION_DAYS",
+    "ACCOUNT_ADMIN_PHONES", "ACCOUNT_ADMIN_USER", "ACCOUNT_ADMIN_PASSWORD_HASH",
+    "ACCOUNT_ALLOWED_ORIGINS", "ACCOUNT_TRUST_PROXY", "ACCOUNT_SESSION_DAYS",
     "ALIYUN_ACCESS_KEY_ID", "ALIYUN_ACCESS_KEY_SECRET", "ALIYUN_SIGN_NAME", "ALIYUN_TEMPLATE_CODE",
 )
 DEFAULT_ORIGINS = ("http://127.0.0.1:8765", "http://localhost:8765")
@@ -34,6 +38,8 @@ class Settings:
     secret: bytes = b""
     sms_mode: str = "demo"
     admin_phones: frozenset = frozenset()
+    admin_user: str = ""
+    admin_password_hash: str = ""
     allowed_origins: tuple = DEFAULT_ORIGINS
     trust_proxy: bool = False
     session_days: int = 30
@@ -143,6 +149,19 @@ def load_settings(environ=None, env_file: Path | None = ROOT / ".env.local") -> 
         if not PHONE.fullmatch(phone):
             raise ConfigError(f"ACCOUNT_ADMIN_PHONES 里的 {phone!r} 不是 11 位手机号")
 
+    # The fixed admin account of the console: a user name and the hash of its password, no phone and no text message.
+    admin_user = get("ACCOUNT_ADMIN_USER")
+    admin_password_hash = get("ACCOUNT_ADMIN_PASSWORD_HASH")
+    if bool(admin_user) != bool(admin_password_hash):
+        raise ConfigError("ACCOUNT_ADMIN_USER 和 ACCOUNT_ADMIN_PASSWORD_HASH 要么都设置，要么都留空")
+    if admin_user:
+        if not ADMIN_USER.fullmatch(admin_user):
+            raise ConfigError("ACCOUNT_ADMIN_USER 只能用字母、数字和 . _ -，最多 32 个字符")
+        if not PASSWORD_HASH.fullmatch(admin_password_hash):
+            raise ConfigError("ACCOUNT_ADMIN_PASSWORD_HASH 要填密码的哈希而不是密码本身，生成方法见 README 的「管理后台」")
+        if admin_phones:
+            raise ConfigError("ACCOUNT_ADMIN_USER 和 ACCOUNT_ADMIN_PHONES 只能用一种：固定账号，或手机号管理员")
+
     origins = tuple(part.strip().rstrip("/") for part in get("ACCOUNT_ALLOWED_ORIGINS").split(",") if part.strip())
     origins = tuple(_origin(text, production) for text in origins) or DEFAULT_ORIGINS
 
@@ -151,7 +170,8 @@ def load_settings(environ=None, env_file: Path | None = ROOT / ".env.local") -> 
         db_path = ROOT / db_path
     return Settings(
         env=env, host=host, port=port, db_path=db_path, secret=_secret(get("ACCOUNT_SECRET"), db_path, production),
-        sms_mode=sms_mode, admin_phones=admin_phones, allowed_origins=origins,
+        sms_mode=sms_mode, admin_phones=admin_phones, admin_user=admin_user, admin_password_hash=admin_password_hash,
+        allowed_origins=origins,
         trust_proxy=get("ACCOUNT_TRUST_PROXY", "0").lower() in ("1", "true", "yes"), session_days=session_days,
         aliyun_access_key_id=aliyun_access_key_id, aliyun_access_key_secret=aliyun_access_key_secret,
         aliyun_sign_name=aliyun_sign_name, aliyun_template_code=aliyun_template_code,

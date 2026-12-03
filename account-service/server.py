@@ -26,7 +26,8 @@ def main():
     except (ConfigError, RuntimeError) as error:
         raise SystemExit(f"BEATLAB 账号服务没有启动：{error}")
     print(f"BEATLAB account service: http://{settings.host}:{settings.port}"
-          f"  (env={settings.env}, sms={settings.sms_mode}, admins={len(settings.admin_phones)})", flush=True)
+          f"  (env={settings.env}, sms={settings.sms_mode}, "
+          f"admin={'fixed account' if settings.admin_user else f'{len(settings.admin_phones)} phone(s)'})", flush=True)
     if settings.sms_mode == "demo":
         print("演示模式：不发送短信，验证码会显示在页面和这个窗口里。不能对外提供服务。", file=sys.stderr, flush=True)
     # proxy_headers off: the client address is taken from X-Real-IP only when ACCOUNT_TRUST_PROXY says so.

@@ -60,8 +60,25 @@ td.empty{text-align:center;color:var(--subtle);padding:36px 14px}
 .row-actions{display:flex;gap:6px}
 .pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:14px;color:var(--subtle);font-size:12px}
 
+.tag.warn{background:#33301f;color:var(--yellow)}
+.tag.none{background:#2a2d32;color:var(--subtle)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:26px}
+.stat{display:grid;gap:4px;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.stat span{color:var(--subtle);font-size:12px}
+.stat b{font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat small{color:var(--muted);font-size:12px}
+.notice{margin:0 0 18px;padding:12px 14px;border-radius:12px;background:#3a2622;border:1px solid #6d3c33;color:#ffb4a6;font-size:13px}
+h3{font-size:14px;margin:6px 0 0;color:var(--muted);font-weight:600}
+textarea{font:inherit;min-height:72px;padding:8px 12px;border-radius:10px;border:1px solid #4a4f58;background:#16181b;color:var(--text);font-size:14px;resize:vertical}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
 dialog{padding:0;border:1px solid #53575e;border-radius:18px;background:#202328;color:var(--text);width:min(420px,calc(100% - 28px));box-shadow:0 40px 100px #0008}
+dialog.wide{width:min(720px,calc(100% - 28px))}
 dialog::backdrop{background:#080a0dce}
+.editor{display:grid;gap:14px;padding:24px;max-height:calc(100vh - 60px);overflow-y:auto}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.table-wrap.compact{background:#1a1d20}
+.table-wrap.compact th,.table-wrap.compact td{padding:8px 12px}
 .confirm{padding:24px;gap:10px}
 .confirm p{margin:0;color:var(--muted);font-size:13px;line-height:1.8}
 .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
@@ -73,5 +90,7 @@ dialog::backdrop{background:#080a0dce}
   main{padding:16px}
   .brand span{display:none}
   .count{margin-left:0;flex-basis:100%}
+  .grid2{grid-template-columns:1fr}
+  .tabs{overflow-x:auto}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

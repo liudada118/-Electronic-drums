@@ -63,6 +63,63 @@ MIGRATIONS = (
     );
     CREATE INDEX rate_events_lookup ON rate_events (bucket, key, created_at);
     """,
+    # 2: fixed-account admin sessions and the content library (songs, chart versions, licenses).
+    """
+    CREATE TABLE admin_sessions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash   TEXT NOT NULL UNIQUE,
+        credential   TEXT NOT NULL,  -- digest of the user name and password hash the session was opened with
+        created_at   REAL NOT NULL,
+        expires_at   REAL NOT NULL,
+        last_seen_at REAL NOT NULL
+    );
+
+    CREATE TABLE songs (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        title        TEXT NOT NULL,
+        artist       TEXT NOT NULL DEFAULT '',
+        bpm          INTEGER,
+        difficulty   TEXT NOT NULL DEFAULT 'normal' CHECK (difficulty IN ('easy', 'normal', 'hard', 'expert')),
+        status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+        audio_url    TEXT NOT NULL DEFAULT '',
+        cover_url    TEXT NOT NULL DEFAULT '',
+        tags         TEXT NOT NULL DEFAULT '',
+        created_at   REAL NOT NULL,
+        updated_at   REAL NOT NULL,
+        published_at REAL
+    );
+    CREATE INDEX songs_status ON songs (status);
+
+    CREATE TABLE charts (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id      INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+        version      INTEGER NOT NULL,
+        difficulty   TEXT NOT NULL CHECK (difficulty IN ('easy', 'normal', 'hard', 'expert')),
+        note_count   INTEGER NOT NULL DEFAULT 0,
+        duration_ms  INTEGER NOT NULL DEFAULT 0,
+        status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+        data         TEXT,
+        created_at   REAL NOT NULL,
+        published_at REAL,
+        UNIQUE (song_id, version)
+    );
+    CREATE INDEX charts_song ON charts (song_id);
+
+    CREATE TABLE licenses (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id      INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+        provider     TEXT NOT NULL,
+        license_type TEXT NOT NULL DEFAULT '',
+        starts_at    REAL,
+        expires_at   REAL,
+        status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+        note         TEXT NOT NULL DEFAULT '',
+        created_at   REAL NOT NULL,
+        updated_at   REAL NOT NULL
+    );
+    CREATE INDEX licenses_song ON licenses (song_id);
+    CREATE INDEX licenses_expiry ON licenses (expires_at);
+    """,
 )
 
 
