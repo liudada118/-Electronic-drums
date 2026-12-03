@@ -57,6 +57,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         super().do_HEAD()
 
     def log_message(self, format, *args):
+        # A connected drum is read about 20 times a second: a line for each would flood the window. Failed reads still show.
+        if getattr(self, "path", "").startswith("/api/drum/read") and args[1:2] == ("200",):
+            return
         # A console in selection mode or an unread pipe blocks writers; requests must not wait for the log.
         message = re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", format % args)
         message = re.sub(r"(/api/drum/read)\?[^\s\"]+", r"\1?[session]", message)

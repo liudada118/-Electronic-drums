@@ -347,7 +347,11 @@
       async getLeaderboard(itemId, period = 'all') {
         return sanitize.board(await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '?period=' + periodOf(period), undefined, false));
       },
-      async getMyBest(itemId) { return { best: sanitize.best((await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '/me')).best) }; },
+      // My best on the song, of all time or (period 'week') of this week.
+      async getMyBest(itemId, period) {
+        const query = period ? '?period=' + periodOf(period) : '';
+        return { best: sanitize.best((await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '/me' + query)).best) };
+      },
       // Take part in the public board, or not. Circle boards show every member either way.
       async toggleBoard(onBoard) {
         const owner = session, wanted = onBoard === true;
@@ -384,10 +388,8 @@
     const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const closeIcon = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
     const initial = name => Array.from(name.trim())[0] || '我';
-    // circles: the list (null while loading); circle / members: the open circle (members null while loading);
-    // boardItem / period: what its board shows.
-    const ui = { view: 'login', mode: 'code', verify: 'code', phone: '', cooldown: {}, busy: false, circles: null, circle: null, members: null, boardItem: '', period: 'all' };
-    let dialog = null, ticker = null, toastTimer = null, pressedOnBackdrop = false, lastRefresh = 0, loads = 0, boardLoads = 0;
+    const ui = { view: 'login', mode: 'code', verify: 'code', phone: '', cooldown: {}, busy: false };
+    let dialog = null, ticker = null, toastTimer = null, pressedOnBackdrop = false, lastRefresh = 0;
 
     function avatarHTML() {
       const user = core.user;
@@ -410,40 +412,6 @@
     const feedback = '<div class="acct-demo" data-role="demo" hidden></div><p class="acct-error" data-role="error" role="alert" hidden></p><p class="acct-ok" data-role="notice" role="status" hidden></p>';
     const codeField = label => `<label class="acct-field"><span>${label}</span><span class="acct-inline"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"><button class="btn secondary" type="button" data-account="send-code" data-role="send">获取验证码</button></span></label>`;
     const tabs = (items, current) => `<div class="acct-tabs" role="group">${items.map(([id, label]) => `<button type="button" data-account="${id}" aria-pressed="${id === current}" class="${id === current ? 'active' : ''}">${label}</button>`).join('')}</div>`;
-    // ---- circles: the list with join / create, and one circle with its members and its board ----------------------
-    // The songs that have a board, as app.js lists them (BeatLab.boardItems): [{ id, title }].
-    const boardItems = () => (win.BeatLab && Array.isArray(win.BeatLab.boardItems) ? win.BeatLab.boardItems : []).filter(item => item && text(item.id, ITEM_ID) && typeof item.title === 'string');
-    const isOwner = circle => Boolean(core.user && circle && circle.ownerId === core.user.id);
-
-    function circlesHTML() {
-      if (!ui.circles) return '<p class="acct-note">正在加载圈子…</p>';
-      if (!ui.circles.length) return '<p class="acct-note">还没有加入圈子。输入朋友给的邀请码加入，或者自己建一个。</p>';
-      return ui.circles.map(c => `<div class="acct-row"><div><strong>${esc(c.name)}</strong><small>${c.memberCount} 位成员${isOwner(c) ? ' · 我建的' : ''}</small></div><button class="btn secondary" type="button" data-account="open-circle" data-circle="${c.id}">查看</button></div>`).join('');
-    }
-    function membersHTML() {
-      const circle = ui.circle, me = core.user ? core.user.id : 0;
-      if (!ui.members) return `<h3 class="acct-subhead">成员 · ${circle.memberCount} 人</h3><p class="acct-note">正在加载成员…</p>`;
-      return `<h3 class="acct-subhead">成员 · ${ui.members.length} 人</h3><div class="acct-members">${ui.members.map(m => `<div class="acct-member"><span><strong>${esc(m.nickname)}</strong>${m.userId === circle.ownerId ? '<small>圈主</small>' : ''}${m.userId === me ? '<small>我</small>' : ''}</span>${isOwner(circle) && m.userId !== me ? `<button class="acct-link-danger" type="button" data-account="kick" data-user="${m.userId}">移出</button>` : ''}</div>`).join('')}</div>`;
-    }
-    // Every member is on a circle board, also those who keep out of the public one.
-    function boardHTML(board) {
-      if (!board) return '<p class="acct-note">排行榜没有加载出来，请稍后再试。</p>';
-      if (!board.entries.length) return `<p class="acct-note">${ui.period === 'week' ? '这周还没有成员玩过这首歌。' : '还没有成员玩过这首歌。'}</p>`;
-      const me = core.user ? core.user.id : 0;
-      return `<div class="leaderboard">${board.entries.map(e => `<div class="leaderboard-row${e.userId === me ? ' me' : ''}"><span class="rank">${e.rank}</span><span class="nick">${esc(e.nickname)}</span><span class="score">${e.score}</span></div>`).join('')}</div>`;
-    }
-    function circleHTML() {
-      const circle = ui.circle, items = boardItems();
-      if (!items.some(item => item.id === ui.boardItem)) ui.boardItem = items.length ? items[0].id : '';
-      const board = items.length
-        ? `<div class="acct-board-controls"><label><span class="sr-only">歌曲</span><select data-role="board-item">${items.map(item => `<option value="${esc(item.id)}"${item.id === ui.boardItem ? ' selected' : ''}>${esc(item.title)}</option>`).join('')}</select></label>${tabs([['period-week', '本周'], ['period-all', '总榜']], 'period-' + ui.period)}</div>
-          <div data-role="board"><p class="acct-note">正在加载排行榜…</p></div>`
-        : '<p class="acct-note">这个版本还没有可以排名的歌曲。</p>';
-      return `<div class="acct-row"><div><strong>邀请码 <span class="acct-code">${esc(circle.inviteCode || '—')}</span></strong><small>发给想加入的人，在「我的圈子」里输入就能加入，邀请码一直有效</small></div>${circle.inviteCode ? '<button class="btn secondary" type="button" data-account="copy-code">复制</button>' : ''}</div>
-        <div data-role="members">${membersHTML()}</div>
-        <h3 class="acct-subhead">圈子排行榜</h3>${board}
-        <p class="acct-note">圈子成员都在这个榜上，没有参加公开排行榜的人也在。每人只算最好的一次，所有速度和难度一起排名；本周榜从每周一 0 点（北京时间）算起。</p>`;
-    }
 
     function viewHTML() {
       const user = core.user;
@@ -476,24 +444,13 @@
             <div class="dialog-footer"><button class="btn secondary" type="button" data-account="view-account">先不注销</button><button class="btn acct-danger" type="submit" data-role="submit">永久注销</button></div>
           </form>`;
       }
-      if (ui.view === 'circles') {
-        return `${top('我的圈子')}<div data-role="circles">${circlesHTML()}</div>
-          <form class="acct-form acct-circle-form" data-form="join-circle" novalidate><label class="acct-field"><span>加入圈子</span><span class="acct-inline"><input name="inviteCode" maxlength="16" autocomplete="off" spellcheck="false" placeholder="12 位邀请码"><button class="btn secondary" type="submit" data-role="submit">加入</button></span></label></form>
-          <form class="acct-form acct-circle-form" data-form="create-circle" novalidate><label class="acct-field"><span>新建圈子</span><span class="acct-inline"><input name="circleName" maxlength="30" autocomplete="off" placeholder="例如：周末鼓手团"><button class="btn secondary" type="submit" data-role="submit">新建</button></span></label></form>
-          ${feedback}<div class="dialog-footer"><button class="btn secondary" type="button" data-account="view-account">返回</button></div>`;
-      }
-      if (ui.view === 'circle') {
-        const owner = isOwner(ui.circle);
-        return `${top(esc(ui.circle.name))}${circleHTML()}
-          ${feedback}<div class="dialog-footer acct-footer"><button class="btn secondary" type="button" data-account="view-circles">返回</button><button class="acct-link-danger" type="button" data-account="${owner ? 'disband' : 'leave'}">${owner ? '解散圈子' : '退出圈子'}</button></div>`;
-      }
       return `${top('我的账号')}
         <div class="acct-identity"><span class="acct-badge">${esc(initial(user.nickname))}</span><div><strong>${esc(user.nickname)}</strong><small>${esc(user.phone)}${user.role === 'admin' ? ' · 管理员' : ''}</small></div></div>
         <form class="acct-form" data-form="nickname" novalidate><label class="acct-field"><span>昵称</span><span class="acct-inline"><input name="nickname" maxlength="20" autocomplete="nickname" value="${esc(user.nickname)}"><button class="btn secondary" type="submit" data-role="submit">保存</button></span></label></form>
         <div class="acct-row"><div><strong>登录密码</strong><small>${user.hasPassword ? '已设置，可以用手机号加密码登录' : '未设置，目前用验证码登录'}</small></div><button class="btn secondary" type="button" data-account="view-password">${user.hasPassword ? '修改密码' : '设置密码'}</button></div>
         <div class="acct-row"><div><strong>练习数据</strong><small>收藏、成绩和录音跟随这个账号 · <span data-role="sync">${syncText()}</span></small></div></div>
         <div class="acct-row"><div><strong>公开排行榜</strong><small data-role="board-state">${boardText(user)}</small></div><label class="board-toggle"><input type="checkbox" id="board-opt-in" value="on"${user.onBoard ? ' checked' : ''}> 参加排行榜</label></div>
-        <div class="acct-row"><div><strong>我的圈子</strong><small>用邀请码和朋友、家人或同学组成圈子，圈子里有自己的排行榜</small></div><button class="btn secondary" type="button" data-account="view-circles">打开</button></div>
+        <div class="acct-row"><div><strong>我的圈子</strong><small>用邀请码和朋友、家人或同学组成圈子，在排行榜页面里一起比</small></div><button class="btn secondary" type="button" data-account="leaderboard">打开</button></div>
         ${user.role === 'admin' ? `<div class="acct-row"><div><strong>管理后台</strong><small>查看和管理所有账号</small></div><a class="btn secondary" href="${esc(base)}/admin/" target="_blank" rel="noopener">打开</a></div>` : ''}
         ${feedback}<div class="dialog-footer acct-footer"><button class="btn secondary" type="button" data-account="logout">退出登录</button><button class="acct-link-danger" type="button" data-account="view-delete">注销账号</button></div>`;
     }
@@ -502,7 +459,6 @@
       if (view) ui.view = view;
       if (!core.user && !['login', 'unreachable'].includes(ui.view)) ui.view = 'login';
       if (core.user && ui.view === 'login') ui.view = 'account';
-      if (ui.view === 'circle' && !ui.circle) ui.view = 'circles';
       ui.busy = false;
       dialog.innerHTML = `<div class="dialog-body acct">${viewHTML()}</div>`;
       tick();
@@ -597,15 +553,6 @@
         const code = field('code').trim();
         if (!CODE.test(code)) { message('error', '请输入 6 位验证码'); return; }
         await guarded(async () => { await core.deleteAccount(code); close(); toast('账号已注销'); });
-      } else if (kind === 'join-circle') {
-        const code = field('inviteCode').replace(/\s+/g, '');
-        if (!code) { message('error', '请输入邀请码'); return; }
-        if (!/^[A-Za-z0-9]{12}$/.test(code)) { message('error', '邀请码是 12 位字母或数字，请核对后再输入'); return; }
-        await enterCircle(() => core.joinCircle(code), '已加入圈子');
-      } else if (kind === 'create-circle') {
-        const name = field('circleName').trim().replace(/\s+/g, ' ');
-        if (!name || Array.from(name).length > 30) { message('error', '圈子名称需要 1–30 个字符'); return; }
-        await enterCircle(() => core.createCircle(name), '圈子已建好，把邀请码发给想加入的人吧');
       }
     }
 
@@ -630,108 +577,6 @@
       });
     }
 
-    // Answers that arrive after the person has moved on (another view, another circle, another song) are dropped.
-    const showing = (view, id) => dialog.open && ui.view === view && (id === undefined || (ui.circle && ui.circle.id === id));
-    async function loadCircles() {
-      const ticket = ++loads;
-      let circles;
-      try { circles = await core.listCircles(); }
-      catch (error) {
-        if (ticket !== loads || !showing('circles')) return;
-        if (!ui.circles) $('[data-role="circles"]').innerHTML = '<p class="acct-note">圈子列表没有加载出来。</p>';
-        message('error', error.message || '圈子列表没有加载出来，请稍后再试');
-        return;
-      }
-      if (ticket !== loads || !showing('circles')) return;
-      ui.circles = circles;
-      $('[data-role="circles"]').innerHTML = circlesHTML();
-    }
-    function backToList(problem) {
-      ui.circle = null; ui.members = null;
-      show('circles');
-      if (problem) message('error', problem);
-      loadCircles();
-    }
-    async function loadMembers() {
-      const id = ui.circle.id, ticket = ++loads;
-      let found;
-      try { found = await core.getCircle(id); }
-      catch (error) {
-        if (ticket !== loads || !showing('circle', id)) return;
-        // Disbanded, or this person was taken out of it in the meantime.
-        if (error.status === 403 || error.status === 404) { backToList(error.message || '这个圈子已经不在了'); return; }
-        $('[data-role="members"]').innerHTML = '<p class="acct-note">成员名单没有加载出来。</p>';
-        message('error', error.message || '成员名单没有加载出来，请稍后再试');
-        return;
-      }
-      if (ticket !== loads || !showing('circle', id)) return;
-      if (!found) { $('[data-role="members"]').innerHTML = '<p class="acct-note">成员名单没有加载出来。</p>'; return; }
-      ui.circle = found; ui.members = found.members;
-      $('[data-role="members"]').innerHTML = membersHTML();
-    }
-    async function loadBoard() {
-      if (!ui.circle || !ui.boardItem || !$('[data-role="board"]')) return;
-      const ticket = ++boardLoads, id = ui.circle.id;
-      $('[data-role="board"]').innerHTML = '<p class="acct-note">正在加载排行榜…</p>';
-      let board = null;
-      try { board = await core.getCircleLeaderboard(id, ui.boardItem, ui.period); } catch (_) { /* shown as not loaded */ }
-      if (ticket !== boardLoads || !showing('circle', id)) return;
-      $('[data-role="board"]').innerHTML = boardHTML(board);
-    }
-    function openCircle(circle, notice) {
-      ui.circle = circle;
-      ui.members = circle.members && circle.members.length ? circle.members : null;
-      show('circle');
-      if (notice) message('notice', notice);
-      if (!ui.members) loadMembers();
-      loadBoard();
-    }
-    // After joining or creating, the circle opens; the list is read again when the person goes back to it.
-    async function enterCircle(work, notice) {
-      await guarded(async () => {
-        const circle = await work();
-        ui.circles = null;
-        if (circle) openCircle(circle, notice); else backToList('');
-      });
-    }
-    function setPeriod(period) {
-      ui.period = period;
-      dialog.querySelectorAll('[data-account^="period-"]').forEach(el => {
-        const on = el.dataset.account === 'period-' + period;
-        el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on));
-      });
-      loadBoard();
-    }
-    async function kick(userId) {
-      const circle = ui.circle;
-      if (!circle) return;
-      await guarded(async () => {
-        await core.kickMember(circle.id, userId);
-        if (!showing('circle', circle.id)) return;
-        ui.members = (ui.members || []).filter(m => m.userId !== userId);
-        ui.circle = Object.assign({}, ui.circle, { memberCount: ui.members.length });
-        $('[data-role="members"]').innerHTML = membersHTML();
-        message('notice', '已移出圈子');
-        loadBoard();   // the board lists members only
-      });
-    }
-    async function quit(disband) {
-      const circle = ui.circle;
-      if (!circle) return;
-      await guarded(async () => {
-        await (disband ? core.disbandCircle(circle.id) : core.leaveCircle(circle.id));
-        if (ui.circles) ui.circles = ui.circles.filter(c => c.id !== circle.id);
-        backToList('');
-        message('notice', disband ? '圈子已解散' : '已退出圈子');
-      });
-    }
-    async function copyCode() {
-      const code = ui.circle && ui.circle.inviteCode;
-      if (!code) return;
-      try { await win.navigator.clipboard.writeText(code); message('notice', '邀请码已复制'); }
-      catch (_) { message('notice', `没能自动复制，请手动记下邀请码：${code}`); }
-    }
-
     function onClick(event) {
       if (event.target === dialog) { if (pressedOnBackdrop) close(); return; }
       const control = event.target.closest('[data-account]');
@@ -747,20 +592,12 @@
       else if (action === 'fill-code') { const code = $('[data-role="demo-code"]'); if (code) { $('input[name="code"]').value = code.textContent; $('[data-role="submit"]').focus(); } }
       else if (action === 'logout') logout(false);
       else if (action === 'logout-force') logout(true);
-      else if (action === 'view-circles') { ui.circle = null; ui.members = null; show('circles'); loadCircles(); }
-      else if (action === 'open-circle') { const circle = (ui.circles || []).find(c => c.id === Number(control.dataset.circle)); if (circle) openCircle(circle); }
-      else if (action === 'copy-code') copyCode();
-      else if (action === 'period-week' || action === 'period-all') setPeriod(action.slice(7));
-      else if (action === 'disband') message('error', '<span>解散后，这个圈子和它的排行榜都会删除，邀请码也不能再用。</span> <button class="acct-link-danger" type="button" data-account="disband-confirm">确认解散</button>', true);
-      else if (action === 'leave') message('error', '<span>退出后你不再出现在这个圈子的排行榜上，想回来要重新输入邀请码。</span> <button class="acct-link-danger" type="button" data-account="leave-confirm">确认退出</button>', true);
-      else if (action === 'kick') { control.dataset.account = 'kick-confirm'; control.textContent = '确认移出'; }   // a second press confirms
-      else if (action === 'disband-confirm' || action === 'leave-confirm') quit(action === 'disband-confirm');
-      else if (action === 'kick-confirm') kick(Number(control.dataset.user));
+      // My circles and their boards live on the leaderboard page (leaderboard.js), not in this dialog.
+      else if (action === 'leaderboard') { close(); if (win.BeatLab && typeof win.BeatLab.openLeaderboard === 'function') win.BeatLab.openLeaderboard('circles'); }
     }
     function onFieldChange(event) {
       const target = event.target;
       if (target.id === 'board-opt-in') setBoard(target);
-      else if (target.dataset.role === 'board-item') { ui.boardItem = target.value; loadBoard(); }
     }
 
     function build() {
@@ -783,7 +620,6 @@
       const pageDialog = doc.getElementById('dialog');
       if (pageDialog && pageDialog.open) pageDialog.close();
       ui.view = core.user ? 'account' : 'login';
-      ui.circles = null; ui.circle = null; ui.members = null;
       if (!dialog.open) dialog.showModal();
       show();
       // The sign-in form stays up even when the service cannot be reached: the reason shows in the form once a code
@@ -794,7 +630,6 @@
 
     core.onChange(reason => {
       doc.querySelectorAll('.avatar[data-account]').forEach(el => { el.outerHTML = avatarHTML(); });
-      if (reason === 'session') { ui.circles = null; ui.circle = null; ui.members = null; }   // nothing of another account stays on screen
       if (!dialog || !dialog.open) return;
       const sync = $('[data-role="sync"]');
       if (sync) sync.textContent = syncText();
@@ -814,6 +649,7 @@
       get syncState() { return core.syncState; },
       storageKey: core.storageKey,
       dataChanged: core.dataChanged,
+      dataCleared: core.dataCleared,
       onChange: core.onChange,
       flush: core.flush,
       avatarHTML, open, close,

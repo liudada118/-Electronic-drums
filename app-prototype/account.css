@@ -52,21 +52,7 @@
   .acct-row{align-items:flex-start;flex-direction:column}
 }
 
-/* Public board, circles and their boards (account.js). */
+/* Taking part in the public board (account.js). The boards and circles are on the leaderboard page (leaderboard.css). */
 .board-toggle{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;border-radius:9px;background:var(--panel2);border:1px solid #41464e;font-size:13px;cursor:pointer}
 .board-toggle input{width:18px;height:18px;accent-color:var(--mint);cursor:pointer}
 .board-toggle:has(input:checked){border-color:#456456;color:var(--mint)}
-.acct-subhead{font-size:13px;margin:20px 0 8px}
-.acct-code{font-variant-numeric:tabular-nums;letter-spacing:1px;color:var(--yellow);margin-left:6px}
-.acct-members{display:flex;flex-direction:column;gap:2px}
-.acct-member{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:8px;background:#23272c;font-size:13px}
-.acct-member:nth-child(odd){background:#292d33}
-.acct-member small{margin-left:8px;color:var(--subtle);font-size:11px}
-.acct-member .acct-link-danger{min-height:32px;font-size:12px}
-.acct-board-controls{display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
-.acct-board-controls select{flex:1;min-width:130px;background:#14171b;border:1px solid #444a53;border-radius:9px;padding:8px 10px;color:var(--text);font-size:13px}
-.acct-board-controls .acct-tabs{margin:0;padding:0;border:0;flex:none}
-.acct-board-controls .acct-tabs button{min-height:38px;padding:6px 12px;font-size:12px}
-.acct-circle-form{margin-top:16px}
-#account-dialog .leaderboard{margin-top:8px}
-@media(max-width:570px){.acct-board-controls{flex-direction:column;align-items:stretch}.acct-board-controls .acct-tabs{display:flex}.acct-board-controls .acct-tabs button{flex:1}}

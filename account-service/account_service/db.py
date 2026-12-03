@@ -190,6 +190,12 @@ class Database:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version > len(MIGRATIONS):
                 raise RuntimeError(f"数据库版本 {version} 比这份程序认识的 {len(MIGRATIONS)} 新，请升级程序后再启动")
+            # The leaderboard (now 3 and 4) was first released as 2 and 3, before the content library (2) was merged in
+            # ahead of it. A database made in between has the leaderboard but not the library: add the library first.
+            if version in (2, 3) and not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_sessions'").fetchone():
+                version += 1
+                conn.executescript(f"BEGIN;\n{MIGRATIONS[1]}\nPRAGMA user_version = {version};\nCOMMIT;")
             for number in range(version, len(MIGRATIONS)):
                 # executescript commits whatever is open first, so the BEGIN has to be part of the script.
                 conn.executescript(f"BEGIN;\n{MIGRATIONS[number]}\nPRAGMA user_version = {number + 1};\nCOMMIT;")
