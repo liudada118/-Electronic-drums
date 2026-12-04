@@ -168,6 +168,19 @@ MIGRATIONS = (
     ALTER TABLE user_data ADD COLUMN rec_updated_at REAL;
     ALTER TABLE user_data ADD COLUMN clear_before REAL;
     """,
+    # 5: circles that can be recommended (visibility private / public / featured, member_cap 0 = no limit), the
+    # recommendations a player waved away, and one board per song, difficulty and speed.
+    """
+    ALTER TABLE circles ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';
+    ALTER TABLE circles ADD COLUMN member_cap INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE circle_rec_dismissals (
+        user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        circle_id    INTEGER NOT NULL REFERENCES circles (id) ON DELETE CASCADE,
+        dismissed_at REAL NOT NULL,
+        PRIMARY KEY (user_id, circle_id)
+    );
+    CREATE INDEX ss_board_key ON score_submissions (item_id, difficulty, speed, submitted_at, score);
+    """,
 )
 
 

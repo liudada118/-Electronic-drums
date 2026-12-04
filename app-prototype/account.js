@@ -36,15 +36,31 @@
   const label = value => (typeof value === 'string' ? value.slice(0, 40) : '');   // nicknames are at most 20, circle names 30
   const list = (value, each) => (Array.isArray(value) ? value.map((item, index) => each(item, index)).filter(Boolean) : []);
   const periodOf = period => (period === 'week' ? 'week' : 'all');
+  // A board is one song at one difficulty and one speed: 基础/进阶 runs and 0.75×/1×/1.25× runs never share a board.
+  const difficultyOf = value => (value === 'easy' ? 'easy' : 'normal');
+  const speedOf = value => {   // a page may hand over the text of a data- attribute: '1.25' is 1.25
+    const speed = typeof value === 'string' ? Number(value) : value;
+    return speed === 0.75 || speed === 1 || speed === 1.25 ? speed : 1;
+  };
+  const boardQuery = (period, difficulty, speed) => 'period=' + periodOf(period) + '&difficulty=' + difficultyOf(difficulty) + '&speed=' + speedOf(speed);
   function boardEntry(e, index) {
     if (!e || typeof e !== 'object' || !label(e.nickname) || !number(e.score, 0, 100)) return null;
     return { rank: positive(e.rank) ? e.rank : index + 1, userId: positive(e.userId) ? e.userId : 0, nickname: label(e.nickname), score: e.score,
       hits: count(e.hits), maxCombo: count(e.maxCombo), submittedAt: stamp(e.submittedAt) };
   }
+  // The cover champion of each song: one row per song, the best player on that board.
+  function championEntry(c) {
+    if (!c || typeof c !== 'object' || !text(c.itemId, ITEM_ID) || !positive(c.userId) || !label(c.nickname) || !number(c.score, 0, 100)) return null;
+    return { itemId: c.itemId, userId: c.userId, nickname: label(c.nickname), score: c.score };
+  }
+  // private: by invite code only; public: recommended and open to join; featured: picked by the operators.
+  // memberCap 0 is no limit (private circles); recommended circles come without their invite code.
+  const visibilityOf = value => (value === 'public' || value === 'featured' ? value : 'private');
+  const capOf = value => (Number.isInteger(value) && value >= 0 && value <= 200 ? value : 0);
   function circleEntry(c) {
     if (!c || typeof c !== 'object' || !positive(c.id) || !label(c.name)) return null;
     return { id: c.id, name: label(c.name), ownerId: positive(c.ownerId) ? c.ownerId : 0, inviteCode: text(c.inviteCode, /^[A-Za-z0-9_-]{1,40}$/) ? c.inviteCode : '',
-      memberCount: count(c.memberCount), createdAt: stamp(c.createdAt) };
+      memberCount: count(c.memberCount), visibility: visibilityOf(c.visibility), memberCap: capOf(c.memberCap), createdAt: stamp(c.createdAt) };
   }
   const memberEntry = m => (m && typeof m === 'object' && positive(m.userId) && label(m.nickname) ? { userId: m.userId, nickname: label(m.nickname), joinedAt: stamp(m.joinedAt) } : null);
   const sanitize = {
@@ -57,14 +73,25 @@
       return { notes, duration: value.duration };
     },
     // Not records: what the leaderboard and circle addresses answer.
-    // { period, itemId, updatedAt, entries: [{ rank, userId, nickname, score, hits, maxCombo, submittedAt }] }, at most 100 entries.
+    // { period, difficulty, speed, itemId, updatedAt, entries: [{ rank, userId, nickname, score, hits, maxCombo, submittedAt }] },
+    // at most 100 entries.
     board: value => {
       const v = value && typeof value === 'object' ? value : {};
-      return { period: periodOf(v.period), itemId: text(v.itemId, ITEM_ID) ? v.itemId : '', updatedAt: stamp(v.updatedAt), entries: list(v.entries, boardEntry).slice(0, 100) };
+      return { period: periodOf(v.period), difficulty: difficultyOf(v.difficulty), speed: speedOf(v.speed), itemId: text(v.itemId, ITEM_ID) ? v.itemId : '',
+        updatedAt: stamp(v.updatedAt), entries: list(v.entries, boardEntry).slice(0, 100) };
     },
-    best: b => (b && typeof b === 'object' && number(b.score, 0, 100) ? { score: b.score, hits: count(b.hits), maxCombo: count(b.maxCombo),
-      difficulty: text(b.difficulty, WORD) ? b.difficulty : '', speed: number(b.speed, 0.1, 4) ? b.speed : 1, submittedAt: stamp(b.submittedAt) } : null),
+    // id is the saved run; rank is its place on that board, 0 when it is not on it (the service says null).
+    best: b => (b && typeof b === 'object' && number(b.score, 0, 100) ? { id: positive(b.id) ? b.id : 0, rank: positive(b.rank) ? b.rank : 0,
+      score: b.score, hits: count(b.hits), maxCombo: count(b.maxCombo), difficulty: text(b.difficulty, WORD) ? b.difficulty : '',
+      speed: number(b.speed, 0.1, 4) ? b.speed : 1, submittedAt: stamp(b.submittedAt) } : null),
+    // { period, difficulty, speed, champions: [{ itemId, userId, nickname, score }] }, at most 500 songs.
+    champions: value => {
+      const v = value && typeof value === 'object' ? value : {};
+      return { period: periodOf(v.period), difficulty: difficultyOf(v.difficulty), speed: speedOf(v.speed), champions: list(v.champions, championEntry).slice(0, 500) };
+    },
     circles: value => list(Array.isArray(value) ? value : value && value.circles, circleEntry),
+    // Public circles offered to someone who has none yet: { circles: [...] }, each like a circle in the list.
+    recommended: value => ({ circles: sanitize.circles(value) }),
     // One circle with its members; accepts { circle, members } as well as the circle with `members` inside it.
     circle: value => {
       const v = value && typeof value === 'object' ? value : {};
@@ -344,13 +371,19 @@
       // A finished play: the service replays its strikes through the same judge before the score counts.
       submitScore(body) { return call('POST', '/api/scores', body); },
       // The public board is read without the session (players who opted out are left off it by the service).
-      async getLeaderboard(itemId, period = 'all') {
-        return sanitize.board(await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '?period=' + periodOf(period), undefined, false));
+      // Every board is one song at one difficulty ('easy' | 'normal') and one speed (0.75 | 1 | 1.25).
+      async getLeaderboard(itemId, period = 'all', difficulty = 'normal', speed = 1) {
+        return sanitize.board(await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '?' + boardQuery(period, difficulty, speed), undefined, false));
       },
-      // My best on the song, of all time or (period 'week') of this week.
-      async getMyBest(itemId, period) {
-        const query = period ? '?period=' + periodOf(period) : '';
-        return { best: sanitize.best((await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '/me' + query)).best) };
+      // My best on that board, of all time or (period 'week') of this week, with its rank on the public board or,
+      // given a circle, on that circle's board.
+      async getMyBest(itemId, period = 'all', difficulty = 'normal', speed = 1, circleId = 0) {
+        const circle = positive(circleId) ? '&circleId=' + circleId : '';
+        return { best: sanitize.best((await call('GET', '/api/leaderboard/' + encodeURIComponent(itemId) + '/me?' + boardQuery(period, difficulty, speed) + circle)).best) };
+      },
+      // The best player of every song on one board key, for the song covers. Public, like the boards it comes from.
+      async getChampions(difficulty = 'easy', speed = 1, period = 'all') {
+        return sanitize.champions(await call('GET', '/api/champions?' + boardQuery(period, difficulty, speed), undefined, false));
       },
       // Take part in the public board, or not. Circle boards show every member either way.
       async toggleBoard(onBoard) {
@@ -369,8 +402,17 @@
       leaveCircle(circleId) { return call('DELETE', '/api/circles/' + encodeURIComponent(circleId) + '/leave'); },
       kickMember(circleId, userId) { return call('DELETE', '/api/circles/' + encodeURIComponent(circleId) + '/members/' + encodeURIComponent(userId)); },
       // Every member is on a circle board, whether or not they take part in the public one.
-      async getCircleLeaderboard(circleId, itemId, period = 'all') {
-        return sanitize.board(await call('GET', '/api/circles/' + encodeURIComponent(circleId) + '/leaderboard/' + encodeURIComponent(itemId) + '?period=' + periodOf(period)));
+      async getCircleLeaderboard(circleId, itemId, period = 'all', difficulty = 'normal', speed = 1) {
+        return sanitize.board(await call('GET', '/api/circles/' + encodeURIComponent(circleId) + '/leaderboard/' + encodeURIComponent(itemId) + '?' + boardQuery(period, difficulty, speed)));
+      },
+      // Public circles the service suggests to someone without one; a dismissed one is not suggested again.
+      async getRecommendedCircles() { return sanitize.recommended(await call('GET', '/api/circles/recommended')); },
+      dismissCircleRecommendation(circleId) { return call('POST', '/api/circles/recommended/dismiss', { circleId }); },
+      // A public or featured circle is joined without its code; a full one answers circle_full.
+      async joinPublicCircle(circleId) { return sanitize.circle(await call('POST', '/api/circles/' + encodeURIComponent(circleId) + '/join')); },
+      // The owner opens a circle to recommendations (visibility 'public', with a member cap) or keeps it by invite code only.
+      async updateCircle(circleId, visibility, memberCap) {
+        return sanitize.circle(await call('PATCH', '/api/circles/' + encodeURIComponent(circleId), { visibility, memberCap }));
       }
     };
   }
@@ -657,6 +699,7 @@
       submitScore: core.submitScore,
       getLeaderboard: core.getLeaderboard,
       getMyBest: core.getMyBest,
+      getChampions: core.getChampions,
       toggleBoard: core.toggleBoard,
       createCircle: core.createCircle,
       listCircles: core.listCircles,
@@ -665,7 +708,11 @@
       disbandCircle: core.disbandCircle,
       leaveCircle: core.leaveCircle,
       kickMember: core.kickMember,
-      getCircleLeaderboard: core.getCircleLeaderboard
+      getCircleLeaderboard: core.getCircleLeaderboard,
+      getRecommendedCircles: core.getRecommendedCircles,
+      dismissCircleRecommendation: core.dismissCircleRecommendation,
+      joinPublicCircle: core.joinPublicCircle,
+      updateCircle: core.updateCircle
     };
   }
 

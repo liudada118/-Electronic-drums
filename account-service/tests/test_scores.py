@@ -53,12 +53,26 @@ def submit(env, headers, body):
     return env.client.post("/api/scores", headers=headers, json=body)
 
 
-def board(env, item_id, period="all"):
-    return env.client.get(f"/api/leaderboard/{item_id}", params={"period": period})
+# Every song has a board per difficulty and speed. The runs below are easy at 1× unless a test says otherwise.
+EASY = {"difficulty": "easy", "speed": 1.0}
+
+
+def board(env, item_id, period="all", difficulty="easy", speed=1.0):
+    return env.client.get(f"/api/leaderboard/{item_id}",
+                          params={"period": period, "difficulty": difficulty, "speed": speed})
 
 
 def entries(response):
     return response.json()["entries"]
+
+
+def stored_runs(env):
+    """Every run in the database, on any board: a refused submission leaves none."""
+    conn = sqlite3.connect(env.settings.db_path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM score_submissions").fetchone()[0]
+    finally:
+        conn.close()
 
 
 # ---- the judge itself -------------------------------------------------------------------------------------------
@@ -181,7 +195,7 @@ def test_a_score_the_replay_does_not_confirm_is_refused(env, claimed):
     response = submit(env, env.login(ALICE), submission("sunset", "easy", 1.0, SUNSET, score=claimed))
     assert response.status_code == 400 and error(response) == "score_mismatch"
     assert response.json()["error"]["message"] == "成绩核对未通过"
-    assert entries(board(env, "sunset")) == []
+    assert entries(board(env, "sunset")) == [] and stored_runs(env) == 0
 
 
 def test_one_point_of_slack_is_allowed_and_the_replay_is_what_is_kept(env):
@@ -252,7 +266,7 @@ def test_submitting_needs_a_session(env):
 def test_malformed_submissions_are_rejected(env, body):
     response = submit(env, env.login(ALICE), body)
     assert response.status_code == 400 and error(response) in ("invalid_request", "invalid_score"), response.text
-    assert env.client.get("/api/leaderboard/sunset").json()["entries"] == []
+    assert env.client.get("/api/leaderboard/sunset", params=EASY).json()["entries"] == [] and stored_runs(env) == 0
 
 
 def test_the_events_may_be_a_fraction_of_the_notes(env):
@@ -275,24 +289,28 @@ def test_the_board_ranks_each_person_by_their_best_score(env):
 
     answer = board(env, "sunset").json()
     assert answer["itemId"] == "sunset" and answer["period"] == "all" and answer["updatedAt"]
+    assert answer["difficulty"] == "easy" and answer["speed"] == 1.0
     assert [(entry["rank"], entry["userId"], entry["nickname"], entry["score"], entry["hits"]) for entry in answer["entries"]] == [
         (1, env.user_id(alice), "阿丽丝", 100, 36), (2, env.user_id(bob), "鼓手" + BOB[-4:], 50, 18)]
     assert list(answer["entries"][0]) == ["rank", "userId", "nickname", "score", "hits", "maxCombo", "submittedAt"]
 
 
-def test_speeds_and_difficulties_share_one_board_per_song(env):
+def test_speeds_and_difficulties_each_have_their_own_board(env):
     alice, bob = env.login(ALICE), env.login(BOB)
     slow = judge.get_chart("sunset", "normal", 0.75)
     assert submit(env, alice, submission("sunset", "normal", 0.75, slow)).status_code == 200
     assert submit(env, bob, submission("sunset", "easy", 1.25, judge.get_chart("sunset", "easy", 1.25))).status_code == 200
-    assert len(entries(board(env, "sunset"))) == 2
+    assert [entry["userId"] for entry in entries(board(env, "sunset", difficulty="normal", speed=0.75))] == [env.user_id(alice)]
+    assert [entry["userId"] for entry in entries(board(env, "sunset", speed=1.25))] == [env.user_id(bob)]
+    assert entries(board(env, "sunset")) == [] and entries(board(env, "sunset", speed=0.75)) == []
 
 
 def test_a_full_song_is_ranked_at_any_speed(env):
     headers = env.login(ALICE)
     response = submit(env, headers, submission("full-funkorama", "easy", 1.25, FUNKORAMA))
     assert response.status_code == 200, response.text
-    assert entries(board(env, "full-funkorama"))[0]["score"] == 100
+    assert entries(board(env, "full-funkorama", speed=1.25))[0]["score"] == 100
+    assert entries(board(env, "full-funkorama")) == []   # the same chart, but the 1.25× board only
 
 
 def test_the_same_score_is_ranked_by_who_reached_it_first(env):
@@ -322,7 +340,7 @@ def test_the_board_is_public_but_hides_people_who_opted_out(env):
     assert [entry["userId"] for entry in entries(board(env, "sunset"))] == [env.user_id(alice)]
     assert env.client.patch("/api/account/board", headers=bob, json={"onBoard": True}).status_code == 200
     assert len(entries(board(env, "sunset"))) == 2
-    me = env.client.get("/api/leaderboard/sunset/me", headers=bob).json()["best"]
+    me = env.client.get("/api/leaderboard/sunset/me", headers=bob, params=EASY).json()["best"]
     assert me["score"] == 100  # the player still sees their own best
     assert env.client.patch("/api/account/board", json={"onBoard": False}).status_code == 401
     assert env.client.patch("/api/account/board", headers=alice, json={"onBoard": "no"}).status_code == 400
@@ -330,14 +348,17 @@ def test_the_board_is_public_but_hides_people_who_opted_out(env):
 
 def test_my_best_and_the_empty_board(env):
     headers = env.login(ALICE)
-    assert env.client.get("/api/leaderboard/sunset/me", headers=headers).json() == {"best": None}
+    assert env.client.get("/api/leaderboard/sunset/me", headers=headers, params=EASY).json() == {"best": None}
     board_answer = board(env, "moon").json()
-    assert board_answer == {"period": "all", "itemId": "moon", "updatedAt": board_answer["updatedAt"], "entries": []}
+    assert board_answer == {"period": "all", "itemId": "moon", "difficulty": "easy", "speed": 1.0,
+                            "updatedAt": board_answer["updatedAt"], "entries": []}
     assert datetime.fromisoformat(board_answer["updatedAt"]).timestamp() == env.clock.now  # when the answer was made
-    assert submit(env, headers, submission("sunset", "easy", 1.0, SUNSET)).status_code == 200
-    best = env.client.get("/api/leaderboard/sunset/me", headers=headers).json()["best"]
-    assert list(best) == ["score", "hits", "maxCombo", "difficulty", "speed", "submittedAt"]
+    saved = submit(env, headers, submission("sunset", "easy", 1.0, SUNSET))
+    assert saved.status_code == 200
+    best = env.client.get("/api/leaderboard/sunset/me", headers=headers, params=EASY).json()["best"]
+    assert list(best) == ["id", "score", "hits", "maxCombo", "difficulty", "speed", "submittedAt", "rank"]
     assert best["score"] == 100 and best["difficulty"] == "easy" and best["speed"] == 1.0
+    assert best["id"] == saved.json()["score"]["id"] and best["rank"] == 1
     assert env.client.get("/api/leaderboard/sunset/me").status_code == 401
 
 
@@ -356,9 +377,9 @@ def test_the_week_starts_on_monday_at_midnight_china_time(env):
     env.clock.now = NEXT_MONDAY
     assert board(env, "sunset", "week").json()["entries"] == []        # a new week, a clean board
     assert len(board(env, "sunset", "all").json()["entries"]) == 1     # the all-time board keeps it
-    me = env.client.get("/api/leaderboard/sunset/me", headers=alice, params={"period": "week"}).json()
+    me = env.client.get("/api/leaderboard/sunset/me", headers=alice, params={"period": "week", **EASY}).json()
     assert me == {"best": None}
-    assert env.client.get("/api/leaderboard/sunset/me", headers=alice).json()["best"]["score"] == 100
+    assert env.client.get("/api/leaderboard/sunset/me", headers=alice, params=EASY).json()["best"]["score"] == 100
 
 
 def test_a_score_from_last_sunday_night_is_not_on_this_weeks_board(env):
@@ -433,8 +454,9 @@ def test_a_circle_can_be_created_and_shows_its_invite_code(env):
     response = create(env, headers)
     assert response.status_code == 200, response.text
     circle = response.json()["circle"]
-    assert list(circle) == ["id", "name", "ownerId", "inviteCode", "memberCount", "createdAt"]
+    assert list(circle) == ["id", "name", "ownerId", "inviteCode", "memberCount", "createdAt", "visibility", "memberCap"]
     assert circle["name"] == "家里" and circle["ownerId"] == env.user_id(headers) and circle["memberCount"] == 1
+    assert circle["visibility"] == "private" and circle["memberCap"] == 0   # invite code only, no limit
     assert len(circle["inviteCode"]) == 12 and validation.invite_code(circle["inviteCode"]) == circle["inviteCode"]
     assert [item["id"] for item in env.client.get("/api/circles", headers=headers).json()["circles"]] == [circle["id"]]
 
@@ -522,8 +544,9 @@ def test_a_circle_board_shows_its_members_even_when_they_opted_out(env):
     for headers in (owner, friend, outsider):
         assert submit(env, headers, submission("sunset", "easy", 1.0, SUNSET)).status_code == 200
     env.client.patch("/api/account/board", headers=friend, json={"onBoard": False})
-    answer = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner).json()
+    answer = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner, params=EASY).json()
     assert answer["itemId"] == "sunset" and answer["period"] == "all"
+    assert answer["difficulty"] == "easy" and answer["speed"] == 1.0
     assert [entry["userId"] for entry in answer["entries"]] == [env.user_id(owner), env.user_id(friend)]
     assert len(entries(board(env, "sunset"))) == 2  # the public board still leaves the friend out
     assert env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=outsider).status_code == 403
@@ -535,9 +558,9 @@ def test_a_circle_board_follows_the_same_weekly_period(env):
     circle = create(env, owner).json()["circle"]
     assert submit(env, owner, submission("sunset", "easy", 1.0, SUNSET)).status_code == 200
     env.clock.now = NEXT_MONDAY
-    week = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner, params={"period": "week"}).json()
+    week = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner, params={"period": "week", **EASY}).json()
     assert week["entries"] == [] and week["period"] == "week"
-    everything = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner).json()
+    everything = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner, params=EASY).json()
     assert len(everything["entries"]) == 1
 
 

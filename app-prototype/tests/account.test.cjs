@@ -353,32 +353,129 @@ const SCORE = { itemId: 'sunset', difficulty: 'easy', speed: 1, chartHash: 'ab'.
 const RANKED = { rank: 1, userId: 9, nickname: '高手', score: 96, hits: 40, maxCombo: 30, submittedAt: '2026-12-01T08:00:00+00:00' };
 
 test('a finished play is posted; the public board is read without the session, my best with it', async () => {
+  const best = { id: 5, rank: 2, score: 88, hits: 30, maxCombo: 20, difficulty: 'easy', speed: 1, submittedAt: '2026-12-01T08:00:00+00:00' };
   const { core, service } = harness({ routes: {
     'POST /api/scores': () => [200, { ok: true, id: 5 }],
-    'GET /api/leaderboard/sunset?period=all': () => [200, { period: 'all', itemId: 'sunset', updatedAt: '2026-12-01T08:00:00+00:00',
+    'GET /api/leaderboard/sunset?period=all&difficulty=easy&speed=1': () => [200, { period: 'all', itemId: 'sunset', difficulty: 'easy', speed: 1, updatedAt: '2026-12-01T08:00:00+00:00',
       entries: [RANKED, { ...RANKED, rank: 2, userId: 10, score: 120 }, 'junk', { ...RANKED, rank: 3, userId: 11, nickname: '<img src=x>' }] }],
-    'GET /api/leaderboard/sunset?period=week': () => [200, { period: 'week', itemId: 'sunset', entries: [] }],
-    'GET /api/leaderboard/sunset/me': () => [200, { best: { score: 88, hits: 30, maxCombo: 20, difficulty: 'easy', speed: 1, submittedAt: '2026-12-01T08:00:00+00:00' } }]
+    'GET /api/leaderboard/sunset?period=week&difficulty=easy&speed=1': () => [200, { period: 'week', itemId: 'sunset', difficulty: 'easy', speed: 1, entries: [] }],
+    'GET /api/leaderboard/sunset/me?period=all&difficulty=easy&speed=1': () => [200, { best }]
   } });
   await core.login('13811110001', '123456');
   service.calls.length = 0;
   await core.submitScore(SCORE);
-  const board = await core.getLeaderboard('sunset');
-  const week = await core.getLeaderboard('sunset', 'week');
-  const mine = await core.getMyBest('sunset');
+  // The run was 基础 at 1×: that is the board it is ranked on.
+  const board = await core.getLeaderboard('sunset', 'all', 'easy', 1);
+  const week = await core.getLeaderboard('sunset', 'week', 'easy', 1);
+  const mine = await core.getMyBest('sunset', 'all', 'easy', 1);
   assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
     ['POST', '/api/scores', 'Bearer token-alice'],
-    ['GET', '/api/leaderboard/sunset?period=all', null],
-    ['GET', '/api/leaderboard/sunset?period=week', null],
-    ['GET', '/api/leaderboard/sunset/me', 'Bearer token-alice']
+    ['GET', '/api/leaderboard/sunset?period=all&difficulty=easy&speed=1', null],
+    ['GET', '/api/leaderboard/sunset?period=week&difficulty=easy&speed=1', null],
+    ['GET', '/api/leaderboard/sunset/me?period=all&difficulty=easy&speed=1', 'Bearer token-alice']
   ]);
   assert.deepEqual(service.calls[0].body, SCORE, 'the strikes go up as they were judged');
-  assert.equal(board.period, 'all');
+  assert.deepEqual([board.period, board.difficulty, board.speed, board.itemId], ['all', 'easy', 1, 'sunset']);
   assert.equal(board.entries.length, 2, 'a score above 100 and an entry that is not a record are dropped');
   assert.deepEqual(board.entries[0], RANKED);
   assert.equal(board.entries[1].nickname, '<img src=x>', 'nicknames stay text: the page escapes them');
+  assert.equal(week.period, 'week');
   assert.deepEqual(week.entries, []);
-  assert.deepEqual(mine, { best: { score: 88, hits: 30, maxCombo: 20, difficulty: 'easy', speed: 1, submittedAt: '2026-12-01T08:00:00+00:00' } });
+  assert.deepEqual(mine, { best }, 'my best names the saved run and its place on that board');
+});
+
+test('every board is one song at one difficulty and one speed; anything else asks for the standard board', async () => {
+  // Answers with the board it was asked for, as the service does.
+  const asked = call => {
+    const query = new URL(call.path, BASE).searchParams;
+    return [200, { period: query.get('period'), itemId: 'sunset', difficulty: query.get('difficulty'), speed: Number(query.get('speed')),
+      updatedAt: '2026-12-01T08:00:00+00:00', entries: [RANKED] }];
+  };
+  const paths = [
+    '/api/leaderboard/sunset?period=week&difficulty=easy&speed=0.75',
+    '/api/leaderboard/sunset?period=all&difficulty=normal&speed=1.25',
+    '/api/leaderboard/sunset?period=all&difficulty=normal&speed=1',
+    '/api/circles/3/leaderboard/sunset?period=week&difficulty=easy&speed=1.25',
+    '/api/circles/3/leaderboard/sunset?period=all&difficulty=normal&speed=1'
+  ];
+  const { core, service } = harness({ routes: Object.fromEntries(paths.map(path => ['GET ' + path, asked])) });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  const slow = await core.getLeaderboard('sunset', 'week', 'easy', 0.75);
+  assert.deepEqual([slow.period, slow.difficulty, slow.speed, slow.itemId], ['week', 'easy', 0.75, 'sunset']);
+  assert.deepEqual(slow.entries, [RANKED]);
+  assert.equal((await core.getLeaderboard('sunset', 'all', 'normal', '1.25')).speed, 1.25, 'the text of a data- attribute is read as the speed');
+  const fallback = await core.getLeaderboard('sunset', 'month', 'hard', 2);   // no such board: the standard one is asked for
+  assert.deepEqual([fallback.period, fallback.difficulty, fallback.speed], ['all', 'normal', 1]);
+  await core.getLeaderboard('sunset');
+  const circle = await core.getCircleLeaderboard(3, 'sunset', 'week', 'easy', 1.25);
+  assert.deepEqual([circle.period, circle.difficulty, circle.speed], ['week', 'easy', 1.25]);
+  await core.getCircleLeaderboard(3, 'sunset');
+  assert.deepEqual(service.calls.map(call => [call.path, call.auth]), [
+    [paths[0], null], [paths[1], null], [paths[2], null], [paths[2], null],
+    [paths[3], 'Bearer token-alice'], [paths[4], 'Bearer token-alice']
+  ]);
+  // A board that does not say which one it is, or names one that does not exist, reads as the standard board.
+  const standard = { period: 'all', difficulty: 'normal', speed: 1, itemId: '', updatedAt: '', entries: [] };
+  assert.deepEqual(sanitize.board({ period: 'month', difficulty: 'hard', speed: 2, itemId: '<x>', entries: 'x' }), standard);
+  assert.deepEqual(sanitize.board(null), standard);
+});
+
+test('my best names its run and its rank on that board, inside a circle when one is given', async () => {
+  const ME = '/api/leaderboard/sunset/me';
+  const best = { id: 41, rank: 3, score: 92, hits: 50, maxCombo: 25, difficulty: 'easy', speed: 0.75, submittedAt: '2026-12-02T08:00:00+00:00' };
+  const { core, service } = harness({ routes: {
+    [`GET ${ME}?period=all&difficulty=easy&speed=0.75`]: () => [200, { best }],
+    [`GET ${ME}?period=week&difficulty=easy&speed=0.75&circleId=3`]: () => [200, { best: { ...best, rank: 1 } }],
+    [`GET ${ME}?period=all&difficulty=normal&speed=1`]: () => [200, { best: { ...best, difficulty: 'normal', speed: 1, rank: null } }],
+    [`GET ${ME}?period=all&difficulty=normal&speed=1.25`]: () => [200, { best: null }],
+    [`GET ${ME}?period=all&difficulty=normal&speed=1&circleId=4`]: () => [403, { error: { code: 'not_member', message: '你还不在这个圈子里' } }]
+  } });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  assert.deepEqual(await core.getMyBest('sunset', 'all', 'easy', 0.75), { best });
+  assert.deepEqual(await core.getMyBest('sunset', 'week', 'easy', 0.75, 3), { best: { ...best, rank: 1 } }, 'the rank inside the circle');
+  assert.deepEqual(await core.getMyBest('sunset'), { best: { ...best, difficulty: 'normal', speed: 1, rank: 0 } },
+    'off the public board: the service says null, the page gets 0');
+  for (const notACircle of [0, -1, 1.5, '3', null]) await core.getMyBest('sunset', 'all', 'normal', 1, notACircle);
+  assert.deepEqual(await core.getMyBest('sunset', 'all', 'normal', 1.25), { best: null }, 'no run on that board yet');
+  await assert.rejects(core.getMyBest('sunset', 'all', 'normal', 1, 4), error => error.code === 'not_member' && error.status === 403);
+  assert.deepEqual(service.calls.map(call => call.path), [
+    `${ME}?period=all&difficulty=easy&speed=0.75`,
+    `${ME}?period=week&difficulty=easy&speed=0.75&circleId=3`,
+    ...Array(6).fill(`${ME}?period=all&difficulty=normal&speed=1`),
+    `${ME}?period=all&difficulty=normal&speed=1.25`,
+    `${ME}?period=all&difficulty=normal&speed=1&circleId=4`
+  ], 'circleId is sent only for a real circle id');
+  assert.ok(service.calls.every(call => call.auth === 'Bearer token-alice'));
+  assert.deepEqual(sanitize.best({ ...best, id: '41', rank: -1 }), { ...best, id: 0, rank: 0 });
+  assert.deepEqual(sanitize.best({ ...best, id: 2.5, rank: 0 }), { ...best, id: 0, rank: 0 });
+  assert.deepEqual(sanitize.best({ score: 60 }), { id: 0, rank: 0, score: 60, hits: 0, maxCombo: 0, difficulty: '', speed: 1, submittedAt: '' });
+});
+
+test('the champion of every song is read without the session and rebuilt row by row', async () => {
+  const champion = { itemId: 'sunset', userId: 9, nickname: '高手', score: 98 };
+  const { core, service } = harness({ routes: {
+    'GET /api/champions?period=all&difficulty=easy&speed=1': () => [200, { period: 'all', difficulty: 'easy', speed: 1, champions: [
+      champion, { itemId: 'full-carefree', userId: 7, nickname: '<b>鼓手</b>', score: 100, hits: 99 },
+      { ...champion, itemId: '../evil' }, { ...champion, userId: 0 }, { ...champion, userId: '9' }, { ...champion, nickname: '' }, { ...champion, score: 101 },
+      { ...champion, score: '98' }, 'junk', null] }],
+    'GET /api/champions?period=week&difficulty=normal&speed=1.25': () => [200, { period: 'week', difficulty: 'normal', speed: 1.25, champions: [] }]
+  } });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  assert.deepEqual(await core.getChampions(), { period: 'all', difficulty: 'easy', speed: 1,
+    champions: [champion, { itemId: 'full-carefree', userId: 7, nickname: '<b>鼓手</b>', score: 100 }] }, 'the cover key is 基础 · 1× · all time');
+  assert.deepEqual(await core.getChampions('normal', 1.25, 'week'), { period: 'week', difficulty: 'normal', speed: 1.25, champions: [] });
+  assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
+    ['GET', '/api/champions?period=all&difficulty=easy&speed=1', null],
+    ['GET', '/api/champions?period=week&difficulty=normal&speed=1.25', null]
+  ]);
+  const songs = Array.from({ length: 600 }, (_, index) => ({ ...champion, itemId: 'song-' + index }));
+  assert.equal(sanitize.champions({ champions: songs }).champions.length, 500);
+  const none = { period: 'all', difficulty: 'normal', speed: 1, champions: [] };
+  assert.deepEqual(sanitize.champions({ period: 'month', difficulty: 'hard', speed: 3, champions: 'x' }), none);
+  assert.deepEqual(sanitize.champions(null), none);
 });
 
 test('the public board can be left and joined again, and a profile answer without the field keeps the setting', async () => {
@@ -400,29 +497,34 @@ test('the public board can be left and joined again, and a profile answer withou
 });
 
 test('circles are created, listed, joined, kicked and left through the account service', async () => {
-  const circle = { id: 3, name: '周末鼓手团', ownerId: 7, inviteCode: 'ABC123', memberCount: 2, createdAt: '2026-12-01T08:00:00+00:00' };
+  const circle = { id: 3, name: '周末鼓手团', ownerId: 7, inviteCode: 'ABC123', memberCount: 2, visibility: 'private', memberCap: 0, createdAt: '2026-12-01T08:00:00+00:00' };
+  const featured = { ...circle, id: 4, name: '精选鼓房', inviteCode: '', visibility: 'featured', memberCap: 50 };
   const members = [{ userId: 7, nickname: '鼓手0001', joinedAt: '2026-12-01T08:00:00+00:00' }, { userId: 9, nickname: 'Bob', joinedAt: '2026-12-01T09:00:00+00:00' }];
   const { core, service } = harness({ routes: {
     'POST /api/circles': () => [200, { circle }],
-    'GET /api/circles': () => [200, { circles: [circle, { id: 'x' }] }],
+    'GET /api/circles': () => [200, { circles: [circle, featured, { id: 'x' }] }],
     'POST /api/circles/join': () => [200, { circle }],
     'GET /api/circles/3': () => [200, { circle, members: [members[0], members[1], 'junk'] }],
     'DELETE /api/circles/3': () => [200, { ok: true }],
     'DELETE /api/circles/3/leave': () => [200, { ok: true }],
     'DELETE /api/circles/3/members/9': () => [200, { ok: true }],
-    'GET /api/circles/3/leaderboard/full-carefree?period=all': () => [200, { period: 'all', itemId: 'full-carefree', entries: [RANKED] }]
+    'GET /api/circles/3/leaderboard/full-carefree?period=all&difficulty=normal&speed=1': () => [200, { period: 'all', itemId: 'full-carefree', entries: [RANKED] }],
+    'GET /api/circles/3/leaderboard/full-carefree?period=week&difficulty=easy&speed=1.25': () => [200, { period: 'week', itemId: 'full-carefree', difficulty: 'easy', speed: 1.25, entries: [] }]
   } });
   await core.login('13811110001', '123456');
   service.calls.length = 0;
   assert.deepEqual(await core.createCircle('周末鼓手团'), { ...circle, members: [] });
-  assert.deepEqual(await core.listCircles(), [circle]);
+  assert.deepEqual(await core.listCircles(), [circle, featured], 'visibility and the member cap travel with the circle');
   await core.joinCircle('ABC123');
   assert.deepEqual(await core.getCircle(3), { ...circle, members });
   await core.kickMember(3, 9);
   await core.leaveCircle(3);
   await core.disbandCircle(3);
   const board = await core.getCircleLeaderboard(3, 'full-carefree');
+  assert.equal(board.difficulty, 'normal');
   assert.deepEqual(board.entries, [RANKED]);
+  const fast = await core.getCircleLeaderboard(3, 'full-carefree', 'week', 'easy', 1.25);
+  assert.deepEqual([fast.period, fast.difficulty, fast.speed, fast.entries], ['week', 'easy', 1.25, []]);
   assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
     ['POST', '/api/circles', 'Bearer token-alice'],
     ['GET', '/api/circles', 'Bearer token-alice'],
@@ -431,8 +533,57 @@ test('circles are created, listed, joined, kicked and left through the account s
     ['DELETE', '/api/circles/3/members/9', 'Bearer token-alice'],
     ['DELETE', '/api/circles/3/leave', 'Bearer token-alice'],
     ['DELETE', '/api/circles/3', 'Bearer token-alice'],
-    ['GET', '/api/circles/3/leaderboard/full-carefree?period=all', 'Bearer token-alice']
+    ['GET', '/api/circles/3/leaderboard/full-carefree?period=all&difficulty=normal&speed=1', 'Bearer token-alice'],
+    ['GET', '/api/circles/3/leaderboard/full-carefree?period=week&difficulty=easy&speed=1.25', 'Bearer token-alice']
   ]);
   assert.deepEqual(service.calls[0].body, { name: '周末鼓手团' });
   assert.deepEqual(service.calls[2].body, { inviteCode: 'ABC123' });
+  // A circle that does not say how it is shared, or gives an impossible cap, is a private circle with no limit.
+  assert.deepEqual(sanitize.circle({ circle: { id: 5, name: 'x', visibility: 'secret', memberCap: 900 } }),
+    { id: 5, name: 'x', ownerId: 0, inviteCode: '', memberCount: 0, visibility: 'private', memberCap: 0, createdAt: '', members: [] });
+  assert.equal(sanitize.circle({ id: 5, name: 'x', visibility: 'featured', memberCap: 12.5 }).memberCap, 0);
+  assert.equal(sanitize.circle({ id: 5, name: 'x', visibility: 'featured', memberCap: 200 }).memberCap, 200);
+});
+
+test('recommended circles are offered without their invite code and can be joined, dismissed or opened up', async () => {
+  const circle = { id: 5, name: '公开鼓房', ownerId: 9, inviteCode: '', memberCount: 12, visibility: 'public', memberCap: 50, createdAt: '2026-12-01T08:00:00+00:00' };
+  const { core, service } = harness({ routes: {
+    'GET /api/circles/recommended': () => [200, { circles: [circle, { ...circle, id: 7, name: '<img src=x>' }, { ...circle, id: 6, visibility: 'featured', memberCap: 0 }, { id: 'x' }, 'junk'] }],
+    'POST /api/circles/recommended/dismiss': () => [200, { ok: true }],
+    'POST /api/circles/5/join': () => [200, { circle: { ...circle, memberCount: 13 } }],
+    'PATCH /api/circles/5': call => [200, { circle: { ...circle, visibility: call.body.visibility, memberCap: call.body.memberCap } }]
+  } });
+  await core.login('13811110001', '123456');
+  service.calls.length = 0;
+  const { circles } = await core.getRecommendedCircles();
+  assert.deepEqual(circles, [circle, { ...circle, id: 7, name: '<img src=x>' }, { ...circle, id: 6, visibility: 'featured', memberCap: 0 }],
+    'a circle that is not a record is left out; names stay text; featured and public both come through');
+  assert.deepEqual(sanitize.recommended({ circles: 'nope' }), { circles: [] });
+  assert.deepEqual(sanitize.recommended(null), { circles: [] });
+  assert.deepEqual(await core.dismissCircleRecommendation(5), { ok: true });
+  const joined = await core.joinPublicCircle(5);
+  assert.deepEqual(joined, { ...circle, memberCount: 13, members: [] }, 'joining by id needs no invite code');
+  const opened = await core.updateCircle(5, 'public', 50);
+  assert.deepEqual([opened.visibility, opened.memberCap], ['public', 50]);
+  assert.deepEqual(service.calls.map(call => [call.method, call.path, call.auth]), [
+    ['GET', '/api/circles/recommended', 'Bearer token-alice'],
+    ['POST', '/api/circles/recommended/dismiss', 'Bearer token-alice'],
+    ['POST', '/api/circles/5/join', 'Bearer token-alice'],
+    ['PATCH', '/api/circles/5', 'Bearer token-alice']
+  ]);
+  assert.deepEqual(service.calls[1].body, { circleId: 5 });
+  assert.deepEqual(service.calls[3].body, { visibility: 'public', memberCap: 50 });
+});
+
+test('a full circle and a circle someone else owns answer with the reason of the service', async () => {
+  const { core } = harness({ routes: {
+    'POST /api/circles/3/join': () => [409, { error: { code: 'circle_full', message: '这个圈子已经满员了' } }],
+    'PATCH /api/circles/3': () => [403, { error: { code: 'not_owner', message: '只有圈子的创建者可以这样做' } }],
+    'POST /api/circles/join': () => [409, { error: { code: 'circle_full', message: '这个圈子已经满员了' } }]
+  } });
+  await core.login('13811110001', '123456');
+  await assert.rejects(core.joinPublicCircle(3), error => error.code === 'circle_full' && error.status === 409 && /满员/.test(error.message));
+  await assert.rejects(core.joinCircle('ABC123'), error => error.code === 'circle_full', 'an invite code is refused on a full circle too');
+  await assert.rejects(core.updateCircle(3, 'public', 20), error => error.code === 'not_owner' && error.status === 403);
+  assert.deepEqual(core.user, ALICE, 'the session is untouched');
 });

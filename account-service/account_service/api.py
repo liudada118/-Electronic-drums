@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StrictInt
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
@@ -25,6 +25,23 @@ from .validation import Invalid
 log = logging.getLogger("beatlab.account")
 BODY_LIMIT = 1024 * 1024
 ADMIN_CSP = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+MAX_ID = 2 ** 63 - 1   # the largest id SQLite stores
+
+
+def _query_number(value):
+    """A query parameter arrives as text, and pydantic compares a float Literal with the text itself, so "1.0"
+    would never equal 1.0. Read it as a number first; text that is not one is left for the Literal to refuse."""
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return value
+    return value
+
+
+Period = Literal["week", "all"]
+Difficulty = Literal["easy", "normal"]   # 基础, 进阶
+Speed = Annotated[Literal[0.75, 1.0, 1.25], BeforeValidator(_query_number)]
 
 
 class Strict(BaseModel):
@@ -98,6 +115,15 @@ class CircleCreate(Strict):
 
 class JoinCircle(Strict):
     inviteCode: str = Field(max_length=32)
+
+
+class CircleUpdate(Strict):
+    visibility: str = Field(max_length=16)
+    memberCap: Any   # checked by validation.member_cap: pydantic would turn true into 1 and "50" into 50
+
+
+class DismissRecommendation(Strict):
+    circleId: StrictInt = Field(ge=1, le=MAX_ID)
 
 
 class SongBody(Strict):
@@ -359,12 +385,18 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         return {"score": service.submit_score(auth, body.model_dump())}
 
     @app.get("/api/leaderboard/{item_id}")
-    def leaderboard(item_id: str, period: Literal["week", "all"] = "all"):
-        return service.get_leaderboard(item_id, period)
+    def leaderboard(item_id: str, period: Period = "all", difficulty: Difficulty = "normal", speed: Speed = 1.0):
+        return service.get_leaderboard(item_id, difficulty, speed, period)
 
     @app.get("/api/leaderboard/{item_id}/me")
-    def leaderboard_me(item_id: str, auth: Member, period: Literal["week", "all"] = "all"):
-        return {"best": service.get_my_best(auth, item_id, period)}
+    def leaderboard_me(item_id: str, auth: Member, period: Period = "all", difficulty: Difficulty = "normal",
+                       speed: Speed = 1.0, circleId: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None):
+        return {"best": service.get_my_best(auth, item_id, difficulty, speed, period, circleId)}
+
+    @app.get("/api/champions")
+    def champions(period: Period = "all", difficulty: Difficulty = "easy", speed: Speed = 1.0):
+        # The covers show 基础 at 1× unless the page asks for another board.
+        return service.get_champions(difficulty, speed, period)
 
     @app.post("/api/circles")
     def circle_create(body: CircleCreate, auth: Member):
@@ -378,9 +410,27 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
     def circle_join(body: JoinCircle, auth: Member):
         return {"circle": service.join_circle(auth, body.inviteCode)}
 
+    # Before /api/circles/{circle_id}: otherwise "recommended" would be read as a circle id.
+    @app.get("/api/circles/recommended")
+    def circles_recommended(auth: Member):
+        return {"circles": service.recommended_circles(auth)}
+
+    @app.post("/api/circles/recommended/dismiss")
+    def circles_recommended_dismiss(body: DismissRecommendation, auth: Member):
+        service.dismiss_recommendation(auth, body.circleId)
+        return {"ok": True}
+
     @app.get("/api/circles/{circle_id}")
     def circle(circle_id: int, auth: Member):
         return service.get_circle(auth, circle_id)
+
+    @app.patch("/api/circles/{circle_id}")
+    def circle_update(circle_id: int, body: CircleUpdate, auth: Member):
+        return {"circle": service.update_circle(auth, circle_id, body.visibility, body.memberCap)}
+
+    @app.post("/api/circles/{circle_id}/join")
+    def circle_join_open(circle_id: int, auth: Member):
+        return {"circle": service.join_open_circle(auth, circle_id)}
 
     @app.delete("/api/circles/{circle_id}")
     def circle_disband(circle_id: int, auth: Member):
@@ -398,8 +448,9 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         return {"ok": True}
 
     @app.get("/api/circles/{circle_id}/leaderboard/{item_id}")
-    def circle_leaderboard(circle_id: int, item_id: str, auth: Member, period: Literal["week", "all"] = "all"):
-        return service.get_circle_leaderboard(auth, circle_id, item_id, period)
+    def circle_leaderboard(circle_id: int, item_id: str, auth: Member, period: Period = "all",
+                           difficulty: Difficulty = "normal", speed: Speed = 1.0):
+        return service.get_circle_leaderboard(auth, circle_id, item_id, difficulty, speed, period)
 
     @app.get("/api/admin/users")
     def admin_users(auth: Signed, query: Annotated[str, Query(max_length=40)] = "",

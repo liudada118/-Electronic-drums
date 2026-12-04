@@ -41,6 +41,9 @@ DATA_BYTES = 256 * 1024           # per stored field
 ACCOUNT_PURPOSES = ("password", "delete")
 PERIODS = ("week", "all")
 BOARD_LIMIT = 100                 # lines on any leaderboard
+BOARD_ORDER = "score DESC, submitted_at, id"   # at the same score, whoever got there first stands higher
+RECOMMENDED_LIMIT = 3             # circles suggested at a time
+OPEN_VISIBILITIES = ("public", "featured")     # circles that are recommended and joined without a code
 INVITE_LENGTH = 12
 INVITE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 INVITE_TRIES = 10
@@ -98,8 +101,9 @@ def _public(row) -> dict:
             "createdAt": _iso(row["created_at"])}
 
 
-def _board_answer(period: str, item_id: str, now: float, entries: list) -> dict:
-    return {"period": period, "itemId": item_id, "updatedAt": _iso(now), "entries": entries}
+def _board_answer(period: str, item_id: str, difficulty: str, speed: float, now: float, entries: list) -> dict:
+    return {"period": period, "itemId": item_id, "difficulty": difficulty, "speed": speed, "updatedAt": _iso(now),
+            "entries": entries}
 
 
 class AccountService:
@@ -563,51 +567,96 @@ class AccountService:
             raise ApiError(400, "invalid_period", "榜单周期只能是 week 或 all")
         return monday_00_cst(now) if period == "week" else 0
 
-    def _board(self, conn, item_id: str, period: str, now: float, circle_id: int | None = None) -> dict:
-        """One line per person, their best run only. A public board leaves out everyone who opted out;
-        a circle board shows every member either way. updatedAt is when this answer was made."""
-        since = self._since(period, now)
-        if judge.blacklisted(item_id):
-            return _board_answer(period, item_id, now, [])
-        # A disabled account is off every board: disabling is how an admin takes down an unsuitable nickname.
-        join, where, params = "", ["s.item_id = ?", "s.submitted_at >= ?", "u.status = 'active'"], [item_id, since]
+    @staticmethod
+    def _best_runs(item_id: str, difficulty: str, speed: float, since: float,
+                   circle_id: int | None = None) -> tuple[str, list]:
+        """Each player's best run on one board (song, difficulty, speed and period), as SQL and its parameters.
+        A disabled account is off every board: disabling is how an admin takes down an unsuitable nickname.
+        A public board leaves out everyone who opted out; a circle board takes every member either way."""
+        join = ""
+        where = ["s.item_id = ?", "s.difficulty = ?", "s.speed = ?", "s.submitted_at >= ?", "u.status = 'active'"]
+        params = [item_id, difficulty, speed, since]
         if circle_id is None:
             where.append("u.on_board = 1")
         else:
             join = " JOIN circle_members m ON m.user_id = s.user_id AND m.circle_id = ?"
             params.insert(0, circle_id)
-        # At the same score, whoever got there first stands higher.
-        rows = conn.execute(
-            "SELECT user_id, nickname, score, hits, max_combo, submitted_at FROM (SELECT s.id, s.user_id, u.nickname,"
-            " s.score, s.hits, s.max_combo, s.submitted_at, ROW_NUMBER() OVER (PARTITION BY s.user_id"
-            " ORDER BY s.score DESC, s.submitted_at, s.id) AS place FROM score_submissions s"
-            " JOIN users u ON u.id = s.user_id" + join + " WHERE " + " AND ".join(where) + ")"
-            " WHERE place = 1 ORDER BY score DESC, submitted_at, id LIMIT ?", (*params, BOARD_LIMIT)).fetchall()
+        return ("SELECT id, user_id, nickname, score, hits, max_combo, submitted_at FROM (SELECT s.id, s.user_id,"
+                " u.nickname, s.score, s.hits, s.max_combo, s.submitted_at, ROW_NUMBER() OVER (PARTITION BY s.user_id"
+                " ORDER BY s.score DESC, s.submitted_at, s.id) AS place FROM score_submissions s"
+                " JOIN users u ON u.id = s.user_id" + join + " WHERE " + " AND ".join(where) + ") WHERE place = 1",
+                params)
+
+    def _board(self, conn, item_id: str, difficulty: str, speed: float, period: str, now: float,
+               circle_id: int | None = None) -> dict:
+        """One line per person, their best run only. A public board leaves out everyone who opted out;
+        a circle board shows every member either way. updatedAt is when this answer was made."""
+        since = self._since(period, now)
+        if judge.blacklisted(item_id):
+            return _board_answer(period, item_id, difficulty, speed, now, [])
+        best, params = self._best_runs(item_id, difficulty, speed, since, circle_id)
+        rows = conn.execute(best + " ORDER BY " + BOARD_ORDER + " LIMIT ?", (*params, BOARD_LIMIT)).fetchall()
         entries = [{"rank": rank, "userId": row["user_id"], "nickname": row["nickname"], "score": row["score"],
                     "hits": row["hits"], "maxCombo": row["max_combo"], "submittedAt": _iso(row["submitted_at"])}
                    for rank, row in enumerate(rows, 1)]
-        return _board_answer(period, item_id, now, entries)
+        return _board_answer(period, item_id, difficulty, speed, now, entries)
 
-    def get_leaderboard(self, item_id, period: str = "all") -> dict:
+    def _rank(self, conn, user_id: int, item_id: str, difficulty: str, speed: float, since: float,
+              circle_id: int | None = None) -> int | None:
+        """Where the player's best run stands on the board, in the board's own order and counted over every player,
+        not only the hundred an answer lists. None when the board leaves them out (opted out of the public board)."""
+        best, params = self._best_runs(item_id, difficulty, speed, since, circle_id)
+        row = conn.execute("SELECT position FROM (SELECT user_id, ROW_NUMBER() OVER (ORDER BY " + BOARD_ORDER + ")"
+                           " AS position FROM (" + best + ")) WHERE user_id = ?", (*params, user_id)).fetchone()
+        return None if row is None else row["position"]
+
+    def get_leaderboard(self, item_id, difficulty: str = "normal", speed: float = 1.0, period: str = "all") -> dict:
         """The public board. Anyone may read it; players who opted out are not on it."""
         item_id = validation.item_id(item_id)
+        difficulty, speed = validation.difficulty(difficulty), validation.board_speed(speed)
         with self.db.tx(write=False) as conn:
-            return self._board(conn, item_id, period, self.clock())
+            return self._board(conn, item_id, difficulty, speed, period, self.clock())
 
-    def get_my_best(self, auth: Auth, item_id, period: str = "all") -> dict | None:
-        """The player's own best, on or off the public board."""
+    def get_my_best(self, auth: Auth, item_id, difficulty: str = "normal", speed: float = 1.0, period: str = "all",
+                    circle_id: int | None = None) -> dict | None:
+        """The player's own best on that board, with its rank there (None when they are not on it), or None when
+        they have no run in that period. With a circle, the rank is within the circle they must belong to."""
         item_id = validation.item_id(item_id)
+        difficulty, speed = validation.difficulty(difficulty), validation.board_speed(speed)
         since = self._since(period, self.clock())
-        row = None
-        if not judge.blacklisted(item_id):
-            with self.db.tx(write=False) as conn:
-                row = conn.execute(
-                    "SELECT * FROM score_submissions WHERE user_id = ? AND item_id = ? AND submitted_at >= ?"
-                    " ORDER BY score DESC, submitted_at, id LIMIT 1", (auth.user["id"], item_id, since)).fetchone()
-        if row is None:
-            return None
-        return {"score": row["score"], "hits": row["hits"], "maxCombo": row["max_combo"],
-                "difficulty": row["difficulty"], "speed": row["speed"], "submittedAt": _iso(row["submitted_at"])}
+        user_id = auth.user["id"]
+        with self.db.tx(write=False) as conn:
+            if circle_id is not None:
+                self._require_member(conn, self._circle(conn, circle_id), user_id)
+            if judge.blacklisted(item_id):
+                return None
+            row = conn.execute(
+                "SELECT * FROM score_submissions WHERE user_id = ? AND item_id = ? AND difficulty = ? AND speed = ?"
+                " AND submitted_at >= ? ORDER BY score DESC, submitted_at, id LIMIT 1",
+                (user_id, item_id, difficulty, speed, since)).fetchone()
+            if row is None:
+                return None
+            rank = self._rank(conn, user_id, item_id, difficulty, speed, since, circle_id)
+        return {"id": row["id"], "score": row["score"], "hits": row["hits"], "maxCombo": row["max_combo"],
+                "difficulty": row["difficulty"], "speed": row["speed"], "submittedAt": _iso(row["submitted_at"]),
+                "rank": rank}
+
+    def get_champions(self, difficulty: str = "easy", speed: float = 1.0, period: str = "all") -> dict:
+        """For every song with a public board on this key, the player at its top, to show on the song's cover.
+        The cover uses 基础 (easy) at 1× unless asked otherwise. The first run of a board is always its player's
+        own best, so the first eligible run of each song is the champion's best run."""
+        difficulty, speed = validation.difficulty(difficulty), validation.board_speed(speed)
+        since = self._since(period, self.clock())
+        with self.db.tx(write=False) as conn:
+            rows = conn.execute(
+                "SELECT item_id, user_id, nickname, score FROM (SELECT s.item_id, s.user_id, u.nickname, s.score,"
+                " ROW_NUMBER() OVER (PARTITION BY s.item_id ORDER BY s.score DESC, s.submitted_at, s.id) AS place"
+                " FROM score_submissions s JOIN users u ON u.id = s.user_id WHERE s.difficulty = ? AND s.speed = ?"
+                " AND s.submitted_at >= ? AND u.status = 'active' AND u.on_board = 1) WHERE place = 1 ORDER BY item_id",
+                (difficulty, speed, since)).fetchall()
+        return {"period": period, "difficulty": difficulty, "speed": speed,
+                "champions": [{"itemId": row["item_id"], "userId": row["user_id"], "nickname": row["nickname"],
+                               "score": row["score"]} for row in rows if not judge.blacklisted(row["item_id"])]}
 
     def toggle_board(self, auth: Auth, on_board: bool) -> dict:
         with self.db.tx() as conn:
@@ -622,9 +671,15 @@ class AccountService:
         return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LENGTH))
 
     @staticmethod
-    def _circle_view(row, members: int) -> dict:
-        return {"id": row["id"], "name": row["name"], "ownerId": row["owner_id"], "inviteCode": row["invite_code"],
-                "memberCount": members, "createdAt": _iso(row["created_at"])}
+    def _circle_view(row, members: int, with_code: bool = True) -> dict:
+        # A circle recommended to a stranger is shown without its code: joining it by id is all they need.
+        return {"id": row["id"], "name": row["name"], "ownerId": row["owner_id"],
+                "inviteCode": row["invite_code"] if with_code else "", "memberCount": members,
+                "createdAt": _iso(row["created_at"]), "visibility": row["visibility"], "memberCap": row["member_cap"]}
+
+    @staticmethod
+    def _full(circle, members: int) -> bool:
+        return 0 < circle["member_cap"] <= members   # 0: no limit
 
     @staticmethod
     def _circle(conn, circle_id: int):
@@ -676,16 +731,73 @@ class AccountService:
                 " ORDER BY c.id", (user_id, user_id)).fetchall()
         return [self._circle_view(row, row["members"]) for row in rows]
 
+    def _enter(self, conn, circle, user_id: int, now: float) -> dict:
+        """Adds the player to the circle unless it is full. Joining twice is not an error: the same answer, with one
+        membership, even once the circle has filled up (or its cap was lowered) after they joined."""
+        if not self._member_of(conn, circle, user_id):
+            if self._full(circle, self._members(conn, circle["id"])):
+                raise ApiError(409, "circle_full", "这个圈子已经满员了")
+            conn.execute("INSERT INTO circle_members (circle_id, user_id, joined_at) VALUES (?, ?, ?)"
+                         " ON CONFLICT (circle_id, user_id) DO NOTHING", (circle["id"], user_id, now))
+        return self._circle_view(circle, self._members(conn, circle["id"]))
+
     def join_circle(self, auth: Auth, invite_code) -> dict:
         code, now, user_id = validation.invite_code(invite_code), self.clock(), auth.user["id"]
         with self.db.tx() as conn:
             circle = conn.execute("SELECT * FROM circles WHERE invite_code = ?", (code,)).fetchone()
             if circle is None:
                 raise ApiError(404, "circle_not_found", "没有这个邀请码")
-            # Joining twice is not an error: the same answer, with one membership.
-            conn.execute("INSERT INTO circle_members (circle_id, user_id, joined_at) VALUES (?, ?, ?)"
-                         " ON CONFLICT (circle_id, user_id) DO NOTHING", (circle["id"], user_id, now))
-            return self._circle_view(circle, self._members(conn, circle["id"]))
+            return self._enter(conn, circle, user_id, now)
+
+    def join_open_circle(self, auth: Auth, circle_id: int) -> dict:
+        """Joins a public or featured circle without its code, as a recommendation offers it."""
+        now, user_id = self.clock(), auth.user["id"]
+        with self.db.tx() as conn:
+            circle = self._circle(conn, circle_id)
+            if circle["visibility"] not in OPEN_VISIBILITIES and not self._member_of(conn, circle, user_id):
+                raise ApiError(403, "circle_private", "这个圈子只能凭邀请码加入")
+            return self._enter(conn, circle, user_id, now)
+
+    def update_circle(self, auth: Auth, circle_id: int, visibility, member_cap) -> dict:
+        """The owner opens the circle to recommendations (public, which needs a cap of 2–200) or closes it again
+        (private: invite code only, 0–200 where 0 is no limit). Featured is the operators' choice: an owner can
+        neither pick it nor change a circle that has it. A cap below the current count keeps everyone already in."""
+        visibility = validation.visibility(visibility)
+        if visibility == "featured":
+            raise ApiError(403, "featured_reserved", "精选圈子由运营挑选，不能自己设置")
+        member_cap = validation.member_cap(member_cap, public=visibility in OPEN_VISIBILITIES)
+        with self.db.tx() as conn:
+            circle = self._circle(conn, circle_id)
+            self._require_owner(circle, auth.user["id"])
+            if circle["visibility"] == "featured":
+                raise ApiError(403, "circle_featured", "精选圈子由运营管理，暂时不能修改")
+            conn.execute("UPDATE circles SET visibility = ?, member_cap = ? WHERE id = ?",
+                         (visibility, member_cap, circle_id))
+            return self._circle_view(self._circle(conn, circle_id), self._members(conn, circle_id))
+
+    def recommended_circles(self, auth: Auth) -> list:
+        """Up to three open circles the player is not in, has not waved away and that still have room: featured
+        first, then the busiest, then the oldest. Their invite codes stay hidden."""
+        user_id = auth.user["id"]
+        with self.db.tx(write=False) as conn:
+            rows = conn.execute(
+                "SELECT * FROM (SELECT c.*, (SELECT COUNT(*) FROM circle_members m WHERE m.circle_id = c.id) AS members"
+                " FROM circles c WHERE c.visibility IN (?, ?) AND c.owner_id <> ?"
+                " AND NOT EXISTS (SELECT 1 FROM circle_members m WHERE m.circle_id = c.id AND m.user_id = ?)"
+                " AND NOT EXISTS (SELECT 1 FROM circle_rec_dismissals d WHERE d.circle_id = c.id AND d.user_id = ?))"
+                " WHERE member_cap = 0 OR members < member_cap"
+                " ORDER BY visibility = 'featured' DESC, members DESC, id LIMIT ?",
+                (*OPEN_VISIBILITIES, user_id, user_id, user_id, RECOMMENDED_LIMIT)).fetchall()
+        return [self._circle_view(row, row["members"], with_code=False) for row in rows]
+
+    def dismiss_recommendation(self, auth: Auth, circle_id: int) -> None:
+        """The player does not want this circle suggested again."""
+        now, user_id = self.clock(), auth.user["id"]
+        with self.db.tx() as conn:
+            self._circle(conn, circle_id)
+            conn.execute("INSERT INTO circle_rec_dismissals (user_id, circle_id, dismissed_at) VALUES (?, ?, ?)"
+                         " ON CONFLICT (user_id, circle_id) DO UPDATE SET dismissed_at = excluded.dismissed_at",
+                         (user_id, circle_id, now))
 
     def get_circle(self, auth: Auth, circle_id: int) -> dict:
         with self.db.tx(write=False) as conn:
@@ -724,12 +836,14 @@ class AccountService:
             if not removed:
                 raise ApiError(404, "member_not_found", "这个人不在圈子里")
 
-    def get_circle_leaderboard(self, auth: Auth, circle_id: int, item_id, period: str = "all") -> dict:
+    def get_circle_leaderboard(self, auth: Auth, circle_id: int, item_id, difficulty: str = "normal",
+                               speed: float = 1.0, period: str = "all") -> dict:
         item_id = validation.item_id(item_id)
+        difficulty, speed = validation.difficulty(difficulty), validation.board_speed(speed)
         with self.db.tx(write=False) as conn:
             circle = self._circle(conn, circle_id)
             self._require_member(conn, circle, auth.user["id"])
-            return self._board(conn, item_id, period, self.clock(), circle_id)
+            return self._board(conn, item_id, difficulty, speed, period, self.clock(), circle_id)
 
     # ---- admin ---------------------------------------------------------------------------------------------
 

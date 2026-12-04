@@ -218,6 +218,7 @@ async function main({ browser, base }) {
   await second.page.click(dialog + ' [data-account="close"]');
   await second.page.click('#pause-button');   // resume and let the short lesson run out
   await second.page.waitForFunction(() => window.BeatLab.getState().page === 'result', null, { timeout: 60000 });
+  await second.page.click('[data-result-choice="local"]');   // a lesson has no board: keep it in my records only
   await idle(second.page);
   const cloud = (await api('GET', '/api/account/data', await token(second.page))).body;
   assert.equal(cloud.history.length, 1);

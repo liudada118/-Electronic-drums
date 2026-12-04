@@ -17,8 +17,11 @@ STAMP = re.compile(r"[0-9T:.Z+-]{10,35}")   # an ISO moment, as app.js writes th
 INVITE = re.compile(r"[A-Za-z0-9]{12}")
 PADS = frozenset(("kick", "snare", "hat", "tomHi", "tomMid", "tomLo", "crash", "ride"))
 RATINGS = frozenset(("perfect", "good", "wrong", "extra", "miss"))
-DIFFICULTIES = frozenset(("easy", "normal"))
+DIFFICULTIES = frozenset(("easy", "normal"))   # the page calls them 基础 and 进阶
 SPEEDS = (0.75, 1.0, 1.25)
+VISIBILITIES = ("private", "public", "featured")   # featured is picked by the operators, never by an owner
+MEMBER_CAP_MAX = 200
+PUBLIC_CAP_MIN = 2     # a circle strangers can join always has a limit
 MAX_FAVORITES = 500
 MAX_HISTORY = 100
 MAX_NOTES = 6000
@@ -222,6 +225,40 @@ def _member(value, allowed: frozenset) -> str:
 def item_id(value) -> str:
     if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
         raise Invalid("invalid_item", "没有这首曲目")
+    return value
+
+
+def difficulty(value) -> str:
+    """The difficulty half of a board's name: every difficulty has a board of its own."""
+    if not isinstance(value, str) or value not in DIFFICULTIES:
+        raise Invalid("invalid_difficulty", "难度只能是 easy（基础）或 normal（进阶）")
+    return value
+
+
+def board_speed(value) -> float:
+    """The speed half of a board's name: every speed the page offers has a board of its own."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value not in SPEEDS:
+        raise Invalid("invalid_speed", "速度只能是 0.75、1 或 1.25 倍")
+    return float(value)
+
+
+def visibility(value) -> str:
+    """How a circle is found: private (only with its invite code), public (recommended, joined without a code) or
+    featured (public, and recommended first). The service never lets an owner choose featured."""
+    if not isinstance(value, str) or value not in VISIBILITIES:
+        raise Invalid("invalid_visibility", "圈子只能设为私有（private）或公开（public）")
+    return value
+
+
+def member_cap(value, public: bool = False) -> int:
+    """How many people a circle takes, its owner included; 0 means no limit. A circle strangers can join (public:
+    visibility public or featured) needs a limit of 2–200."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise Invalid("invalid_member_cap", "人数上限需要是整数")
+    if public and not PUBLIC_CAP_MIN <= value <= MEMBER_CAP_MAX:
+        raise Invalid("invalid_member_cap", f"公开的圈子需要设人数上限，{PUBLIC_CAP_MIN}–{MEMBER_CAP_MAX} 人")
+    if not 0 <= value <= MEMBER_CAP_MAX:
+        raise Invalid("invalid_member_cap", f"人数上限需要在 0–{MEMBER_CAP_MAX} 之间，0 表示不限")
     return value
 
 

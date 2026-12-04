@@ -388,7 +388,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const text = (await page.locator('#dialog').innerText()).replace(/\s+/g, ' ');
       await context.close();
       expect(open, 'dialog closed by the second click');
-      expect(text.includes('入门') && text.includes('进阶') && text.includes('0.75') && text.includes('先听示范') && text.includes('incompetech.com'), 'dialog content: ' + text.slice(0, 200));
+      expect(text.includes('基础') && text.includes('进阶') && text.includes('0.75') && text.includes('先听示范') && text.includes('incompetech.com'), 'dialog content: ' + text.slice(0, 200));
       // Wherever the card button sits, the second click of a double click must not press a dialog control.
       // The same holds for the button that passes a reminder: its second click lands on the dialog that opens next.
       const picked = [];
@@ -605,6 +605,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const dur = await page.evaluate(() => BeatLab.getState().session.duration);
       await page.evaluate(d => { const el = window.__audios[window.__audios.length - 1]; el.currentTime = d - 5; }, dur);
       await page.waitForFunction(() => BeatLab.getState().page === 'result', null, { timeout: 30000 });
+      await page.click('[data-result-choice="local"]');   // the run is kept only when the player chooses
       const head = (await page.locator('.page-heading').innerText()).replace(/\s+/g, ' ');
       const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-history') || '[]'));
       const still = await page.evaluate(() => window.__audios.map(a => [a.paused, a.hasAttribute('src')]));
@@ -790,6 +791,9 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         await page.keyboard.press(keyOf[n.pad]);
       }
       await page.waitForFunction(() => BeatLab.getState().page === 'result', null, { timeout: 30000 });
+      await page.click('[data-result-choice="local"]');   // the run is kept only when the player chooses
+      // the score counts up to its value as the result page opens
+      await page.waitForFunction(() => { const el = document.querySelector('.score-orbit strong'); return el && el.textContent === el.dataset.score; }, null, { timeout: 5000 });
       const score = await page.locator('.score-orbit strong').innerText();
       const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-history') || '[]'));
       await context.close();

@@ -1,4 +1,4 @@
-"""圈子：任何登录的人都能创建，凭邀请码加入；圈内榜单只看圈子的成员，与公开榜的开关无关。"""
+"""圈子：任何登录的人都能创建，凭邀请码加入；公开的圈子也能被推荐、免邀请码加入，人数有上限。"""
 import json
 import math
 import re
@@ -13,6 +13,8 @@ CHARTS = json.loads((Path(__file__).resolve().parent.parent / "charts" / "all_ch
 SUNSET = CHARTS["sunset:easy:1.0"]
 NEXT_MONDAY = 1_800_201_600      # 2027-01-18 00:00 CST; the test clock starts on Friday the 15th, 16:00 CST
 STRANGER = "13833330003"
+DAVE = "13844440004"
+EASY = {"difficulty": "easy", "speed": 1.0}   # the scores below are 基础 at 1×, so the boards read that way
 
 
 def error(response):
@@ -48,6 +50,41 @@ def join(env, headers, invite_code):
     return env.client.post("/api/circles/join", headers=headers, json={"inviteCode": invite_code})
 
 
+def join_by_id(env, headers, circle_id):
+    return env.client.post(f"/api/circles/{circle_id}/join", headers=headers)
+
+
+def update(env, headers, circle_id, **body):
+    return env.client.patch(f"/api/circles/{circle_id}", headers=headers, json=body)
+
+
+def recommended(env, headers):
+    response = env.client.get("/api/circles/recommended", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["circles"]
+
+
+def dismiss(env, headers, circle_id):
+    return env.client.post("/api/circles/recommended/dismiss", headers=headers, json={"circleId": circle_id})
+
+
+def make_public(env, headers, name="公开圈", cap=50):
+    circle = make_circle(env, headers, name)
+    response = update(env, headers, circle["id"], visibility="public", memberCap=cap)
+    assert response.status_code == 200, response.text
+    return response.json()["circle"]
+
+
+def feature(env, circle_id):
+    """What only the operators can do: make a circle featured."""
+    conn = sqlite3.connect(env.settings.db_path)
+    try:
+        conn.execute("UPDATE circles SET visibility = 'featured' WHERE id = ?", (circle_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def circle_ids(env, headers):
     return [circle["id"] for circle in env.client.get("/api/circles", headers=headers).json()["circles"]]
 
@@ -56,8 +93,9 @@ def details(env, headers, circle_id):
     return env.client.get(f"/api/circles/{circle_id}", headers=headers)
 
 
-def leaderboard(env, headers, circle_id, period="all", item_id="sunset"):
-    return env.client.get(f"/api/circles/{circle_id}/leaderboard/{item_id}", headers=headers, params={"period": period})
+def leaderboard(env, headers, circle_id, period="all", difficulty="easy", speed=1.0, item_id="sunset"):
+    return env.client.get(f"/api/circles/{circle_id}/leaderboard/{item_id}",
+                          headers=headers, params={"period": period, "difficulty": difficulty, "speed": speed})
 
 
 # ---- creating and listing ---------------------------------------------------------------------------------------
@@ -67,8 +105,9 @@ def test_a_circle_is_created_with_an_invite_code_and_one_member(env):
     response = env.client.post("/api/circles", headers=headers, json={"name": "家里"})
     assert response.status_code == 200, response.text
     circle = response.json()["circle"]
-    assert list(circle) == ["id", "name", "ownerId", "inviteCode", "memberCount", "createdAt"]
+    assert list(circle) == ["id", "name", "ownerId", "inviteCode", "memberCount", "createdAt", "visibility", "memberCap"]
     assert circle["name"] == "家里" and circle["ownerId"] == env.user_id(headers) and circle["memberCount"] == 1
+    assert circle["visibility"] == "private" and circle["memberCap"] == 0   # invite code only, no limit
     assert re.fullmatch(r"[A-Za-z0-9]{12}", circle["inviteCode"])
     assert circle["createdAt"] == datetime.fromtimestamp(env.clock.now, timezone.utc).isoformat(timespec="seconds")
     assert circle_ids(env, headers) == [circle["id"]]
@@ -124,6 +163,10 @@ def test_listing_shows_the_circles_a_person_belongs_to(env):
     ("delete", "/api/circles/1/leave", None),
     ("delete", "/api/circles/1/members/2", None),
     ("get", "/api/circles/1/leaderboard/sunset", None),
+    ("post", "/api/circles/1/join", None),
+    ("patch", "/api/circles/1", {"visibility": "public", "memberCap": 50}),
+    ("get", "/api/circles/recommended", None),
+    ("post", "/api/circles/recommended/dismiss", {"circleId": 1}),
 ])
 def test_circle_actions_need_a_session(env, method, path, body):
     kwargs = {} if body is None else {"json": body}
@@ -278,8 +321,9 @@ def test_the_circle_board_shows_only_its_members_best_runs(env):
     answer = leaderboard(env, owner, circle["id"])
     assert answer.status_code == 200
     body = answer.json()
-    assert list(body) == ["period", "itemId", "updatedAt", "entries"]
+    assert list(body) == ["period", "itemId", "difficulty", "speed", "updatedAt", "entries"]
     assert body["period"] == "all" and body["itemId"] == "sunset"
+    assert body["difficulty"] == "easy" and body["speed"] == 1.0
     assert [(entry["rank"], entry["userId"], entry["score"], entry["hits"]) for entry in body["entries"]] == [
         (1, env.user_id(owner), 100, 36), (2, env.user_id(friend), 50, 18)]
     assert env.user_id(outsider) not in [entry["userId"] for entry in body["entries"]]
@@ -292,7 +336,7 @@ def test_the_circle_board_includes_members_who_opted_out_of_the_public_board(env
     assert submit(env, owner).status_code == 200
     assert submit(env, friend).status_code == 200
     assert env.client.patch("/api/account/board", headers=friend, json={"onBoard": False}).status_code == 200
-    assert [entry["userId"] for entry in env.client.get("/api/leaderboard/sunset").json()["entries"]] == [
+    assert [entry["userId"] for entry in env.client.get("/api/leaderboard/sunset", params=EASY).json()["entries"]] == [
         env.user_id(owner)]
     answer = leaderboard(env, owner, circle["id"]).json()
     assert [entry["userId"] for entry in answer["entries"]] == [env.user_id(owner), env.user_id(friend)]
@@ -309,6 +353,21 @@ def test_the_circle_board_has_the_same_week_and_all_periods(env):
     assert len(leaderboard(env, owner, circle["id"]).json()["entries"]) == 1
 
 
+def test_a_circle_board_is_split_by_difficulty_and_speed_like_the_public_one(env):
+    owner = env.login(ALICE)
+    circle = make_circle(env, owner)
+    assert submit(env, owner).status_code == 200   # 基础 at 1×
+    for difficulty in ("easy", "normal"):
+        for speed in (0.75, 1.0, 1.25):
+            answer = leaderboard(env, owner, circle["id"], difficulty=difficulty, speed=speed).json()
+            assert (answer["difficulty"], answer["speed"]) == (difficulty, speed)
+            assert len(answer["entries"]) == (1 if (difficulty, speed) == ("easy", 1.0) else 0), (difficulty, speed)
+    plain = env.client.get(f"/api/circles/{circle['id']}/leaderboard/sunset", headers=owner).json()   # no key: 进阶 at 1×
+    assert (plain["difficulty"], plain["speed"], plain["entries"]) == ("normal", 1.0, [])
+    refused = leaderboard(env, owner, circle["id"], speed=0.5)
+    assert refused.status_code == 400 and error(refused) == "invalid_request"
+
+
 def test_a_circle_board_rejects_an_unknown_period(env):
     owner = env.login(ALICE)
     circle = make_circle(env, owner)
@@ -319,3 +378,197 @@ def test_a_circle_board_rejects_an_unknown_period(env):
 def test_a_circle_board_for_an_unknown_circle_is_not_found(env):
     response = leaderboard(env, env.login(ALICE), 999)
     assert response.status_code == 404 and error(response) == "circle_not_found"
+
+
+# ---- visibility, the member cap and recommendations -------------------------------------------------------------
+
+def test_an_owner_opens_the_circle_and_sets_a_cap(env):
+    owner = env.login(ALICE)
+    circle = make_circle(env, owner)
+    answer = update(env, owner, circle["id"], visibility="public", memberCap=50)
+    assert answer.status_code == 200
+    assert answer.json()["circle"] == {**circle, "visibility": "public", "memberCap": 50}
+    assert details(env, owner, circle["id"]).json()["circle"]["visibility"] == "public"
+
+    closed = update(env, owner, circle["id"], visibility="private", memberCap=0)
+    assert closed.status_code == 200
+    assert (closed.json()["circle"]["visibility"], closed.json()["circle"]["memberCap"]) == ("private", 0)
+
+    no_limit = update(env, owner, circle["id"], visibility="private", memberCap=200)
+    assert no_limit.json()["circle"]["memberCap"] == 200
+
+    full_cap = update(env, owner, circle["id"], visibility="private", memberCap=1)   # already has its owner
+    assert full_cap.status_code == 200 and full_cap.json()["circle"]["memberCap"] == 1   # below the count is allowed
+
+
+@pytest.mark.parametrize("visibility, cap", [
+    ("private", 201), ("private", -1), ("private", True), ("private", "50"), ("private", None),
+    ("public", 0), ("public", 1), ("public", 201), ("public", "50"), ("public", 2.0),
+    ("everyone", 50), ("", 50),
+])
+def test_a_bad_visibility_or_cap_is_refused(env, visibility, cap):
+    owner = env.login(ALICE)
+    circle = make_circle(env, owner)
+    response = update(env, owner, circle["id"], visibility=visibility, memberCap=cap)
+    assert response.status_code == 400, response.text
+    assert error(response) in ("invalid_visibility", "invalid_member_cap")
+    assert details(env, owner, circle["id"]).json()["circle"]["visibility"] == "private"
+
+
+@pytest.mark.parametrize("body", [{"visibility": "public", "memberCap": 50, "extra": 1}, {"memberCap": 50},
+                                  {"visibility": "public"}, {"visibility": None, "memberCap": 50},
+                                  {"visibility": 1, "memberCap": 50}])
+def test_the_patch_body_has_an_exact_shape(env, body):
+    owner = env.login(ALICE)
+    circle = make_circle(env, owner)
+    response = env.client.patch(f"/api/circles/{circle['id']}", headers=owner, json=body)
+    assert response.status_code == 400 and error(response) == "invalid_request"
+
+
+def test_only_the_owner_changes_the_circle(env):
+    owner, friend = env.login(ALICE), env.login(BOB)
+    circle = make_circle(env, owner)
+    join(env, friend, circle["inviteCode"])
+    refused = update(env, friend, circle["id"], visibility="public", memberCap=50)
+    assert refused.status_code == 403 and error(refused) == "not_owner"
+    assert update(env, friend, 999, visibility="public", memberCap=50).status_code == 404
+    assert details(env, owner, circle["id"]).json()["circle"]["visibility"] == "private"
+
+
+def test_a_featured_circle_is_the_operators_to_change(env):
+    owner = env.login(ALICE)
+    circle = make_circle(env, owner)
+    refused_to_feature = update(env, owner, circle["id"], visibility="featured", memberCap=50)
+    assert refused_to_feature.status_code == 403 and error(refused_to_feature) == "featured_reserved"
+    feature(env, circle["id"])
+    refused = update(env, owner, circle["id"], visibility="private", memberCap=0)
+    assert refused.status_code == 403 and error(refused) == "circle_featured"
+    assert (details(env, owner, circle["id"]).json()["circle"]["visibility"],
+            details(env, owner, circle["id"]).json()["circle"]["memberCap"]) == ("featured", 0)
+
+
+def test_a_public_circle_is_joined_by_id_and_a_private_one_is_not(env):
+    owner, friend = env.login(ALICE), env.login(BOB)
+    circle = make_public(env, owner)
+    response = join_by_id(env, friend, circle["id"])
+    assert response.status_code == 200 and response.json()["circle"]["memberCount"] == 2
+    assert circle_ids(env, friend) == [circle["id"]]
+    again = join_by_id(env, friend, circle["id"])   # joining twice is not an error
+    assert again.status_code == 200 and again.json()["circle"]["memberCount"] == 2
+    assert join_by_id(env, friend, 999).status_code == 404
+
+    private = make_circle(env, owner, "私密")
+    assert re.fullmatch(r"[A-Za-z0-9]{12}", private["inviteCode"])
+    refused = join_by_id(env, friend, private["id"])
+    assert refused.status_code == 403 and error(refused) == "circle_private"
+    assert refused.json()["error"]["message"] == "这个圈子只能凭邀请码加入"
+    assert circle_ids(env, friend) == [circle["id"]]
+
+
+def test_a_full_public_circle_refuses_new_members(env):
+    owner, friend = env.login(ALICE), env.login(BOB)
+    circle = make_public(env, owner, cap=2)
+    assert join_by_id(env, friend, circle["id"]).status_code == 200
+    late = env.login(STRANGER)
+    refused = join_by_id(env, late, circle["id"])
+    assert refused.status_code == 409 and error(refused) == "circle_full"
+    assert refused.json()["error"]["message"] == "这个圈子已经满员了"
+    assert circle_ids(env, late) == []
+    assert join_by_id(env, friend, circle["id"]).status_code == 200   # already in, even though it is full
+
+
+def test_the_cap_also_holds_at_the_invite_code(env):
+    owner = env.login(ALICE)
+    private = make_circle(env, owner)
+    join(env, env.login(BOB), private["inviteCode"])
+    assert update(env, owner, private["id"], visibility="private", memberCap=2).status_code == 200
+    late = env.login(STRANGER)
+    refused = join(env, late, private["inviteCode"])
+    assert refused.status_code == 409 and error(refused) == "circle_full"
+    assert circle_ids(env, late) == []
+    assert join(env, env.login(BOB), private["inviteCode"]).status_code == 200   # already a member
+
+
+def test_lowering_the_cap_keeps_everyone_already_in(env):
+    owner, first, second = env.login(ALICE), env.login(BOB), env.login(STRANGER)
+    circle = make_public(env, owner, cap=3)
+    assert join_by_id(env, first, circle["id"]).status_code == 200
+    assert join_by_id(env, second, circle["id"]).status_code == 200
+    assert update(env, owner, circle["id"], visibility="public", memberCap=2).json()["circle"]["memberCount"] == 3
+    assert len(details(env, owner, circle["id"]).json()["members"]) == 3
+    assert join_by_id(env, env.login(DAVE), circle["id"]).status_code == 409
+
+
+def test_recommendations_are_open_circles_i_am_not_in_and_have_not_waved_away(env):
+    alice, bob, stranger = env.login(ALICE), env.login(BOB), env.login(STRANGER)
+    private = make_circle(env, alice, "私密")
+    public = make_public(env, alice, "公开")
+    featured = make_circle(env, bob, "精选")
+    feature(env, featured["id"])
+    assert [circle["id"] for circle in recommended(env, stranger)] == [featured["id"], public["id"]]
+    assert all(circle["inviteCode"] == "" for circle in recommended(env, stranger))
+
+    assert join_by_id(env, stranger, public["id"]).status_code == 200
+    assert [circle["id"] for circle in recommended(env, stranger)] == [featured["id"]]   # not again once joined
+    assert [circle["id"] for circle in recommended(env, bob)] == [public["id"]]         # not their own/joined one
+    assert [circle["id"] for circle in recommended(env, alice)] == [featured["id"]]
+    assert private["id"] not in [circle["id"] for circle in recommended(env, alice)]   # never suggested, even to its owner
+
+
+def test_a_waved_away_circle_is_not_suggested_again(env):
+    owner, stranger = env.login(ALICE), env.login(BOB)
+    first, second = make_public(env, owner, "先"), make_public(env, owner, "后")
+    assert [circle["id"] for circle in recommended(env, stranger)] == [first["id"], second["id"]]
+    assert dismiss(env, stranger, first["id"]).json() == {"ok": True}
+    assert [circle["id"] for circle in recommended(env, stranger)] == [second["id"]]
+    assert dismiss(env, stranger, first["id"]).json() == {"ok": True}   # dismissing twice is fine
+    assert [circle["id"] for circle in recommended(env, stranger)] == [second["id"]]
+    gone = dismiss(env, stranger, 9999)
+    assert gone.status_code == 404 and error(gone) == "circle_not_found"
+
+
+def test_a_full_circle_is_not_suggested(env):
+    owner, stranger = env.login(ALICE), env.login(BOB)
+    circle = make_public(env, owner, cap=2)
+    assert join_by_id(env, stranger, circle["id"]).status_code == 200
+    assert recommended(env, env.login(DAVE)) == []   # full: two of two, nobody new is suggested
+    assert update(env, owner, circle["id"], visibility="public", memberCap=3).status_code == 200
+    assert [item["id"] for item in recommended(env, env.login(DAVE))] == [circle["id"]]
+
+
+def test_at_most_three_are_suggested_featured_first_then_the_busiest(env):
+    alice, bob, stranger = env.login(ALICE), env.login(BOB), env.login(STRANGER)
+    quiet = make_public(env, alice, "安静")
+    busy = make_public(env, alice, "热闹")
+    assert join_by_id(env, bob, busy["id"]).status_code == 200   # two members
+    chosen = make_circle(env, bob, "精选")
+    feature(env, chosen["id"])
+    make_public(env, alice, "第四")   # open, but only three fit
+    answer = recommended(env, stranger)
+    assert len(answer) == 3
+    assert [circle["id"] for circle in answer] == [chosen["id"], busy["id"], quiet["id"]]
+
+
+def test_my_rank_in_a_circle_is_counted_inside_it(env):
+    owner, friend, outsider = env.login(ALICE), env.login(BOB), env.login(STRANGER)
+    circle = make_circle(env, owner)
+    join(env, friend, circle["inviteCode"])
+    assert submit(env, owner).status_code == 200                  # 100
+    assert submit(env, friend, submission(kept=18)).status_code == 200   # 50
+    assert submit(env, outsider).status_code == 200               # 100, but not a member
+    url = "/api/leaderboard/sunset/me"
+    params = {**EASY, "circleId": circle["id"]}
+    mine = env.client.get(url, headers=friend, params=params)
+    assert mine.status_code == 200
+    answer = mine.json()["best"]
+    assert (answer["score"], answer["rank"]) == (50, 2)          # the outsider's 100 is on another board
+    assert env.client.get(url, headers=owner, params=params).json()["best"]["rank"] == 1
+    refused = env.client.get(url, headers=outsider, params=params)
+    assert refused.status_code == 403 and error(refused) == "not_member"
+    assert env.client.get(url, headers=friend, params={**EASY, "circleId": 999}).status_code == 404
+
+    env.client.patch("/api/account/board", headers=friend, json={"onBoard": False})
+    hidden = env.client.get(url, headers=friend, params=params).json()["best"]   # opted out, still ranked in the circle
+    assert (hidden["score"], hidden["rank"]) == (50, 2)
+    public = env.client.get(url, headers=friend, params=EASY).json()["best"]
+    assert (public["score"], public["rank"]) == (50, None)
