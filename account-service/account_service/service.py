@@ -776,8 +776,8 @@ class AccountService:
             return self._circle_view(self._circle(conn, circle_id), self._members(conn, circle_id))
 
     def recommended_circles(self, auth: Auth) -> list:
-        """Up to three open circles the player is not in, has not waved away and that still have room: featured
-        first, then the busiest, then the oldest. Their invite codes stay hidden."""
+        """Up to three joinable circles: the featured 矩侨工业 circle first, then featured, busy and old.
+        A player's own, joined, dismissed and full circles remain excluded; invite codes stay hidden."""
         user_id = auth.user["id"]
         with self.db.tx(write=False) as conn:
             rows = conn.execute(
@@ -786,7 +786,8 @@ class AccountService:
                 " AND NOT EXISTS (SELECT 1 FROM circle_members m WHERE m.circle_id = c.id AND m.user_id = ?)"
                 " AND NOT EXISTS (SELECT 1 FROM circle_rec_dismissals d WHERE d.circle_id = c.id AND d.user_id = ?))"
                 " WHERE member_cap = 0 OR members < member_cap"
-                " ORDER BY visibility = 'featured' DESC, members DESC, id LIMIT ?",
+                " ORDER BY (visibility = 'featured' AND name = '矩侨工业') DESC,"
+                " visibility = 'featured' DESC, members DESC, id LIMIT ?",
                 (*OPEN_VISIBILITIES, user_id, user_id, user_id, RECOMMENDED_LIMIT)).fetchall()
         return [self._circle_view(row, row["members"], with_code=False) for row in rows]
 

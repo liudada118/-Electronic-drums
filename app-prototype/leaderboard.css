@@ -283,3 +283,91 @@
 @media(max-width:360px){
   .lb-rec-actions{flex-direction:column}
 }
+
+/* ---- 2026-12-04: the two columns end on the same line; circle detail in a dialog; suggestions always on ---- */
+.lb-grid{align-items:stretch}
+.lb-side{height:100%}
+.lb-side>[data-lb-region="recommend"]{display:flex;flex:1;min-height:0}
+.lb-side [data-lb-region="recommend"]>.lb-rec{display:flex;flex-direction:column;flex:1;min-height:0}
+.lb-rec-list{flex:1}
+.lb-board{display:flex;flex-direction:column;box-shadow:0 30px 70px -46px #f8c84a3d,inset 0 1px 0 #ffffff0d}
+.lb-board::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 46% at 50% 0%,#f8c84a10,transparent 62%)}
+.lb-board>*{position:relative;z-index:1}
+.lb-board-head h2{background:linear-gradient(90deg,#fff 10%,#ffe08a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lb-row{transition:background .15s,border-color .15s,transform .15s}
+.lb-row:hover{background:#ffffff0b}
+.lb-row.me:hover{background:#294038}
+
+/* My circles: a compact list; the full detail is in the dialog. */
+.lb-mycircles{padding:16px}
+.lb-circle-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.lb-circle-row{display:flex;align-items:center;gap:6px;min-width:0}
+.lb-circle-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 9px;border-radius:12px;background:#ffffff05;border:1px solid transparent;text-align:left}
+.lb-circle-pick:hover{background:#ffffff0a}
+.lb-circle-row.on .lb-circle-pick{background:linear-gradient(90deg,#ff896826,#ff896806);border-color:#ff896866}
+.lb-circle-row-copy{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.lb-circle-row-copy strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-circle-row-copy small{font-size:11px;color:var(--subtle)}
+.lb-circle-chevron{color:var(--subtle)}
+.lb-circle-chevron .icon{width:14px;height:14px}
+.lb-circle-detail{width:36px;height:36px;flex:none;border-radius:11px;background:#ffffff08;border:1px solid #ffffff12;display:grid;place-items:center;color:var(--mint)}
+.lb-circle-detail:hover{background:#a5dbca1a;border-color:#a5dbca4d}
+.lb-open-join{display:flex;width:100%;align-items:center;justify-content:center;gap:7px;margin-top:12px;min-height:40px;padding:9px 12px;border-radius:12px;background:linear-gradient(135deg,#ffb38a,#ff7c5f);color:#2a130c;font-size:13px;font-weight:750;box-shadow:0 10px 22px -12px #ff8968cc}
+.lb-open-join:hover{filter:brightness(1.06)}
+.lb-open-join.quiet{margin-top:10px;min-height:34px;background:transparent;border:1px dashed #ffffff1f;color:var(--muted);font-weight:500;box-shadow:none}
+.lb-open-join.quiet:hover{border-color:#ff896866;color:var(--text);filter:none}
+
+/* Discover: always shown, a placeholder when there is nothing yet. */
+.lb-rec-tag{padding:2px 9px;border-radius:20px;font-size:10px;font-weight:800;letter-spacing:1px;color:#ffe08a;background:#f8c84a14;border:1px solid #f8c84a45}
+.lb-rec.empty,.lb-rec.loading{justify-content:flex-start}
+.lb-rec-card{transition:transform .16s,border-color .16s,box-shadow .16s}
+.lb-rec-card:hover{transform:translateY(-2px);border-color:#3d5149;box-shadow:0 14px 28px -20px #000}
+.lb-rec-card.featured{border-color:#f8c84a4d;background:linear-gradient(155deg,#2b2618,#1b1e22 70%)}
+.lb-rec-card.featured .lb-rec-copy h3{color:#ffe9b0}
+
+/* The circle dialog: detail, invite code, members and the join/create forms. */
+.lb-dialog{padding:0;border:0;background:transparent;color:var(--text);width:min(520px,calc(100% - 28px));max-height:min(88dvh,780px)}
+.lb-dialog::backdrop{background:#080a0dcc;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.lb-dialog-card{position:relative;max-height:min(88dvh,780px);overflow:auto;padding:22px;border-radius:24px;border:1px solid #4a4034;background:radial-gradient(120% 60% at 50% 0%,#f8c84a1f,transparent 60%),linear-gradient(180deg,#22242a,#191b1f);box-shadow:0 40px 100px #000b}
+.lb-dialog-close{position:absolute;right:14px;top:14px;z-index:2;width:38px;height:38px;border-radius:50%;background:#ffffff0d;border:1px solid #ffffff1c;display:grid;place-items:center;color:var(--muted)}
+.lb-dialog-close:hover{background:#ffffff17;color:var(--text)}
+.lb-dialog-head{margin:0 44px 12px 0}
+.lb-dialog-head h2{font-size:20px;display:flex;align-items:center;gap:8px;margin-top:6px}
+.lb-dialog-head p{font-size:12px;color:var(--muted);margin-top:3px}
+.lb-dialog .lb-form{margin-top:14px}
+.lb-dialog .lb-quit{margin-top:14px}
+.lb-dialog .lb-confirm{margin-top:12px}
+
+@media(max-width:1100px){
+  .lb-side{height:auto}
+  .lb-side>[data-lb-region="recommend"]{display:block}
+  .lb-side [data-lb-region="recommend"]>.lb-rec{display:block}
+}
+@media(max-width:570px){
+  .lb-dialog{width:calc(100% - 20px)}
+  .lb-dialog-card{padding:18px;border-radius:20px}
+  .lb-dialog-head{margin-right:38px}
+}
+
+/* The board's empty places and the suggestions' note use the space a short board leaves. */
+.lb-board-invite{display:flex;align-items:center;gap:14px;margin-top:auto;padding:18px 20px;border-radius:18px;border:1px dashed #f8c84a40;background:linear-gradient(120deg,#f8c84a12,transparent 70%)}
+.lb-invite-crown{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:#f8c84a14;color:#f8c84a}
+.lb-invite-crown .lb-crown{width:30px;height:24px}
+.lb-board-invite div{flex:1;min-width:0}
+.lb-board-invite strong{font-size:14px}
+.lb-board-invite p{font-size:12px;color:var(--muted);margin-top:2px}
+.lb-board-invite .btn{flex:none;min-height:38px;padding:8px 14px;font-size:13px}
+.lb-rec-foot{display:flex;align-items:flex-start;gap:7px;margin-top:auto;padding-top:12px;border-top:1px solid #ffffff0d;color:var(--subtle);font-size:11px;line-height:1.6}
+.lb-rec-foot .icon{width:14px;height:14px;flex:none;margin-top:2px}
+@media(max-width:570px){.lb-board-invite{flex-wrap:wrap}.lb-board-invite .btn{width:100%}}
+
+/* A quiet stage fills a board with no scores, keeping the two columns aligned without dead space. */
+.lb-empty-stage{position:relative;isolation:isolate;flex:1;min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-top:18px;padding:30px 20px;text-align:center;border:1px solid #f8c84a29;border-radius:20px;background:radial-gradient(ellipse 65% 55% at 50% 45%,#f8c84a1c,transparent),linear-gradient(150deg,#23231e,#1b1e22 70%)}
+.lb-empty-stage::before{content:"";position:absolute;inset:14px;z-index:-1;border:1px dashed #f8c84a24;border-radius:14px;pointer-events:none}
+.lb-empty-mark{width:74px;height:74px;display:grid;place-items:center;margin-bottom:16px;border-radius:50%;color:#ffe08a;background:radial-gradient(circle,#f8c84a42,#f8c84a09 70%);box-shadow:0 0 38px #f8c84a2b}
+.lb-empty-mark .lb-crown{width:48px;height:40px;animation:none}
+.lb-empty-kicker{color:#d4b372;font-size:10px;font-weight:800;letter-spacing:3px}
+.lb-empty-stage h3{max-width:420px;margin:9px 0 5px;color:#ffe5a9;font-size:clamp(18px,2.1vw,25px);line-height:1.35}
+.lb-empty-stage p{margin:0;color:var(--muted);font-size:13px}
+.lb-empty-stage .lb-empty-actions{margin-top:20px}
+@media(max-width:570px){.lb-empty-stage{min-height:240px;padding:25px 15px}.lb-empty-stage .lb-empty-actions{width:100%}}

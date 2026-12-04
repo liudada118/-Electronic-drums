@@ -73,3 +73,54 @@
 .cover-champion>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
 
 @media(max-width:570px){.item-board-scroll{max-height:220px}}
+
+/* ---- 2026-12-04: the song dialog's selected options, its top-three board and the circle invitation ---- */
+.segmented button{transition:background .16s,color .16s,box-shadow .16s,transform .12s}
+.segmented button.active{background:linear-gradient(135deg,#ffb38a,#ff7c5f);color:#2a130c;font-weight:750;box-shadow:0 8px 18px -10px #ff8968cc,inset 0 1px 0 #ffffff66;transform:translateY(-1px)}
+.board-chips button.active{background:linear-gradient(135deg,#c9f3e4,#7fd8bb);border-color:transparent;color:#0f2a24;font-weight:750;box-shadow:0 4px 12px -6px #a5dbcaaa}
+.dialog-board{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dialog-seat{display:grid;grid-template-columns:26px 32px minmax(0,1fr) 42px;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:#ffffff06;border:1px solid #ffffff0a}
+.dialog-seat.first{background:linear-gradient(90deg,#f8c84a26,#f8c84a05);border-color:#f8c84a4d}
+.dialog-seat.me{background:linear-gradient(90deg,#ff89682b,#ff896806);border-color:#ff89686b}
+.dialog-rank{justify-self:center;font-size:13px;font-weight:800;color:var(--subtle);font-variant-numeric:tabular-nums}
+.dialog-seat:nth-child(1) .dialog-rank,.dialog-seat:nth-child(2) .dialog-rank,.dialog-seat:nth-child(3) .dialog-rank{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#2c2208;background:linear-gradient(145deg,#fff3c4,#f8c84a);box-shadow:0 0 10px #f8c84a55}
+.dialog-seat:nth-child(2) .dialog-rank{background:linear-gradient(145deg,#f7f9fc,#c3cdda)}
+.dialog-seat:nth-child(3) .dialog-rank{background:linear-gradient(145deg,#ffdcc2,#e39a69)}
+.dialog-avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#14161a;background:hsl(var(--hue,200) 60% 72%)}
+.dialog-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+.dialog-name em{font-style:normal;font-size:10px;font-weight:700;margin-left:6px;padding:1px 6px;border-radius:8px;background:var(--accent);color:var(--accent-dark);vertical-align:1px}
+.dialog-score{text-align:right;font-size:16px;font-weight:800;color:var(--mint);font-variant-numeric:tabular-nums}
+.dialog-seat.first .dialog-score{color:#ffe08a}
+.dialog-seat.vacant{background:transparent;border:1px dashed #ffffff1c}
+.dialog-seat.vacant .dialog-avatar{background:transparent;border:1px dashed #ffffff33;color:var(--subtle)}
+.dialog-seat.vacant .dialog-name{color:var(--subtle);font-weight:500;letter-spacing:2px}
+.dialog-seat.vacant .dialog-score{color:#ffffff2e}
+.dialog-circle-card{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 13px;border-radius:15px;border:1px solid #a5dbca3d;background:linear-gradient(120deg,#1e2c28,#1b1e22);box-shadow:0 14px 30px -20px #a5dbca}
+.dialog-circle-card.loading{color:var(--muted);font-size:12px}
+.dialog-circle-icon{width:40px;height:40px;flex:none;border-radius:13px;display:grid;place-items:center;background:#a5dbca1f;color:var(--mint)}
+.dialog-circle-copy{flex:1;min-width:0}
+.dialog-circle-copy strong{display:block;font-size:14px}
+.dialog-circle-copy p{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+.dialog-circle-join{flex:none;min-height:38px;padding:8px 14px;font-size:13px}
+.dialog-footer .btn:not(.secondary){position:relative;overflow:hidden;background:linear-gradient(135deg,#ffc46b,#ff8968 55%,#ff6f91);box-shadow:0 12px 26px -12px #ff8968cc}
+.dialog-footer .btn:not(.secondary)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#ffffff66 50%,transparent 65%);transform:translateX(-120%);animation:dialog-sheen 3.4s ease-in-out 1.2s infinite}
+@keyframes dialog-sheen{0%,55%{transform:translateX(-120%)}100%{transform:translateX(120%)}}
+#dialog .dialog-top h2{background:linear-gradient(90deg,#fff,#ffd0bf);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dialog-album img{box-shadow:0 10px 26px -12px #000,0 0 0 1px #ffffff14}
+@media(max-width:570px){.dialog-circle-card{flex-wrap:wrap}.dialog-circle-join{width:100%}}
+
+/* A compact song dialog: the board and the circle invitation fit above the buttons on a laptop screen. */
+.dialog-body{padding:22px}
+.dialog-top{margin-bottom:16px}
+.dialog-album{margin-bottom:16px;gap:14px}
+.dialog-album img{width:84px;height:84px}
+.field{margin-bottom:14px}
+.field-title{margin-bottom:7px}
+.segmented button{min-height:38px;padding:8px}
+.item-leaderboard{margin:-4px 0 12px;padding:12px 14px}
+.board-controls{margin:4px 0 8px;gap:4px 10px}
+.dialog-board{gap:4px}
+.dialog-seat{padding:6px 8px}
+.dialog-avatar{width:28px;height:28px;font-size:12px}
+.dialog-circle-card{margin-top:10px;padding:9px 10px}
+.dialog-footer{margin-top:16px}

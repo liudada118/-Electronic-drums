@@ -9,6 +9,7 @@
     drums:'M4 10c0-4 16-4 16 0v7c0 4-16 4-16 0zM4 10c0 4 16 4 16 0M8 2l9 5M16 2L7 7M8 13v5M16 13v5',
     history:'M4 10a8 8 0 1 1 1 8M4 4v6h6M12 7v5l3 2',
     trophy:'M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3',
+    users:'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 19v-1a4 4 0 0 0-3-3.9M15.5 3.6a3.5 3.5 0 0 1 0 6.8',
     play:'m9 5 11 7-11 7z', pause:'M8 5v14M16 5v14',
     arrow:'M4 12h15M14 7l5 5-5 5', chevron:'m9 5 7 7-7 7',
     back:'M20 12H5M10 7l-5 5 5 5', close:'m6 6 12 12M18 6 6 18',
@@ -95,6 +96,9 @@
   let resultChoice=null, resultSubmitState=null, resultIntroFor=null;
   // The song dialog's board: 总榜 or 本周, with modalOptions carrying its difficulty and speed.
   let dialogBoardPeriod='all';
+  // The song dialog's circle invitation: the circles I am in, and the one public circle offered when I have none.
+  // dialogCircleWanted: read again when the next dialog opens (a circle joined elsewhere since then counts).
+  let dialogCircleLoading=false, dialogCircleCache=null, dialogCircleTicket=0, dialogCircleWanted=true;
   // The cover champions (基础 / 1× / 总榜): itemId -> {itemId, userId, nickname, score}, read at most every five minutes.
   // seenUserId / seenOnBoard: the signed-in person's public-board choice, whose change clears them.
   let championsAt=0, championsLoading=false, championsTicket=0, championsMap=new Map();
@@ -207,7 +211,7 @@
   let dialogOpenedAt=0,dialogOpener=null,lastClick=null;
   function showDialog(html){const d=$('#dialog');d.innerHTML=`<div class="dialog-body">${html}</div>`;if(!d.open){d.showModal();dialogOpenedAt=performance.now();dialogOpener=lastClick;}}
   function closeDialog(){$$('iframe',$('#dialog')).forEach(el=>el.remove());$('#dialog').close();}
-  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;dialogGuest=asGuest;modalOptions={difficulty:'easy',speed:1};dialogBoardPeriod='all';if(item.status==='pending'){pendingDialog(item);return;}if(item.status==='preview'){previewDialog(item);return;}const ask=playPrompt(asGuest);if(ask){promptDialog(ask);return;}itemDialog();}
+  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;dialogGuest=asGuest;modalOptions={difficulty:'easy',speed:1};dialogBoardPeriod='all';resetDialogCircle();if(item.status==='pending'){pendingDialog(item);return;}if(item.status==='preview'){previewDialog(item);return;}const ask=playPrompt(asGuest);if(ask){promptDialog(ask);return;}itemDialog();}
   // Before the settings of a playable item, two reminders, each with a way past it: sign in (where there is an
   // account service and nobody is signed in), then connect the sensor drum (where this browser can reach one and
   // none is connected). Playing as a guest and playing with keys or touch stay possible.
@@ -224,7 +228,7 @@
   }
   // The account dialog and the sensor panel belong to their own modules: fn runs once the one just opened is closed.
   function afterClosing(id,fn){const d=document.getElementById(id);if(d?.open)d.addEventListener('close',fn,{once:true});}
-  function itemDialog(){const item=dialogItem;showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?'SMALL STEPS / BIG RHYTHM':item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p><div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 BEATLAB 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);}
+  function itemDialog(){const item=dialogItem;showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?'SMALL STEPS / BIG RHYTHM':item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}${dialogCircleHTML()}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p><div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 BEATLAB 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);loadDialogCircle();}
   function deviceDialog(){if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">输入与声音</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="device-visual">${icon('keys')}<span class="device-line"></span>${icon('phone')}<span class="device-line"></span>${icon('speaker')}</div><h3>先用双手，试试这段节奏。</h3><p class="device-copy" style="margin-top:10px">${window.BeatDrumInput?'可以用键盘和触控模拟鼓面，也可以把传感器鼓插到这台电脑的 USB 口上直接敲。声音在本机浏览器生成，无需联网。':'当前是可交互原型，使用键盘和触控模拟鼓面输入，尚未连接真实传感器。声音在本机浏览器生成，无需联网。'}</p>${window.BeatDrumInput?`<div class="device-state"><span>传感器鼓 · ${esc(window.BeatDrumInput.statusText())}</span><button class="btn secondary" data-sensor="open">连接与调试</button></div>`:''}<div class="device-state"><span>键盘 / 触控输入</span><button class="btn secondary" data-action="toggle-input">${state.input?'暂停输入':'恢复输入'}</button></div><div class="device-state"><span>本机音源</span><span style="color:var(--mint)" id="audio-status">${audio.ready?'已启用':'等待点击启用'}</span></div><div class="field" style="margin:20px 0 0"><div class="range-label"><label for="modal-volume">鼓声音量</label><output id="modal-volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="modal-volume" min="0" max="100" value="${state.volume*100}"></div><p class="hint">建议先调低系统音量，再试敲。这里不代表真实传感延迟测试。</p><div class="dialog-footer"><button class="btn" data-action="test-sound">${icon('speaker')}试敲声音</button></div>`);}
   function stopActivities(){window.BeatFullTracks?.pause();state.session?.music?.dispose();cancelAnimationFrame(raf);clearTimeout(replayTimer);clearInterval(recordingTimer);clearInterval(tickTimer);if(state.recording)stopRecording();state.replaying=false;state.metro=false;audio.stop();}
   function go(page){leaveResult();stopActivities();state.session=null;state.page=page;render();window.scrollTo(0,0);}
@@ -677,25 +681,33 @@
     };
     requestAnimationFrame(frame);
   }
-  // The song dialog: the full board of the key on show (period, difficulty, speed), up to 100 rows; a board read in
-  // the last minute is drawn straight away instead of being asked for again. The key is part of the cache, so the
+  // The song dialog: the top three of the key on show (period, difficulty, speed), empty places marked; a board read
+  // in the last minute is drawn straight away instead of being asked for again. The key is part of the cache, so the
   // dialog and the result page never read each other's numbers.
+  const avatarInitial=name=>Array.from(String(name||'').trim())[0]||'?';
+  const avatarHue=id=>(Math.abs(Number(id)||0)*137)%360;
   function itemBoardControls(){
     const chip=(attr,value,label,on)=>`<button ${attr}="${value}" class="${on?'active':''}" aria-pressed="${on}">${label}</button>`;
     return `<div class="board-controls" role="group" aria-label="排行榜条件"><div class="board-control"><span>榜单</span><div class="board-chips">${[['week','本周'],['all','总榜']].map(([v,t])=>chip('data-board-period',v,t,dialogBoardPeriod===v)).join('')}</div></div><div class="board-control"><span>难度</span><div class="board-chips">${[['easy','基础'],['normal','进阶']].map(([v,t])=>chip('data-board-difficulty',v,t,modalOptions.difficulty===v)).join('')}</div></div><div class="board-control"><span>速度</span><div class="board-chips">${[.75,1,1.25].map(v=>chip('data-board-speed',v,`${v}×`,modalOptions.speed===v)).join('')}</div></div></div>`;
   }
-  // My own row stays in sight under the list when my place is beyond it.
+  // The top three, always three places; my own row below them when my place is further down.
+  const itemBoardSeatHTML=(entry,index,me)=>{
+    if(!entry)return `<li class="dialog-seat vacant" style="--i:${index}"><span class="dialog-rank">${index+1}</span><span class="dialog-avatar" aria-hidden="true">?</span><span class="dialog-name">虚位以待</span><span class="dialog-score" aria-hidden="true">—</span></li>`;
+    const mine=entry.userId===me;
+    return `<li class="dialog-seat${mine?' me':''}${index===0?' first':''}" style="--i:${index}"><span class="dialog-rank">${entry.rank}</span><span class="dialog-avatar" style="--hue:${avatarHue(entry.userId)}">${esc(avatarInitial(entry.nickname))}</span><span class="dialog-name">${esc(entry.nickname)}${mine?'<em>我</em>':''}</span><span class="dialog-score">${entry.score}</span></li>`;
+  };
   function itemBoardBody(board,best){
     if(!board)return '<p class="hint">排行榜暂时没有加载出来，请稍后再试。</p>';
-    const entries=board.entries.slice(0,100),user=window.BeatAccount?.user,listed=!!user&&entries.some(e=>e.userId===user.id),rank=best?.rank||0;
+    const user=window.BeatAccount?.user,entries=board.entries.slice(0,3),me=user?.id;
+    const rows=[0,1,2].map(index=>itemBoardSeatHTML(entries[index],index,me)).join('');
+    const listed=entries.some(e=>e.userId===me),rank=best?.rank||0;
     const mine=!listed&&rank>0&&user?`<p class="board-me-label">我的排名</p><div class="leaderboard"><div class="leaderboard-row me"><span class="rank">${rank}</span><span class="nick">${esc(user.nickname)}</span><span class="score">${best.score}</span></div></div>`:'';
-    if(!entries.length)return `<p class="hint">还没有人上榜，来当第一名吧。</p>${mine}`;
-    return `<div class="item-board-scroll" tabindex="0" role="region" aria-label="排行榜名单">${boardRows(entries)}</div>${mine}`;
+    return `<ol class="dialog-board" aria-label="排行榜前三名">${rows}</ol>${mine}`;
   }
   // failed: the read just made did not come back (not kept, so the next opening asks again).
   function itemBoardInner(key,failed=false){
     const hit=boardCache.get(key),fresh=hit&&Date.now()-hit.at<BOARD_TTL;
-    return `<div class="leaderboard-head"><h3>排行榜</h3><span>每人只算最好的一次</span></div>${itemBoardControls()}${fresh?itemBoardBody(hit.board,hit.best):failed?itemBoardBody(null):'<p class="hint">加载排行榜中…</p>'}`;
+    return `<div class="leaderboard-head"><h3>排行榜 · 前三名</h3><span>每人只算最好的一次</span></div>${itemBoardControls()}${fresh?itemBoardBody(hit.board,hit.best):failed?itemBoardBody(null):'<p class="hint">加载排行榜中…</p>'}`;
   }
   function itemBoardHTML(item){
     const id=boardId(item);if(!id||!window.BeatAccount?.user)return'';
@@ -712,6 +724,36 @@
     if(board&&account.user)boardCache.set(key,{at:Date.now(),board,best:best?.best||null});
     const el=document.getElementById(`item-leaderboard-${id}`);
     if(el&&el.dataset.boardKey===key)el.innerHTML=itemBoardInner(key,!board);   // another key on show by now: leave it alone
+  }
+
+  // ---- the circle invitation under the board ----------------------------------------------------------------
+  // A signed-in player with no circle sees one suggestion: 矩侨工业 when the service offers it (it is featured),
+  // otherwise the first public circle. Nobody is joined without a press; with any circle, there is no card.
+  const DEFAULT_CIRCLE='矩侨工业';
+  function resetDialogCircle(){dialogCircleLoading=false;dialogCircleCache=null;dialogCircleWanted=true;dialogCircleTicket+=1;}
+  function dialogCircleHTML(){
+    const account=window.BeatAccount,user=account?.user;
+    if(!user||typeof account?.getRecommendedCircles!=='function')return '<div id="dialog-circle-slot"></div>';
+    if(!dialogCircleCache)return '<div id="dialog-circle-slot"></div>';   // not known yet: nothing, rather than a card that may vanish
+    if(dialogCircleCache?.count)return '<div id="dialog-circle-slot"></div>';
+    const rec=dialogCircleCache?.recommend?.[0];
+    if(!rec)return '<div id="dialog-circle-slot"></div>';
+    return `<div id="dialog-circle-slot"><section class="dialog-circle-card" aria-label="推荐圈子"><span class="dialog-circle-icon" aria-hidden="true">${icon('users')}</span><div class="dialog-circle-copy"><strong>还没有圈子？加入「${esc(rec.name)}」</strong><p>和鼓友一起冲榜，圈子里有自己的排行榜。</p></div><button class="btn dialog-circle-join" type="button" data-dialog-circle-join="${rec.id}">${icon('plus')}加入圈子</button></section></div>`;
+  }
+  function paintDialogCircle(){const slot=document.getElementById('dialog-circle-slot');if(slot)slot.outerHTML=dialogCircleHTML();}
+  async function loadDialogCircle(){
+    const account=window.BeatAccount,user=account?.user;
+    if(!user||!dialogCircleWanted||dialogCircleLoading||typeof account?.getRecommendedCircles!=='function')return;
+    const ticket=++dialogCircleTicket;dialogCircleLoading=true;dialogCircleWanted=false;
+    let circles=null,recs=null;
+    try{circles=await account.listCircles();}catch(_){}
+    if(ticket===dialogCircleTicket&&circles&&!circles.length){try{recs=await account.getRecommendedCircles();}catch(_){}}
+    if(ticket!==dialogCircleTicket)return;
+    dialogCircleLoading=false;
+    if(!circles){dialogCircleWanted=true;return;}   // not read: the card stays as it was, the next opening asks again
+    const list=(recs?.circles||[]).slice(0,3),preferred=list.find(c=>c.name===DEFAULT_CIRCLE&&c.visibility==='featured')||list[0];
+    dialogCircleCache={count:circles.length,recommend:preferred?[preferred]:[]};
+    paintDialogCircle();
   }
   // The run ends here; nothing is saved or sent until the player settles it on the result page. A demonstration is
   // never saved.
@@ -757,6 +799,17 @@
       const attr=b.dataset.boardPeriod?'data-board-period':b.dataset.boardDifficulty?'data-board-difficulty':'data-board-speed';
       const value=b.dataset.boardPeriod?dialogBoardPeriod:b.dataset.boardDifficulty?modalOptions.difficulty:modalOptions.speed;
       itemDialog();$(`#dialog [${attr}="${value}"]`)?.focus();return;
+    }
+    if(b.dataset.dialogCircleJoin){
+      const id=Number(b.dataset.dialogCircleJoin);
+      if(!id||b.disabled)return;
+      b.disabled=true;b.innerHTML=`${icon('users')}正在加入…`;
+      try{
+        const circle=await window.BeatAccount.joinPublicCircle(id);
+        dialogCircleCache={count:(dialogCircleCache?.count||0)+1,recommend:[]};
+        paintDialogCircle();toast(`已加入「${circle?.name||'圈子'}」`);
+      }catch(error){b.disabled=false;b.innerHTML=`${icon('plus')}加入圈子`;toast(error?.message||'没有加入成功，请稍后再试');}
+      return;
     }
     if(b.dataset.resultChoice){settleResult(b.dataset.resultChoice);return;}
     if(b.dataset.strength){state.strength=Number(b.dataset.strength);$$('[data-strength]').forEach(el=>{el.classList.toggle('active',Number(el.dataset.strength)===state.strength);el.setAttribute('aria-pressed',Number(el.dataset.strength)===state.strength);});return;}
@@ -822,7 +875,7 @@
   // the cover champions are public and are read again only when my public-board choice changes.
   window.BeatAccount?.onChange(reason=>{
     if(['profile','session'].includes(reason)){
-      boardCache.clear();
+      boardCache.clear();if(reason==='session')resetDialogCircle();
       const user=window.BeatAccount.user;
       // An undecided result page says what 全网上榜 would do, so it is drawn again with the new choice.
       if(user&&user.id===seenUserId&&user.onBoard!==seenOnBoard){clearChampions();paintCoverChampions();if(state.page==='library'&&(state.librarySource==='curated'||state.librarySource==='full'))loadChampions();if(reason==='profile'&&state.page==='result')render();}

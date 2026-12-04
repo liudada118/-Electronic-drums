@@ -549,6 +549,20 @@ def test_at_most_three_are_suggested_featured_first_then_the_busiest(env):
     assert [circle["id"] for circle in answer] == [chosen["id"], busy["id"], quiet["id"]]
 
 
+def test_default_circle_is_offered_even_when_other_recommendations_are_busier(env):
+    owner, member, stranger = env.login(ALICE), env.login(BOB), env.login(STRANGER)
+    default = make_public(env, owner, "矩侨工业")
+    feature(env, default["id"])
+    popular = make_public(env, owner, "人气圈")
+    assert join_by_id(env, member, popular["id"]).status_code == 200
+    featured = make_circle(env, member, "精选")
+    feature(env, featured["id"])
+    make_public(env, owner, "第四个")
+    assert [circle["id"] for circle in recommended(env, stranger)] == [default["id"], featured["id"], popular["id"]]
+    assert dismiss(env, stranger, default["id"]).status_code == 200
+    assert default["id"] not in [circle["id"] for circle in recommended(env, stranger)]
+
+
 def test_my_rank_in_a_circle_is_counted_inside_it(env):
     owner, friend, outsider = env.login(ALICE), env.login(BOB), env.login(STRANGER)
     circle = make_circle(env, owner)
