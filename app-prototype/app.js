@@ -164,7 +164,10 @@
   // One way to sound a pad or a key, scheduled or now.
   function playSound(id,velocity,when){const k=pianoKeys.find(k=>k.id===id);return k?audio.piano(k.midi,velocity,when):audio.hit(id,velocity,when);}
   // What the pads and keys play right now: the piano on its own pages, the drums everywhere else.
-  function currentInstrument(){if(state.page==='game'&&state.session)return state.session.item.piano?'piano':'drum';if(state.page==='free')return state.freeMode;return'drum';}
+  function currentInstrument(){if(['game','result'].includes(state.page)&&state.session)return state.session.item.piano?'piano':'drum';if(state.page==='free')return state.freeMode;if(state.page==='piano')return'piano';return'drum';}
+  // The sensor reads the side of the mat that is being played (drum-input.js listens); said once per change.
+  let announcedInstrument=null;
+  function announceInstrument(){const now=currentInstrument();if(now===announcedInstrument)return;announcedInstrument=now;window.dispatchEvent(new CustomEvent('beatlab:instrument',{detail:{instrument:now}}));}
   const navNames={library:'曲库',lessons:'闯关练习',free:'自由演奏',piano:'钢琴',history:'我的记录',leaderboard:'排行榜',game:'正在演奏',result:'演奏结果'};
   function render(){
     if(window.BeatPlayGuide?.isOpen&&state.page!==playGuidePage)window.BeatPlayGuide.close('leave');
@@ -196,6 +199,7 @@
     if(state.page==='leaderboard'){window.BeatLeaderboard?.mount($('#leaderboard-page'),{account:window.BeatAccount,items:boardItems.map(item=>({id:item.id,title:item.title,cover:cover(item.cover)})),recent:state.history.filter(r=>!r.lesson).map(r=>r.itemId),lastRun:(run=>run?{id:run.id,difficulty:run.difficulty,speed:run.speed}:undefined)(state.history.find(r=>!r.lesson)),play:playBoardItem,focus:leaderboardFocus});leaderboardFocus=null;}
     if(state.page==='free'){syncFree();window.BeatFullTracks?.mount($('#full-track-player'),{trackId:state.fullTrackId,enableDrums:enableAudio,onTrackChange:id=>{state.fullTrackId=id;}});if(state.freeMode==='piano')mountPianoKit();else mountFreeKit();}
     if(state.page==='library'){paintCoverChampions();loadChampions();}   // full-tracks.js draws its cards without champion badges
+    announceInstrument();
   }
   function pageHTML(){switch(state.page){case'library':return libraryHTML();case'lessons':return lessonsHTML();case'piano':return pianoHTML();case'free':return freeHTML();case'game':return gameHTML();case'result':return resultHTML();case'history':return historyHTML();case'leaderboard':return '<div id="leaderboard-page"></div>';default:return libraryHTML();}}
   function libraryHTML(){
@@ -226,6 +230,7 @@
     if(state.page!=='free'||modeWarping||next===state.freeMode)return;
     modeWarping=true;
     state.freeMode=next;
+    announceInstrument();   // the sensor turns to the other side straight away, not after the sweep
     stopReplay();
     const piano=next==='piano',root=$('.free-stage-view');
     root?.querySelector('.mode-switch')?.classList.toggle('is-piano',piano);
@@ -508,14 +513,12 @@
   function playPrompt(asGuest){
     const account=window.BeatAccount,drum=window.BeatDrumInput;
     if(!asGuest&&account?.configured&&!account.user)return'login';
-    // The sensor reads the drum side only so far; a piano song is played with the keys or the screen.
-    if(dialogItem?.piano)return'';
     return drum?.supported&&drum.getState().status!=='connected'?'device':'';
   }
   function promptDialog(kind){
     const item=dialogItem,login=kind==='login';
     if($('#dialog').open)closeDialog();   // opened anew, so the second click of a double click is ignored on it as well
-    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':item.piano?`连接后，把鼓垫翻到琴键这一面，按琴键就能弹这一首。也可以先用键盘 ${pianoKeyHint} 或点击屏幕琴键来玩。`:`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':item.piano?'先用键盘 / 屏幕琴键弹':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
   }
   // The account dialog and the sensor panel belong to their own modules: fn runs once the one just opened is closed.
   function afterClosing(id,fn){const d=document.getElementById(id);if(d?.open)d.addEventListener('close',fn,{once:true});}
@@ -1274,7 +1277,7 @@
   // of the hit on the performance.now() clock (default: now); `silent` skips the page's own drum sound.
   // pause() stops a running play-along, e.g. when the drum disconnects.
   // boardItems: the songs that have a leaderboard, [{id, title}], for the circle boards in account.js.
-  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(currentInstrument()==='piano')return;if(padInfo.some(p=>p.id===id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
+  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
   // Sign-in, sign-out, or records arriving from the account: the three records now come from other keys.
   // A running play-along is left alone (its result is saved under the keys in force when it is settled), and on the
   // free-play page only the recording controls are refreshed, so the music keeps playing.

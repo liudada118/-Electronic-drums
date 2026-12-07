@@ -51,23 +51,49 @@
     return inside;
   }
 
+  // The back of the mat is a piano: eight keys side by side along the 32 columns, 1 (Do) at column 0
+  // and 1↑ (Do an octave up) by the cable strip. Measured on the mat on 2026-12-07 (one press in the
+  // middle of each key, piano side up): the presses were centred on columns 1.9, 5.6, 9.7, 13.6,
+  // 17.4, 21.1, 25.1 and 29.2, and each one stayed inside its own four columns. So key k (from 0) is
+  // columns 4k to 4k + 3, all 22 rows: the printed bar and the box with its name beside it.
+  var PIANO_PADS = ['do', 're', 'mi', 'fa', 'sol', 'la', 'si', 'doHi'];
+  var PIANO_SHAPES = PIANO_PADS.map(function (_, key) {
+    return [4 * key, 0, 4 * key + 4, 0, 4 * key + 4, ROWS, 4 * key, ROWS];
+  });
+
   // A cell is row * 32 + column, seen from the front of the sensor: row 0 at the top, column 0 on
   // the left. Its hardware channel is column * 32 + 22 - row, counted from one, so it sits one
   // before that in the frame. The 320 frame positions left over carry no crossing point.
   var RAW_INDEX = new Uint16Array(CELLS);
-  var ZONE_OF_CELL = new Int8Array(CELLS);
-  var ZONE_CELLS = [];
-  (function () {
-    for (var zone = 0; zone < ZONES; zone += 1) ZONE_CELLS.push([]);
+  for (var cellIndex = 0; cellIndex < CELLS; cellIndex += 1) RAW_INDEX[cellIndex] = (cellIndex % COLS) * 32 + 21 - Math.floor(cellIndex / COLS);
+
+  // A layout is one side of the mat: which cells make up each of its eight zones, and what they play.
+  function layoutOf(name, shapes, pads) {
+    var zoneOfCell = new Int8Array(CELLS), zoneCells = [];
+    for (var zone = 0; zone < ZONES; zone += 1) zoneCells.push([]);
     for (var cell = 0; cell < CELLS; cell += 1) {
       var row = Math.floor(cell / COLS), column = cell % COLS;
-      RAW_INDEX[cell] = column * 32 + 21 - row;
-      ZONE_OF_CELL[cell] = -1;
+      zoneOfCell[cell] = -1;
       for (var candidate = 0; candidate < ZONES; candidate += 1) {
-        if (inShape(column + 0.5, row + 0.5, SHAPES[candidate])) { ZONE_OF_CELL[cell] = candidate; ZONE_CELLS[candidate].push(cell); break; }
+        if (inShape(column + 0.5, row + 0.5, shapes[candidate])) { zoneOfCell[cell] = candidate; zoneCells[candidate].push(cell); break; }
       }
     }
-  })();
+    return { name: name, pads: pads, zoneOfCell: zoneOfCell, zoneCells: zoneCells, hold: false, velocityScale: 1 };
+  }
+  // The two sides of the mat share the one sensor, so a press alone cannot say which side is up:
+  // the page says it (createDetector / createPipeline: configure({ layout })).
+  var LAYOUTS = { drum: layoutOf('drum', SHAPES, ZONE_PADS), piano: layoutOf('piano', PIANO_SHAPES, PIANO_PADS) };
+  // A key is pressed, not struck: the same capture shows each press climbing for about 100 ms to its
+  // full weight, staying there while the finger rests, and falling away on release. So a key that has
+  // played stays down (hold) until its weight has fallen below RELEASE of what the press added, and the
+  // first frame of a press, which is all that is waited for, rises less than a stick's: its strength is
+  // reckoned on a third of the drum's scale.
+  LAYOUTS.piano.hold = true;
+  LAYOUTS.piano.velocityScale = 1 / 3;
+  var RELEASE = 0.5;
+  // The drum side, as before there were two.
+  var ZONE_OF_CELL = LAYOUTS.drum.zoneOfCell;
+  var ZONE_CELLS = LAYOUTS.drum.zoneCells;
 
   // ---------- bytes to frames ----------
 
@@ -255,12 +281,19 @@
   // takes on the wire). The clock alone is not enough where frames can be handed over late: a
   // page that stalls in the middle of a strike gets the rest of that strike with later times,
   // and would take it for a second one.
+  //
+  // layout ('drum', the default, or 'piano') chooses the side of the mat whose zones are summed.
+  // Changing it starts the detector afresh: the sums of the new zones have no history yet, and
+  // comparing them with the old ones would look like a jump.
   function createDetector(settings) {
     var threshold = thresholdFor(DEFAULTS.sensitivity), fullScale = threshold * FULL_SCALE_RATIO, retriggerMs = DEFAULTS.retriggerMs;
+    var layout = LAYOUTS.drum;
     var energy = new Int32Array(ZONES), previous = new Int32Array(ZONES), earlier = new Int32Array(ZONES);
     var rise = new Int32Array(ZONES), hitBase = new Int32Array(ZONES);
     var lastHit = new Float64Array(ZONES).fill(-Infinity);
     var framesSinceHit = new Float64Array(ZONES).fill(Infinity);
+    // Keys only (layout.hold): down since it played, and the most its zone has carried since then.
+    var down = new Uint8Array(ZONES), most = new Int32Array(ZONES);
     var frameMs = 0, seen = 0;
 
     function configure(next) {
@@ -268,7 +301,9 @@
       if (Number.isFinite(next.sensitivity)) { threshold = thresholdFor(next.sensitivity); fullScale = threshold * FULL_SCALE_RATIO; }
       if (Number.isFinite(next.retriggerMs)) retriggerMs = clamp(next.retriggerMs, 20, 200);
       if (next.frameMs >= 0) frameMs = next.frameMs;
+      if (LAYOUTS[next.layout] && LAYOUTS[next.layout] !== layout) { layout = LAYOUTS[next.layout]; reset(); }
     }
+    function reset() { seen = 0; energy.fill(0); previous.fill(0); earlier.fill(0); lastHit.fill(-Infinity); framesSinceHit.fill(Infinity); down.fill(0); most.fill(0); }
     configure(settings);
 
     return {
@@ -276,14 +311,16 @@
       levels: energy,
       get threshold() { return threshold; },
       get fullScale() { return fullScale; },
+      /** The side of the mat being read: LAYOUTS.drum or LAYOUTS.piano. */
+      get layout() { return layout; },
       configure: configure,
       /** Forget the previous frames, for a new connection. */
-      reset: function () { seen = 0; previous.fill(0); earlier.fill(0); lastHit.fill(-Infinity); framesSinceHit.fill(Infinity); },
+      reset: reset,
       /** `cells` are the processed values of one frame, `time` is in milliseconds. Returns the hits it shows. */
       process: function (cells, time) {
         var zone, hits = null;
         for (zone = 0; zone < ZONES; zone += 1) {
-          var list = ZONE_CELLS[zone], sum = 0;
+          var list = layout.zoneCells[zone], sum = 0;
           for (var index = 0; index < list.length; index += 1) sum += cells[list[index]];
           energy[zone] = sum;
         }
@@ -294,8 +331,12 @@
           var reference = 0;
           for (zone = 0; zone < ZONES; zone += 1) {
             framesSinceHit[zone] += 1;
+            if (down[zone]) {
+              if (energy[zone] > most[zone]) most[zone] = energy[zone];
+              else if (energy[zone] - hitBase[zone] <= (most[zone] - hitBase[zone]) * RELEASE) down[zone] = 0;
+            }
             var sinceHit = time - lastHit[zone], sinceHitOnWire = framesSinceHit[zone] * frameMs;
-            var quiet = sinceHit >= retriggerMs && (frameMs === 0 || sinceHitOnWire >= retriggerMs);
+            var quiet = !down[zone] && sinceHit >= retriggerMs && (frameMs === 0 || sinceHitOnWire >= retriggerMs);
             var jump = energy[zone] - Math.min(previous[zone], earlier[zone]);
             rise[zone] = jump >= threshold && quiet ? jump : 0;
             if (rise[zone] > strongest) strongest = rise[zone];
@@ -309,7 +350,8 @@
               lastHit[zone] = time;
               framesSinceHit[zone] = 0;
               hitBase[zone] = energy[zone] - found;
-              (hits || (hits = [])).push({ zone: zone, pad: ZONE_PADS[zone], velocity: velocityOf(found, fullScale), rise: found, time: time });
+              if (layout.hold) { down[zone] = 1; most[zone] = energy[zone]; }
+              (hits || (hits = [])).push({ zone: zone, pad: layout.pads[zone], layout: layout.name, velocity: velocityOf(found, fullScale * layout.velocityScale), rise: found, time: time });
             }
           }
         }
@@ -322,7 +364,7 @@
 
   // ---------- the three together ----------
 
-  // options: the settings (strict, noiseFloor, sensitivity, retriggerMs), msPerByte (how long a
+  // options: the settings (strict, noiseFloor, sensitivity, retriggerMs, layout), msPerByte (how long a
   // byte takes on the wire: it times the frames and gives the detector the length of one),
   // onHit(hit) and onFrame(time).
   //
@@ -341,7 +383,7 @@
     var hitCount = 0;
 
     function zoneSum(cells, zone) {
-      var list = ZONE_CELLS[zone], sum = 0;
+      var list = detector.layout.zoneCells[zone], sum = 0;
       for (var index = 0; index < list.length; index += 1) sum += cells[list[index]];
       return sum;
     }
@@ -353,7 +395,7 @@
       for (var index = 0; index < hits.length; index += 1) {
         var hit = hits[index];
         hit.baseline = Uint8Array.from(zoneSum(earlier, hit.zone) < zoneSum(before, hit.zone) ? earlier : before);
-        hit.position = locate(cells, hit.baseline, ZONE_CELLS[hit.zone]);
+        hit.position = locate(cells, hit.baseline, detector.layout.zoneCells[hit.zone]);
         hitCount += 1;
         if (options.onHit) options.onHit(hit);
       }
@@ -369,6 +411,8 @@
       levels: detector.levels,
       get threshold() { return detector.threshold; },
       get fullScale() { return detector.fullScale; },
+      /** The side of the mat being read (LAYOUTS.drum or LAYOUTS.piano); configure({ layout }) changes it. */
+      get layout() { return detector.layout; },
       get stats() {
         return { bytes: reader.stats.bytes, frames: reader.stats.frames, bad: reader.stats.bad, dropped: reader.stats.dropped, hits: hitCount };
       },
@@ -391,7 +435,7 @@
   return {
     ROWS: ROWS, COLS: COLS, CELLS: CELLS, FRAME: FRAME, ZONES: ZONES,
     MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), DEFAULTS: Object.assign({}, DEFAULTS),
-    RAW_INDEX: RAW_INDEX, ZONE_OF_CELL: ZONE_OF_CELL, ZONE_CELLS: ZONE_CELLS,
+    RAW_INDEX: RAW_INDEX, ZONE_OF_CELL: ZONE_OF_CELL, ZONE_CELLS: ZONE_CELLS, LAYOUTS: LAYOUTS,
     thresholdFor: thresholdFor, velocityOf: velocityOf, encodeFrame: encodeFrame, channelOf: channelOf, locate: locate,
     createFrameReader: createFrameReader, createProcessor: createProcessor, createDetector: createDetector, createPipeline: createPipeline
   };
