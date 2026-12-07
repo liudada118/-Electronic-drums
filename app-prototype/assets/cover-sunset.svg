@@ -10,7 +10,7 @@
   <path d="M0 325c72-52 146-52 220 0s150 52 260-4v159H0z" fill="#70352e"/>
   <path d="M0 364c72-52 146-52 220 0s150 52 260-4" fill="none" stroke="#ff805b" stroke-width="5"/>
   <path d="M0 397c72-52 146-52 220 0s150 52 260-4" fill="none" stroke="#ff805b" stroke-width="3"/>
-  <g fill="#70352e" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE A</text></g>
+  <g fill="#70352e" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
   <path d="M30 54h420" stroke="#70352e" stroke-width="1"/>
   <text x="30" y="450" fill="#f7d578" font-family="Arial,sans-serif" font-size="46" font-weight="700">01</text>
   <g fill="#f7d578"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>

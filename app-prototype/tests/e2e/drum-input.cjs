@@ -11,7 +11,7 @@
 // on `port` (default 8842, must be free) and never touches a preview that is already running.
 'use strict';
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { withApp, newPage, sleep, passPlayPrompts } = require('./lib.cjs');
+const { withApp, newPage, openFreeControls, sleep, passPlayPrompts } = require('./lib.cjs');
 const sensor = require('../../drum-sensor.js');
 const args = process.argv.slice(2);
 const ONLY = args.find(a => a.startsWith('only=')) || '';
@@ -139,7 +139,8 @@ const mouseTo = async (page, row, column) => {
 const lit = rgba => rgba[0] - rgba[2] > 25;       // the pressure colour (red over blue), however faint; the background and the tints of these zones are not
 const NAMES = { crash: '碎音镲', tomHi: '高音通鼓', ride: '叮叮镲', snare: '军鼓', tomMid: '中音通鼓', hat: '踩镲', kick: '底鼓', tomLo: '低音通鼓' };
 async function openPanel(page) {
-  await page.locator('.connection-pill[data-action="device"]').first().click();
+  if (await page.locator('.free-stage-view').isVisible()) await openFreeControls(page);
+  await page.locator('.connection-pill[data-action="device"]:visible').first().click();
   await page.locator('#dialog [data-sensor="open"]').click();
   await page.waitForFunction(() => document.querySelector('#sensor-panel') && document.querySelector('#sensor-panel').open);
 }
@@ -204,7 +205,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
     });
 
     await check('picture: every point of the mat with its reading, seen as the player sees it, and the noise slider takes its value off each', async () => {
-      // a mat that hums at 6 everywhere and is pressed to 230 in the snare zone: rows 9-11, columns 7-9 of the sensor
+      // a mat that hums at 6 everywhere and is pressed to 230 in the mid tom zone: rows 9-11, columns 7-9 of the sensor
       await page.evaluate(() => { window.__drum.hum = 6; window.__drum.hold(3, 230); });
       await page.waitForFunction(() => BeatDrumInput.getState().levels[3] > 1500);
       await sleep(150);
@@ -237,7 +238,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       expect(lit(await spot(page, 10, 8)) && lit(await spot(page, 0, 31)), 'the raw picture should not depend on the slider');
       // the point under the mouse: where it is, its channel, both readings, its zone
       await mouseTo(page, 10, 8);
-      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 10 · 列 8 · 通道 CH 268 · 原始 230 · 处理后 0 · 属于 04 军鼓'));
+      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 10 · 列 8 · 通道 CH 268 · 原始 230 · 处理后 0 · 属于 04 中音通鼓'));
       await mouseTo(page, 0, 0);
       await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 0 · 列 0 · 通道 CH 22 · 原始 6 · 处理后 0 · 不属于任何鼓区'));
       const box = await page.locator('#sp-map').boundingBox();
@@ -266,20 +267,20 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
         lastId = strike.id;
         return strike;
       };
-      // an even 3 x 3 press in the snare zone: rows 9-11, columns 7-9
+      // an even 3 x 3 press in the mid tom zone: rows 9-11, columns 7-9
       await page.evaluate(() => window.__drum.strike(3, 200, 4));
       const first = await struck();
-      expect(first.zone === 3 && first.pad === 'snare' && Math.abs(first.row - 10) < 0.01 && Math.abs(first.column - 8) < 0.01 && first.points === 9 && first.rawPeak === 200 && first.processedPeak === 192 && first.rise === 9 * 192, JSON.stringify(first));
+      expect(first.zone === 3 && first.pad === 'tomMid' && Math.abs(first.row - 10) < 0.01 && Math.abs(first.column - 8) < 0.01 && first.points === 9 && first.rawPeak === 200 && first.processedPeak === 192 && first.rise === 9 * 192, JSON.stringify(first));
       let card = (await page.locator('#sp-hit').innerText()).replace(/\s+/g, ' ');
-      for (const text of [`第 ${first.id} 次 · 04 军鼓`, '落点 行 10.0 · 列 8.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 74%']) expect(card.includes(text), `${text} missing in: ${card}`);
-      expect((await page.locator('#sp-last').innerText()).includes(`最近一击：第 ${first.id} 次 · 04 军鼓 · 落点 行 10.0 · 列 8.0`), await page.locator('#sp-last').innerText());
+      for (const text of [`第 ${first.id} 次 · 04 中音通鼓`, '落点 行 10.0 · 列 8.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 74%']) expect(card.includes(text), `${text} missing in: ${card}`);
+      expect((await page.locator('#sp-last').innerText()).includes(`最近一击：第 ${first.id} 次 · 04 中音通鼓 · 落点 行 10.0 · 列 8.0`), await page.locator('#sp-last').innerText());
       // the strike is over: the live picture is empty again, held on the strike it is still there
       expect((await state(page)).showing === 'live' && !lit(await spot(page, 10, 8)), 'the live picture still shows the strike');
       expect((await page.locator('#sp-shown').innerText()).includes('实时数据'), await page.locator('#sp-shown').innerText());
       await page.locator('[data-sp-hold="hit"]').click();
       await sleep(150);
       expect((await state(page)).showing === first.id && lit(await spot(page, 10, 8)) && await written(page, 10, 8) > 12, 'the picture is not held on the strike');
-      expect((await page.locator('#sp-shown').innerText()).includes(`停在第 ${first.id} 次 · 04 军鼓压力最大的那一帧`), await page.locator('#sp-shown').innerText());
+      expect((await page.locator('#sp-shown').innerText()).includes(`停在第 ${first.id} 次 · 04 中音通鼓压力最大的那一帧`), await page.locator('#sp-shown').innerText());
       // a lopsided strike in the kick zone: most of it on row 19, column 13, some of it one column on
       await page.evaluate(() => window.__drum.strikeAt(18, 12, [[0, 60, 0], [60, 240, 120], [0, 60, 0]]));
       const second = await struck();
@@ -313,19 +314,22 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
     await check('zones: a strike on each of the eight zones plays its own drum, with the page\'s sound', async () => {
       await closePanel(page);
       await page.locator('[data-nav="free"]').first().click();
+      await page.locator('.dg-x').click();
       await page.evaluate(() => {
         window.__voiced = [];
         const hit = BeatAudio.prototype.hit;
         BeatAudio.prototype.hit = function (pad, velocity) { window.__voiced.push(pad); return hit.apply(this, arguments); };
       });
       const before = (await state(page)).stats.hits;
-      for (const [zone, pad] of sensor.ZONE_PADS.entries()) {
+      // Frames arrive in sensor-front order, mirrored left to right from the player's mat.
+      const expectedVoices = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
+      for (const [zone, pad] of expectedVoices.entries()) {
         await page.evaluate(z => window.__drum.strike(z), zone);
         await page.waitForFunction(name => document.querySelector('#last-pad') && document.querySelector('#last-pad').textContent.includes(name), NAMES[pad], { timeout: 5000 });
         await sleep(90);
       }
       const voiced = await page.evaluate(() => window.__voiced);
-      expect(voiced.join() === sensor.ZONE_PADS.join(), `drums played: ${voiced.join()}`);
+      expect(voiced.join() === expectedVoices.join(), `drums played: ${voiced.join()}`);
       expect((await state(page)).stats.hits === before + 8, `hits counted: ${(await state(page)).stats.hits - before}`);
       // a harder strike is a louder one
       await page.evaluate(() => window.__drum.strike(6, 40));
@@ -353,7 +357,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
     });
 
     await check('damaged: a frame that lost bytes is thrown away and plays nothing; taken as it comes it would', async () => {
-      // something rests on the crash zone, as on the real mat; then a frame arrives 64 bytes short
+      // something rests on the ride zone, as on the real mat; then a frame arrives 64 bytes short
       await page.evaluate(() => window.__drum.hold(0, 200));
       await sleep(200);
       let before = await state(page);
@@ -371,7 +375,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       await sleep(250);
       after = await state(page);
       expect(after.stats.hits > before.stats.hits, `taken as it comes the short frame should have looked like a strike: ${JSON.stringify(before.stats)} -> ${JSON.stringify(after.stats)}`);
-      expect((await page.locator('#last-pad').innerText()).includes('碎音镲'), await page.locator('#last-pad').innerText());
+      expect((await page.locator('#last-pad').innerText()).includes('叮叮镲'), await page.locator('#last-pad').innerText());
       await openPanel(page);
       expect((await page.locator('#sp-stats').innerText()).includes('帧边界出错'), 'the figures do not say which rule is in use');
       await page.locator('#sp-strict').check();
@@ -538,7 +542,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       const peak = Number((now.match(/最大原始读数 (\d+) · 行 \d+ · 列 4 /) || [])[1]);
       expect(peak > 120 && peak < 200, `largest raw reading shown: ${now}`);
       await mouseTo(page, 4, 4);
-      await page.waitForFunction(() => /行 4 · 列 4 · 通道 CH 146 · 原始 1\d\d · 处理后 1\d\d · 属于 01 碎音镲/.test(document.querySelector('#sp-readout').textContent));
+      await page.waitForFunction(() => /行 4 · 列 4 · 通道 CH 146 · 原始 1\d\d · 处理后 1\d\d · 属于 01 叮叮镲/.test(document.querySelector('#sp-readout').textContent));
       await page.screenshot({ path: path.join(OUT, 'panel-real-raw.png') });
       const box = await page.locator('#sp-map').boundingBox();
       await page.mouse.move(box.x - 40, box.y - 40);
@@ -663,6 +667,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       // keys and touch still play
       await plain.page.locator('#sensor-panel [data-sp="close"]').click();
       await plain.page.locator('[data-nav="free"]').first().click();
+      await plain.page.locator('.dg-x').click();
       await plain.page.keyboard.press('k');
       await plain.page.waitForFunction(() => document.querySelector('#last-pad').textContent.includes('底鼓'));
       await plain.context.close();

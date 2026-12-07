@@ -73,6 +73,7 @@ flowchart LR
 2. **登录密码（可选）**
    - 设置或修改密码必须提供当前密码，或一条用途为 `password` 的短信验证码；只凭登录状态不能改。成功后该账号其他设备上的登录全部失效。
    - `POST /api/auth/login/password`：账号不存在、没设密码、密码错误三种情况回答完全相同，并且都做一次等量的哈希计算。
+   - **本机测试登录** `POST /api/auth/login/test`：只凭手机号登录，没有账号就创建，不需要验证码，会话的 `method` 记为 `test`。只有开发环境（`ACCOUNT_ENV` 不是 `production`）加演示短信模式（`demo`）时才注册这个接口，而且只接受本机直接发来、没有经过代理的请求，其余一律 404。这与演示模式把验证码直接显示在本机页面上的范围相同，没有放大可登录的范围；生产环境本来就拒绝演示模式。页面根据 `/api/config` 的 `testLogin` 决定是否显示「测试账号」标签。
 3. **练习数据**
    - `GET /api/account/data` 取回收藏、成绩、录音；`PUT /api/account/data` 按字段整体替换，后写入的覆盖先写入的。
    - 每个字段逐项重建：只保留认识的键，类型或格式不对就整体拒绝（标识只允许字母、数字、`_`、`-`；分数、速度等必须是数字）。页面那一侧在入库前按同样的规则再过一遍。
@@ -136,10 +137,11 @@ flowchart LR
 | 方法 | 路径 | 描述 |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | 存活检查 |
-| `GET` | `/api/config` | 页面需要的公开信息：短信模式、验证码长度与有效期、重发间隔、密码最短长度、是否配置了固定管理员账号 |
+| `GET` | `/api/config` | 页面需要的公开信息：短信模式、验证码长度与有效期、重发间隔、密码最短长度、是否配置了固定管理员账号、这个请求能否用本机测试登录（`testLogin`） |
 | `POST` | `/api/auth/code` | `{phone}` 发送登录验证码 |
 | `POST` | `/api/auth/login` | `{phone, code}` 登录；首次即注册。返回 `{token, user, isNew}` |
 | `POST` | `/api/auth/login/password` | `{phone, password}` 密码登录 |
+| `POST` | `/api/auth/login/test` | `{phone}` 本机测试登录，不要验证码；首次即注册。只在开发环境 + 演示模式、本机直连时存在 |
 | `POST` | `/api/admin/login` | `{username, password}` 固定管理员登录；未配置时返回 403 |
 | `POST` | `/api/auth/logout` | 结束当前登录（固定管理员与普通账号都适用） |
 | `GET` | `/api/account` | 当前账号：ID、打码手机号、昵称、角色、是否设了密码 |
@@ -163,7 +165,7 @@ flowchart LR
 | `GET` / `PATCH` / `DELETE` | `/api/admin/charts/{id}` | 管理员：谱面详情（含文件）/ 发布或归档 / 删除非当前版本 |
 | `GET` | `/admin/` | 运营后台页面（静态文件，与 API 同源） |
 
-除 `/api/health`、`/api/config`、`/api/auth/code`、两个登录接口和 `/admin/` 静态文件外，都需要登录令牌；`/api/admin/*` 还要求角色是管理员。接口文档页面（`/docs`、`/openapi.json`）已关闭。
+除 `/api/health`、`/api/config`、`/api/auth/code`、各个登录接口和 `/admin/` 静态文件外，都需要登录令牌；`/api/admin/*` 还要求角色是管理员。接口文档页面（`/docs`、`/openapi.json`）已关闭。
 
 ## 6. 外部依赖与集成
 

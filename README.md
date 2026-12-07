@@ -1,6 +1,6 @@
 # 电子鼓
 
-传感器电子鼓（BEATLAB）的全部材料：产品文档、调研、浏览器原型、安卓应用和配套工具。2026-11-27 从调研仓库 `D:\pm-skill` 迁出，集中放在 F 盘。
+传感器电子鼓（JQTempo）的全部材料：产品文档、调研、浏览器原型、安卓应用和配套工具。2026-11-27 从调研仓库 `D:\pm-skill` 迁出，集中放在 F 盘。
 
 ## 东西在哪
 
@@ -11,7 +11,7 @@
 | [Obsidian笔记/](Obsidian笔记/) | 产品架构、产品功能架构、流程架构、玩具版 PRD 的层级版等 6 份层级笔记 |
 | [曲库清单/](曲库清单/) | QQ 音乐流行歌曲清单（完整清单和精选 100 首） |
 | [app-prototype/](app-prototype/) | 浏览器原型：曲库、整曲鼓点跟练、闯关、自由演奏、传感器鼓接入 |
-| [hifive-integration/](hifive-integration/) | HIFIVE 曲库的本机签名服务，原型的「HIFIVE 曲库」标签用它 |
+| [hifive-integration/](hifive-integration/) | HIFIVE 的本机签名服务和开发者联调台 |
 | [account-service/](account-service/) | 账号服务：手机号验证码注册 / 登录、可选的登录密码、练习记录跟随账号、注销账号、管理后台。原型右上角的「登录」用它；目前是演示模式，不发真实短信，也没有部署到服务器 |
 | [beatlab-stems/](beatlab-stems/) | 把歌曲里的鼓声分离出去的工具（Demucs），用来制作可跟练的伴奏 |
 | [存档/](存档/) | `app-prototype.zip`：2026-11-17 打包的原型快照，比当前的 `app-prototype` 旧。`账号功能改动前-20261130/`：2026-11-30 加入账号功能之前的 `app.js`、`index.html`、原型的三份文档和本文件 |
@@ -28,7 +28,19 @@
 
 ## 怎么启动
 
-浏览器原型：
+在项目根目录运行一条命令，同时启动原型页面、账号服务和 HIFIVE 曲库服务（需要 Node.js 18 以上，不用 `npm install`）：
+
+```powershell
+npm start
+```
+
+每行输出前面标着它来自哪个服务，全部就绪后列出各自的地址，然后打开 <http://127.0.0.1:8765>。按 Ctrl+C 一起停止；在 Windows 上 npm 可能再问一句「终止批处理操作吗」，回答 Y。`npm run dev` 是同一个命令。
+
+- 端口已被占用的服务会跳过，说明它已经在运行。要换成新代码，先关掉旧的再运行。
+- 某个服务没启动成功（例如缺虚拟环境、配置有误）时，会显示原因，其余服务照常运行。
+- 脚本在 `tools/start.cjs`，可用的环境变量写在文件开头。
+
+也可以分别启动。浏览器原型：
 
 ```powershell
 python "F:\电子鼓\app-prototype\serve.py"
@@ -36,7 +48,7 @@ python "F:\电子鼓\app-prototype\serve.py"
 
 然后打开 <http://127.0.0.1:8765>。关掉命令窗口即停止。
 
-HIFIVE 曲库服务（只有要用「HIFIVE 曲库」标签时才需要）：
+如需单独运行 HIFIVE 本机开发者联调台，执行以下命令。
 
 ```powershell
 Set-Location 'F:\电子鼓\hifive-integration'

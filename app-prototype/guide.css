@@ -1,0 +1,148 @@
+/* BEATLAB · 鼓位引导 (2026-12-04): the free page's onboarding overlay (guide.js).
+   A full-screen 3D kit behind, the mat artwork (assets/drums/drums-face.webp) in front; the
+   eight zones of the artwork come apart, fly onto their pieces of the kit and merge back for
+   a last look. Colours come from stage-theme.css; the pad colours are the app's own. */
+.dg{position:fixed;inset:0;z-index:220;color:var(--text);font-family:var(--font);overflow:hidden;isolation:isolate;
+  background:radial-gradient(55% 45% at 30% 0%,#8b5cf62e,transparent 70%),radial-gradient(40% 40% at 100% 22%,#ff5e9c1f,transparent 70%),radial-gradient(50% 42% at 0% 100%,#57c7ff12,transparent 70%),#07060e;
+  opacity:0;transition:opacity .35s ease}
+.dg.shown{opacity:1}
+.dg[hidden]{display:none}
+body.guide-open{overflow:hidden}
+.dg-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1s ease;touch-action:none}
+.dg.has3d .dg-canvas{opacity:1}
+.dg-veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#07060e00 46%,#07060ecc 76%,#07060ef2 100%)}
+.dg-chips{position:absolute;inset:0;pointer-events:none}
+
+/* ---- the zones of the artwork, in flight and back on the mat ---- */
+.dg-chip{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.dg-tile{position:absolute;left:0;top:0;width:var(--crop-width);height:var(--crop-height);transform:translate(-50%,-50%);overflow:hidden;opacity:0;
+  mix-blend-mode:screen;filter:brightness(1.9)}
+/* Use the blue ink as alpha so the photograph's black backing does not travel with a pattern. */
+.dg-ink-filter{position:absolute;pointer-events:none}
+.dg-tile svg{display:block;width:100%;height:100%;filter:url(#dg-print)}
+/* A few neighbouring blue strokes share the corners of a crop on the printed mat. */
+.dg-chip.upper-left{--pattern-clip:polygon(0 0,100% 0,100% 88%,44% 88%,44% 100%,0 100%)}
+.dg-chip.upper-right{--pattern-clip:polygon(0 0,100% 0,100% 100%,56% 100%,56% 88%,0 88%)}
+.dg-chip.lower-left{--pattern-clip:polygon(0 0,44% 0,44% 12%,100% 12%,100% 100%,0 100%)}
+.dg-chip.lower-right{--pattern-clip:polygon(0 12%,56% 12%,56% 0,100% 0,100% 100%,0 100%)}
+.dg-chip.circular{--pattern-clip:polygon(18% 0,82% 0,100% 18%,100% 82%,82% 100%,18% 100%,0 82%,0 18%)}
+.dg-chip svg{clip-path:var(--pattern-clip,none)}
+.dg-dot{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:var(--c);opacity:0;transition:transform .16s ease;
+  box-shadow:0 0 0 2px #07060e,0 0 16px var(--c)}
+.dg-pill{position:absolute;display:inline-flex;align-items:center;gap:7px;padding:4px 8px 4px 11px;border-radius:999px;opacity:0;
+  background:#0b0a14e8;border:1px solid color-mix(in srgb,var(--c) 62%,transparent);color:#fff;font-size:12.5px;font-weight:750;white-space:nowrap;
+  backdrop-filter:blur(8px);box-shadow:0 8px 24px #000a;transition:box-shadow .18s,transform .18s,border-color .18s}
+.dg-pill:disabled{visibility:hidden;opacity:0}
+.dg-pattern{display:none}
+.dg.mapping .dg-pill{pointer-events:auto;cursor:pointer}
+.dg.mapping .dg-pill{flex-direction:column;justify-content:center;gap:3px;min-width:64px;min-height:44px;
+  padding:5px 7px;border-radius:10px;background:#0b0b15f5;font-family:inherit;font-size:11.5px;line-height:1.15}
+.dg.mapping .dg-pattern{display:block;width:57px;line-height:0}
+.dg.mapping .circular .dg-pattern{width:34px}
+.dg-pattern svg{display:block;width:100%;height:auto;mix-blend-mode:screen;filter:brightness(2.05) saturate(.85)}
+.dg-pill i{display:none;font-style:normal}
+.dg-chip.p-right .dg-pill{left:13px;top:-14px}
+.dg-chip.p-left .dg-pill{right:13px;top:-14px}
+.dg.mapping :is(.p-left,.p-right) .dg-pill{top:0;transform:translateY(-50%)}
+.dg-chip.p-up .dg-pill{left:var(--sx);bottom:12px;transform:translateX(-50%)}
+.dg-chip.p-down .dg-pill{left:var(--sx);top:13px;transform:translateX(-50%)}
+.dg-chip.lit .dg-pill{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 28px color-mix(in srgb,var(--c) 75%,transparent),0 8px 24px #000a}
+.dg-chip.lit .dg-dot{transform:scale(2)}
+.dg-chip.p-up.lit .dg-pill,.dg-chip.p-down.lit .dg-pill{transform:translateX(-50%) scale(1.06)}
+/* After landing, the printed photo supplies the idle pattern. Flash just its ink.
+   The whole printed area can be tapped; only its small name tag has a background. */
+.dg.merge .dg-tile{filter:brightness(1.8)}
+.dg.merge:not([data-phase="returning"]) .dg-tile{visibility:hidden}
+.dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-tile{visibility:visible;filter:drop-shadow(0 0 4px var(--c))}
+.dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-tile svg{opacity:.35}
+.dg.merge:not([data-phase="returning"]) .lit .dg-tile{visibility:visible;filter:brightness(3.5) drop-shadow(0 0 4px var(--c))}
+.dg.merge:not([data-phase="returning"]) .dg-chip .dg-pill{
+  left:0;right:auto;top:0;bottom:auto;transform:translate(-50%,-50%);width:var(--crop-width);height:var(--crop-height);
+  visibility:visible;justify-content:center;padding:0;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;
+  clip-path:var(--pattern-clip,none);font:700 12px/1.3 var(--font)}
+.dg.merge[data-phase="ready"] .dg-pill{pointer-events:auto;cursor:pointer}
+.dg.merge .dg-pill :is(b,i){padding:2px 6px;background:#0b0a14df;border:1px solid color-mix(in srgb,var(--c) 65%,transparent);border-radius:999px}
+.dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-pill :is(b,i){box-shadow:0 0 9px color-mix(in srgb,var(--c) 28%,transparent)}
+.dg.merge .lit .dg-pill :is(b,i),.dg.merge .dg-pill:focus-visible :is(b,i){border-color:var(--c);box-shadow:0 0 8px var(--c)}
+
+/* ---- the mat artwork ---- */
+.dg-card{position:absolute;left:0;top:0;margin:0;pointer-events:none;
+  transition:left .65s cubic-bezier(.22,.7,.25,1),top .65s cubic-bezier(.22,.7,.25,1),width .65s cubic-bezier(.22,.7,.25,1),opacity .45s ease;
+  filter:drop-shadow(0 34px 70px #000c)}
+.dg-card img{display:block;width:100%;height:auto;border-radius:18px;box-shadow:0 0 0 1px #ffffff24;user-select:none}
+.dg-card figcaption{position:absolute;left:14px;top:12px;font:700 9.5px Outfit,var(--font);letter-spacing:.18em;color:#cfe0ff;
+  background:#07060eb8;border:1px solid #ffffff26;border-radius:999px;padding:4px 10px;backdrop-filter:blur(6px)}
+
+/* ---- chrome ---- */
+.dg-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:22px;padding:18px 22px;z-index:3}
+.dg-brand{display:flex;flex-direction:column;line-height:1.25}
+.dg-brand b{font:800 14px Outfit,var(--font);letter-spacing:.2em}
+.dg-brand span{color:var(--muted);font-size:11px;letter-spacing:.1em}
+.dg-progress{display:flex;gap:20px;list-style:none;margin:0 0 0 auto;padding:0}
+.dg-progress li{display:flex;align-items:center;gap:8px;color:var(--subtle);font-size:11.5px;letter-spacing:.03em}
+.dg-progress i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);
+  font:700 10px Outfit,var(--font);font-style:normal;color:var(--subtle)}
+.dg-progress li.on{color:var(--text)}
+.dg-progress li.on i{border-color:var(--accent);color:var(--accent);box-shadow:0 0 12px #ff6b5755}
+.dg-progress li.done i{background:var(--mint);border-color:var(--mint);color:#062017}
+.dg-x{width:44px;height:44px;min-width:44px;border-radius:14px;background:var(--glass);border:1px solid var(--glass-line);
+  color:var(--text);font-size:19px;line-height:1;display:grid;place-items:center}
+.dg-x:hover{background:#ffffff14}
+
+.dg-copy{position:absolute;left:5vw;bottom:104px;max-width:min(500px,42vw);z-index:3}
+.dg.mapping .dg-copy{bottom:30px;pointer-events:none}
+.dg-eyebrow{margin:0 0 10px;font:700 10px Outfit,var(--font);letter-spacing:.22em;text-transform:uppercase;color:var(--accent)}
+.dg-copy h2{margin:0 0 10px;font-size:clamp(22px,2.3vw,31px);line-height:1.28;font-weight:900;letter-spacing:-.02em}
+.dg-copy h2:focus{outline:none}
+.dg-text{margin:0;color:#cfc9ea;font-size:13px;line-height:1.8}
+.dg-note{margin:12px 0 0;color:var(--subtle);font-size:11.5px;line-height:1.7}
+.dg-note:empty{display:none}
+
+.dg-foot{position:absolute;right:5vw;bottom:30px;display:flex;align-items:center;gap:16px;z-index:3}
+.dg-skip{background:none;color:var(--subtle);font-size:12px;padding:8px 6px;min-height:40px}
+.dg-skip:hover{color:var(--muted)}
+.dg-buttons{display:flex;gap:10px}
+.dg-next{min-height:48px;padding:0 27px;border-radius:999px;background:var(--cta);color:#fff;font-weight:800;font-size:14px;letter-spacing:.02em;
+  box-shadow:var(--cta-glow);transition:transform .16s,box-shadow .16s}
+.dg-next:hover{transform:translateY(-1px);box-shadow:0 14px 36px #ff5e9c55}
+.dg-next:disabled{opacity:.5;cursor:default;transform:none;box-shadow:none}
+.dg-back{min-height:48px;padding:0 19px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-line);
+  color:var(--text);font-size:13px;font-weight:650}
+.dg-back:hover{background:#ffffff14}
+.dg-back[hidden],.dg-next[hidden]{display:none}
+
+/* the page's own heading gets the guide button next to 试一下声音 */
+.page-heading .heading-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+@media(max-width:980px){
+  .dg-top{gap:10px;padding:13px 14px}
+  .dg-progress{gap:10px;margin-left:auto}
+  .dg-progress span{display:none}
+  .dg-copy{left:6vw;right:6vw;max-width:none;bottom:104px}
+  .dg.mapping .dg-copy{bottom:76px}
+  .dg-copy h2{font-size:22px}
+  .dg-text{font-size:12.5px}
+  .dg-foot{left:0;right:0;bottom:16px;justify-content:center;gap:12px}
+  .dg-skip{display:none}
+  .dg-next{min-height:46px;padding:0 24px;font-size:13.5px}
+  .dg-back{min-height:46px;padding:0 16px;font-size:12.5px}
+  .dg-card figcaption{font-size:8.5px;left:11px;top:9px}
+  .dg-pill{font-size:11.5px}
+}
+/* Short instrument names leave more room for the printed patterns on phones. */
+@media(max-width:640px){
+  .dg.merge .dg-card figcaption{left:2%;top:3.5%;max-width:17.5%;box-sizing:border-box;
+    padding:3px 4px;text-align:center;letter-spacing:.04em;line-height:1.35}
+  .dg.mapping .dg-pill{gap:2px;min-width:48px;padding:3px 5px;font-size:11px}
+  .dg.mapping .dg-pattern{width:44px}
+  .dg.mapping .circular .dg-pattern{width:27px}
+  .dg.mapping .dg-pill b{display:none}
+  .dg.mapping .dg-pill i{display:inline}
+  .dg.merge .dg-pill b{display:none}
+  .dg.merge .dg-pill i{display:inline;font-size:10.5px;padding:1px 4px}
+}
+@media(max-height:600px){
+  .dg-copy{bottom:86px}
+  .dg-copy h2{font-size:19px}
+  .dg-text{display:none}
+}

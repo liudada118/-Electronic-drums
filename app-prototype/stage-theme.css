@@ -1,0 +1,197 @@
+/* 夜场舞台风 (2026-12-04): the visual theme of the whole prototype. Loaded last, it only changes colours,
+   type, surfaces and glow; layout, markup and behaviour stay as the other style sheets define them.
+   Remove its <link> in index.html to get the previous look back.
+   Palette: deep violet-black stage, violet as the main colour, coral-to-pink for the call to action, mint
+   for "right", the eight pad colours as neon. Numbers and Latin text use Outfit (assets/fonts, SIL OFL 1.1). */
+@font-face{font-family:"Outfit";font-style:normal;font-weight:400 900;font-display:swap;src:url("assets/fonts/outfit-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--bg:#0b0a14;--side:#0e0d1a;--panel:#151428;--panel2:#1e1c38;--line:#2b2848;--text:#f4f2ff;--muted:#a9a4c6;--subtle:#7d7899;
+  --accent:#ff6b57;--accent-dark:#1c0a0f;--mint:#34e0a1;--lilac:#a78bfa;--yellow:#ffd66b;--violet:#8b5cf6;--pink:#ff5e9c;--cyan:#57c7ff;
+  --kick:#ff6b57;--snare:#34e0a1;--hat:#ffa24c;--tom:#a78bfa;--radius:22px;
+  --cta:linear-gradient(100deg,#ff6b57,#ff5e9c);--cta-glow:0 10px 30px #ff5e9c40;--glass:#ffffff0a;--glass-line:#ffffff17;
+  --font:"Outfit","Noto Sans SC","PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif}
+body{background:var(--bg);font-family:var(--font)}
+/* stage lighting behind every page; fixed, so it does not scroll away */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(60% 50% at 38% -8%,#8b5cf633,transparent 70%),radial-gradient(40% 45% at 100% 18%,#ff5e9c1f,transparent 70%),radial-gradient(50% 40% at 0% 100%,#57c7ff12,transparent 70%)}
+h1{font-weight:900;letter-spacing:-1px}
+.eyebrow{font-family:"Outfit",var(--font);letter-spacing:3px;color:var(--accent)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--lilac)}
+::selection{background:#8b5cf666}
+
+/* ---- shell ---- */
+.sidebar{background:#0d0c19e6;border-right-color:var(--line);backdrop-filter:blur(10px)}
+.logo{font-family:"Outfit",var(--font);font-weight:800;letter-spacing:-.5px}
+.logo-mark{background:var(--cta);color:#fff;box-shadow:0 8px 22px #ff5e9c55}
+.brand-sub,.nav-label{color:var(--subtle)}
+.nav button{position:relative}
+.nav button:hover{background:#ffffff0d}
+.nav button.active{background:#8b5cf62e;color:#fff;box-shadow:inset 0 0 0 1px #8b5cf673}
+.nav button.active::before{content:"";position:absolute;left:-20px;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--violet);box-shadow:0 0 12px var(--violet)}
+.nav button.active .icon{color:var(--lilac)}
+.nav-divider{background:var(--line)}
+.sidebar-tip{background:linear-gradient(160deg,#8b5cf61f,#ffffff05);border-color:#8b5cf640}
+.topbar{border-bottom-color:var(--line);background:#0b0a1480}
+.connection-pill{background:#34e0a114;border-color:#34e0a159;color:var(--mint)}
+.connection-pill .dot{box-shadow:0 0 0 3px #34e0a12e}
+.connection-pill.off{color:var(--accent);border-color:#ff6b5759;background:#ff6b5714}
+.avatar{background:var(--panel2);border-color:var(--glass-line)}
+
+/* ---- shared controls ---- */
+.btn{background:var(--cta);color:#fff;font-weight:750;border-radius:999px;box-shadow:var(--cta-glow);transition:filter .16s,transform .16s,box-shadow .16s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 14px 36px #ff5e9c55}
+.btn.secondary{background:var(--glass);border:1px solid var(--glass-line);color:var(--text);box-shadow:none}
+.btn.secondary:hover{background:#ffffff14;box-shadow:none}
+.btn.ghost{background:transparent;border:1px solid var(--glass-line);color:var(--muted);box-shadow:none}
+.btn.acct-danger,.btn.lb-danger{background:#e5484d;color:#fff;box-shadow:none}
+.icon-btn{background:var(--glass);border-color:var(--glass-line);border-radius:14px}
+.icon-btn:hover{background:#ffffff14}
+.search,.catalog-selects select,.control-card select,.acct-field input,.lb-inline input,.ft-select select{background:#ffffff08;border-color:var(--glass-line)}
+.chip{color:var(--muted)}
+.chip:hover{background:#ffffff0d}
+.chip.active{background:#fff;color:#0b0a14;border-color:#fff;font-weight:700}
+.segmented{background:#ffffff08;border:1px solid var(--glass-line)}
+.segmented button.active{background:#fff;color:#0b0a14;font-weight:700}
+.strengths button{background:#ffffff08;border-color:var(--glass-line)}
+.strengths button.active{background:var(--yellow);border-color:var(--yellow);color:#1c1405}
+input[type=range]{accent-color:var(--pink)}
+.meter{background:#ffffff14}
+.meter span{background:linear-gradient(90deg,var(--violet),var(--pink))}
+.small-link:hover{color:var(--pink)}
+.level-dots i{background:#ffffff26}
+.level-dots i.filled{background:var(--accent)}
+.empty{border-color:var(--line);background:#ffffff05}
+dialog{background:#16142a;border-color:var(--glass-line);box-shadow:0 40px 100px #000a,0 0 0 1px #8b5cf61f}
+dialog::backdrop{background:#06050ccc}
+.device-visual{background:linear-gradient(135deg,#8b5cf62b,#34e0a11a);color:var(--mint)}
+.device-state{background:#ffffff08;border:1px solid var(--line)}
+.toast{background:#f4f2ff;color:#16142a}
+.footer-hint,.hint{color:var(--subtle)}
+
+/* ---- library ---- */
+.library-sources{border-bottom-color:var(--line)}
+.library-sources button.active,.acct-tabs button.active{color:#fff;background:#8b5cf62e;border-color:#8b5cf673}
+.catalog-eyebrow{color:var(--accent)}
+.catalog-hero{background:linear-gradient(90deg,#0b0a14f5 0%,#0b0a14d9 38%,#0b0a1440 72%,#0b0a1480 100%),url("assets/cover-neon.svg") 70% 45%/cover;color:var(--text);border:1px solid var(--line);min-height:250px}
+.catalog-hero .eyebrow{color:var(--accent)}
+.catalog-hero h2{font-weight:900;font-size:34px}
+.catalog-hero p{color:#d2cdea}
+.catalog-hero .btn{background:var(--cta);color:#fff}
+.catalog-collage img{border-color:#ffffff2e;box-shadow:0 18px 40px #000a,0 0 0 1px #ffffff14;border-radius:12px}
+.catalog-collage span{color:#fff;text-shadow:0 0 24px #ff5e9c99}
+.catalog-notice{background:var(--panel);border-color:var(--line)}
+.catalog-notice>.icon{color:var(--cyan)}
+.playlist{background:var(--panel);border-color:var(--line)}
+.playlist:hover{background:var(--panel2);border-color:#8b5cf673}
+.catalog-row{border-bottom-color:var(--line)}
+.catalog-row:hover{background:#ffffff08}
+.catalog-song img{box-shadow:0 0 0 1px #ffffff1a}
+.catalog-badge{border-color:var(--glass-line);color:var(--muted)}
+.catalog-badge.ready{border-color:#34e0a173;color:var(--mint);background:#34e0a114}
+.catalog-badge.preview{border-color:#a78bfa73;color:#d9ccff;background:#8b5cf61f}
+.pending-explanation,.preview-limit{background:#ffffff06;border-color:var(--line)}
+.song-card .cover-button{box-shadow:0 0 0 1px #ffffff14}
+.cover-label{background:#0b0a14b3;color:var(--mint);border:1px solid #34e0a159;backdrop-filter:blur(6px)}
+.cover-play{background:#fff;color:#0b0a14}
+.favorite.saved{color:var(--pink)}
+.ft-library-intro,.hf-intro{background:linear-gradient(135deg,#8b5cf621,#ffffff05);border-color:#8b5cf64d}
+.ft-library-intro p,.hf-intro p{color:#d2cdea}
+.ft-track-card{background:var(--panel);border-color:var(--line)}
+.ft-genre,.ft-kicker{color:var(--accent);font-family:"Outfit",var(--font);letter-spacing:2px}
+.hf-song-row{border-bottom-color:var(--line)}
+.hf-song-row:hover{background:#ffffff08}
+.hf-song-art,.hf-preview-art{background:#8b5cf62e;border-color:#8b5cf659;color:var(--lilac)}
+.hf-empty{border-color:var(--line);background:#ffffff05}
+
+/* ---- lessons ---- */
+.challenge-intro{background:radial-gradient(80% 140% at 100% 0%,#ff5e9c2e,transparent 60%),linear-gradient(120deg,#1f1640,#141228);border-color:#8b5cf659}
+.challenge-intro h2{color:#fff;font-weight:900}
+.challenge-intro p{color:#cfc9ea}
+.intro-mark{font-family:"Outfit",var(--font);font-weight:900;background:linear-gradient(180deg,#fff 20%,#b9a6ff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px #8b5cf699)}
+.lesson-card{background:var(--panel);border-color:var(--line);transition:border-color .16s,transform .16s,box-shadow .16s}
+.lesson-card:hover{border-color:#8b5cf68c;transform:translateY(-2px);box-shadow:0 14px 34px #00000059,0 0 0 1px #8b5cf640}
+.lesson-number{font-family:"Outfit",var(--font);font-weight:800;color:#4a4670}
+.lesson-icon{background:#8b5cf62e;color:var(--lilac)}
+.lesson-card .small-link{color:var(--accent)}
+.check-badge{background:#34e0a11a;border-color:#34e0a166;color:var(--mint)}
+
+/* ---- free play ---- */
+.drum-room{background:radial-gradient(ellipse at 50% 30%,#241d48 0%,#120f22 70%);border-color:var(--line);box-shadow:inset 0 0 80px #8b5cf61a}
+.room-label{font-family:"Outfit",var(--font);letter-spacing:1px}
+.drum-kit{box-shadow:0 20px 60px #0009,0 0 0 1px #ffffff14}
+.drum-kit .drum-pad.hit{background:radial-gradient(ellipse at center,color-mix(in srgb,var(--pad-color),transparent 25%) 0%,transparent 72%)}
+.control-card,.ft-player{background:var(--panel);border-color:var(--line)}
+.ft-select select{background:#ffffff08;border-color:var(--glass-line)}
+.ft-transport .btn.secondary{background:var(--glass)}
+.ft-player input[type=range],.game-music input{accent-color:var(--pink)}
+.ft-player-bottom{border-top-color:var(--line)}
+.ft-player-status,.ft-guided-link{color:var(--mint)}
+
+/* ---- game ---- */
+.game-song img{box-shadow:0 0 0 1px #ffffff2e,0 10px 28px #8b5cf666}
+.game-song h1{font-weight:900}
+.game-stats{background:#ffffff06;border-color:var(--line);backdrop-filter:blur(8px)}
+.stat-pair small{font-family:"Outfit",var(--font);letter-spacing:1px}
+.stat-pair strong{font-family:"Outfit",var(--font);font-weight:800;letter-spacing:-.5px}
+#game-combo{color:var(--lilac)!important;text-shadow:0 0 18px #8b5cf6aa}
+.game-progress{height:4px;border-radius:4px;background:#ffffff14;overflow:hidden}
+.game-progress span{background:linear-gradient(90deg,var(--violet),var(--pink));box-shadow:0 0 12px var(--pink)}
+.stage{background:#07060e;border-color:#8b5cf64d;border-radius:20px;box-shadow:0 0 0 1px #00000080,0 24px 60px #8b5cf626}
+.stage-message{background:#07060e70}
+.stage-message strong{font-family:"Outfit",var(--font);font-weight:900;text-shadow:0 0 30px #8b5cf6cc}
+.stage-message.paused,.stage-message.lead{background:#07060ee0}
+.judgment{top:28px;font-family:"Outfit",var(--font);font-size:30px;font-weight:900;font-style:italic;letter-spacing:2px;color:#7cf5c8;text-shadow:0 0 18px #34e0a1cc,0 0 2px #fff}
+.judgment.bad{color:#ff8a7a;text-shadow:0 0 18px #ff6b57cc}
+.game-pad{background:#14122a;border:1px solid #ffffff1a;border-bottom:0;border-top:3px solid var(--pad-color);color:var(--text);box-shadow:inset 0 10px 18px -12px var(--pad-color);transition:background .08s,box-shadow .08s,transform .08s}
+.game-pad span{color:var(--text)}
+.game-pad kbd{font-family:"Outfit",var(--font);border-color:#ffffff2e;color:var(--muted)}
+.game-pad.hit{background:var(--pad-color);box-shadow:0 0 30px var(--pad-color);transform:translateY(1px)}
+.game-pad.hit span,.game-pad.hit kbd{color:#07060e;border-color:#0000004d}
+.game-bottom,.game-credit{color:var(--subtle)}
+
+/* ---- result & history ---- */
+.result-score{background:radial-gradient(90% 70% at 50% 0%,#8b5cf640,transparent 70%),#151428;border-color:#8b5cf659}
+.score-orbit{border-color:#ff5e9c;outline-color:#ff5e9c26;box-shadow:0 0 40px #ff5e9c40,inset 0 0 30px #8b5cf640}
+.score-orbit strong{font-family:"Outfit",var(--font);font-weight:900;color:#fff;text-shadow:0 0 24px #ff5e9caa}
+.score-orbit span,.result-tag{color:var(--mint)}
+.result-number,.result-advice,.history-row{background:var(--panel);border-color:var(--line)}
+.result-number strong,.history-row .score{font-family:"Outfit",var(--font);font-weight:800}
+.result-advice .eyebrow{color:var(--accent)}
+.history-row .score{color:var(--text)}
+.history-row img{box-shadow:0 0 0 1px #ffffff1a}
+
+/* ---- leaderboards (styles.css part, leaderboard.css, account.css) ---- */
+.result-leaderboard,.item-leaderboard{background:var(--panel);border-color:var(--line)}
+.leaderboard-row:nth-child(odd){background:#ffffff06}
+.leaderboard-row.me{background:#8b5cf62e;color:#fff;box-shadow:inset 0 0 0 1px #8b5cf673}
+.leaderboard-row .score{color:var(--text);font-family:"Outfit",var(--font)}
+.lb-hero{border-color:#8b5cf659;background:#100e20}
+.lb-countdown{background:#07060ecc}
+.lb-chip{background:#ffffff08;border-color:var(--glass-line)}
+.lb-chip.active{background:var(--cta);color:#fff;box-shadow:var(--cta-glow)}
+.lb-chip.active small{color:#ffe1ea}
+.lb-periods{background:#ffffff08;border-color:var(--glass-line)}
+.lb-periods button.active{background:#fff;color:#0b0a14;box-shadow:none}
+.lb-song{background:var(--panel);border-color:var(--line)}
+.lb-song.active{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink),0 12px 28px #ff5e9c40}
+.lb-board{border-color:var(--line);background:radial-gradient(120% 64% at 50% 0%,#2a1d46 0%,#151428 58%)}
+.lb-row{background:#151428e6;border-color:var(--line)}
+.lb-row:hover{border-color:#8b5cf673}
+.lb-row.me{border-color:#8b5cf6b3;background:linear-gradient(90deg,#2a1f52,#151428 70%)}
+.lb-meter,.lb-progress{background:#ffffff14}
+.lb-meter i{background:linear-gradient(90deg,var(--violet),var(--pink))}
+.lb-progress i{background:linear-gradient(90deg,var(--mint),var(--violet),var(--pink))}
+.lb-me{border-color:#8b5cf666;background:linear-gradient(150deg,#251b48,#151428 62%)}
+.lb-card{background:var(--panel);border-color:var(--line)}
+.lb-members li{background:#ffffff08}
+.lb-shimmer{background:linear-gradient(90deg,#1e1c38 25%,#2b2848 50%,#1e1c38 75%);background-size:200% 100%}
+.lb-loading .lb-avatar{background:var(--panel2)}
+.acct-ok{background:#34e0a114;border-color:#34e0a159}
+.acct-row{background:#ffffff08;border:1px solid var(--line)}
+.board-toggle{background:#ffffff08;border-color:var(--glass-line)}
+.board-toggle:has(input:checked){border-color:#34e0a173}
+
+/* ---- sensor panel ---- */
+#sensor-panel .sp-mat{background:#0d0c19}
+#sensor-panel .sp-band{background:linear-gradient(180deg,var(--violet),var(--pink));color:#fff}
+
+@media(max-width:570px){.sidebar{background:#0d0c19f5;border-top-color:var(--line)}.nav button.active::before{display:none}.catalog-hero h2{font-size:28px}.judgment{font-size:24px}}
+@media(prefers-reduced-motion:reduce){.btn:hover,.lesson-card:hover,.game-pad.hit{transform:none}}

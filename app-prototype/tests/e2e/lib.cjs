@@ -54,12 +54,27 @@ async function withApp(appDir, port, fn, options = {}) {
 }
 
 // A fresh browser context (own storage) with a page; `problems` collects page errors and failed requests.
-async function newPage(browser, viewport = { width: 1440, height: 1000 }, extra = {}) {
+// The one-time 演奏指导 before a first play-along counts as seen, so 开始演奏 starts the song at once;
+// play-guide.cjs checks the guide itself with newFirstVisitPage.
+async function newPage(browser, viewport, extra) {
+  const app = await newFirstVisitPage(browser, viewport, extra);
+  await app.page.addInitScript(() => {
+    if (location.hostname === '127.0.0.1') localStorage.setItem('beatlab-play-guide-seen', '1');
+  });
+  return app;
+}
+
+// As newPage, with nothing seen yet: the 演奏指导 shows before the first play-along.
+async function newFirstVisitPage(browser, viewport = { width: 1440, height: 1000 }, extra = {}) {
   const context = await browser.newContext(Object.assign({ viewport }, extra));
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', error => problems.push('pageerror: ' + error.message));
-  page.on('console', message => { if (message.type() === 'error') problems.push('console: ' + message.text()); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const url = message.location().url;
+    problems.push('console: ' + message.text() + (url ? ' ' + url : ''));
+  });
   page.on('response', response => { if (response.status() >= 400) problems.push('http ' + response.status() + ' ' + response.url()); });
   page.on('requestfailed', request => {
     const reason = (request.failure() && request.failure().errorText) || '';
@@ -68,6 +83,21 @@ async function newPage(browser, viewport = { width: 1440, height: 1000 }, extra 
     problems.push('requestfailed ' + request.url() + ' ' + reason);
   });
   return { context, page, problems };
+}
+
+// Song-player checks exercise controls available after the one-time free-play tour.
+async function newReturningPlayerPage(browser, viewport, extra) {
+  const app = await newPage(browser, viewport, extra);
+  await app.page.addInitScript(() => {
+    if (location.hostname === '127.0.0.1') localStorage.setItem('beatlab-free-guide-seen', '1');
+  });
+  return app;
+}
+
+async function openFreeControls(page) {
+  const opener = page.locator('[data-action="free-controls"]');
+  if (await opener.getAttribute('aria-expanded') !== 'true') await opener.click();
+  await page.locator('#free-stage-panel').waitFor();
 }
 
 // A playable song first reminds a guest to sign in and, with no drum connected, to connect one (app.js,
@@ -85,4 +115,4 @@ async function passPlayPrompts(page) {
   }
 }
 
-module.exports = { withApp, newPage, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };
+module.exports = { withApp, newPage, newFirstVisitPage, newReturningPlayerPage, openFreeControls, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };

@@ -1,0 +1,12 @@
+{
+  "name": "beatlab-electronic-drums",
+  "private": true,
+  "description": "JQTempo 传感器电子鼓：浏览器原型、账号服务、HIFIVE 曲库服务",
+  "scripts": {
+    "start": "node tools/start.cjs",
+    "dev": "node tools/start.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

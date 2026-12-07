@@ -9,7 +9,7 @@
   <path d="M398 102v119l-72 87" fill="none" stroke="#e6f0e6" stroke-width="16" stroke-linejoin="round"/>
   <circle cx="398" cy="102" r="21" fill="#1d3d54"/>
   <path d="M306 304l24 19 22-27-24-19z" fill="#e6f0e6"/>
-  <g fill="#1d3d54" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">BEAT LAB</text><text x="350" y="36">SIDE B</text></g>
+  <g fill="#1d3d54" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
   <path d="M30 54h420" stroke="#1d3d54" stroke-width="1"/>
   <text x="30" y="450" fill="#1d3d54" font-family="Arial,sans-serif" font-size="46" font-weight="700">06</text>
   <g fill="#1d3d54"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>

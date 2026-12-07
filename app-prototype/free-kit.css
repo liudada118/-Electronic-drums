@@ -1,0 +1,177 @@
+/* The controls sit over a single edge-to-edge stage, including on a phone with a notch. */
+body.free-stage { overflow: hidden; background: #0d0b12; }
+body.free-stage #main { margin: 0; padding: 0; max-width: none; }
+.free-stage-view {
+  --stage-left: max(clamp(14px, 2.6vw, 40px), env(safe-area-inset-left));
+  --stage-right: max(clamp(14px, 2.6vw, 40px), env(safe-area-inset-right));
+  --stage-top: max(clamp(12px, 2.5vh, 26px), env(safe-area-inset-top));
+  --stage-bottom: max(clamp(14px, 2.6vh, 28px), env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  height: 100dvh;
+  overflow: hidden;
+  color: #fcfaff;
+  background: #0d0b12;
+}
+.free-stage-bar {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.8vw, 28px);
+  padding: var(--stage-top) var(--stage-right) 10px var(--stage-left);
+  background: linear-gradient(#100c19dc, #100c1900);
+  pointer-events: none;
+}
+.free-stage-brand {
+  margin: 0;
+  color: #fff;
+  font: 760 clamp(21px, 2.5vw, 34px)/1 Outfit, var(--font);
+  letter-spacing: -.045em;
+}
+.free-stage-actions { display: flex; margin-left: auto; gap: 8px; }
+.free-stage-bar button, .free-stage-panel-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid #ffffff35;
+  border-radius: 999px;
+  background: #191520e8;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.free-stage-bar button:hover, .free-stage-bar [aria-expanded="true"], .free-stage-panel-close:hover {
+  border-color: #b5a3e8; background: #30283e;
+}
+.free-stage-bar button .icon, .free-stage-panel-close .icon { width: 16px; height: 16px; }
+.free-stage-hit {
+  position: absolute;
+  bottom: var(--stage-bottom);
+  left: var(--stage-left);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid #ffffff27;
+  border-radius: 999px;
+  background: #110e19db;
+  color: #e3ddec;
+  font-size: 12px;
+  pointer-events: none;
+}
+.free-stage-hit::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #65e1b1; }
+.free-stage-panel {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--stage-top) + 52px);
+  right: var(--stage-right);
+  bottom: var(--stage-bottom);
+  width: min(402px, calc(100% - var(--stage-left) - var(--stage-right)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 17px 18px;
+  border: 1px solid #ffffff30;
+  border-radius: 18px;
+  background: #15121cf7;
+  box-shadow: 0 16px 60px #0008;
+}
+.free-stage-panel[hidden] { display: none; }
+.free-panel-heading {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 13px 0;
+  background: #15121c;
+}
+.free-panel-heading h2 { margin: 0; font-size: 19px; }
+.free-stage-panel-close { width: 42px; height: 42px; padding: 0; }
+.free-panel-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.free-panel-tools button { min-height: 38px; padding-inline: 11px; font-size: 12px; }
+.free-stage-panel .free-controls { display: flex; flex-direction: column; gap: 12px; }
+.free-stage-panel #full-track-player:not(:empty) { margin-bottom: 12px; }
+.free-stage-panel .control-card { padding: 15px; }
+.free-stage-panel .room-credit { margin: 14px 0 0; }
+/* Without a graphics context the same eight buttons form a playable physical layout. */
+.free-kit {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 76px max(var(--stage-right), calc((100% - 840px)/2)) 60px max(var(--stage-left), calc((100% - 840px)/2));
+  background: radial-gradient(ellipse at 50% 33%, #30253d 0%, #17121f 50%, #0c0a11 100%);
+}
+.free-kit .dg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: none; }
+.free-kit.has3d .dg-canvas { opacity: 1; pointer-events: auto; touch-action: none; cursor: pointer; }
+.free-kit-status {
+  position: absolute;
+  top: max(calc(var(--stage-top) + 62px), 16%);
+  inset-inline: 8px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+}
+.free-kit-status:empty { display: none; }
+.free-kit .drum-pad {
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--pad-color) 56%, #211b2c);
+  border-radius: 9px;
+  aspect-ratio: auto;
+  color: #fff;
+  background: #181522;
+  box-shadow: 0 3px 9px #0006;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.free-kit .drum-pad strong { color: inherit; font-size: 12px; }
+.free-kit .drum-pad span { display: none; }
+.free-kit .drum-pad kbd { position: static; font: 600 10px/1 var(--font); color: var(--pad-color); }
+.free-kit.has3d { padding: 0; }
+.free-kit.has3d .drum-pad {
+  position: absolute;
+  left: var(--x, 50%);
+  top: var(--y, 50%);
+  transform: translate(-50%, -50%);
+  min-height: 26px;
+  border-radius: 16px;
+  background: #110e1bcc;
+}
+.free-kit .drum-pad:focus-visible { outline: 2px solid var(--pad-color); outline-offset: 2px; }
+.free-kit .drum-pad.hit { box-shadow: 0 0 13px var(--pad-color); background: #342d42; }
+@media (max-width: 600px) {
+  .free-kit { gap: 6px; }
+  .free-stage-view { --stage-left: max(9px, env(safe-area-inset-left)); --stage-right: max(9px, env(safe-area-inset-right)); }
+  .free-stage-bar { gap: 8px; }
+  .free-stage-brand { font-size: clamp(18px, 5vw, 25px); }
+  .free-stage-actions { gap: 5px; }
+  .free-stage-bar button { min-height: 40px; padding: 7px 10px; gap: 4px; font-size: 12px; }
+  .free-stage-bar button .icon { width: 13px; height: 13px; }
+  .free-stage-panel { top: calc(var(--stage-top) + 47px); padding-inline: 12px; }
+}
+@media (max-width: 600px), (max-height: 560px) {
+  .free-kit.has3d .drum-pad { min-height: 25px; padding: 4px 6px; gap: 3px; }
+  .free-kit.has3d .drum-pad :is(strong,kbd) { display: none; }
+  .free-kit.has3d .drum-pad::before { content: attr(data-short); font: 650 11px/1.2 var(--font); }
+}
+@media (max-width: 370px) { .free-stage-bar button .icon { display: none; } }

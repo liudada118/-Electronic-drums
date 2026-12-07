@@ -1,7 +1,7 @@
 """Verification codes and sessions."""
 import sqlite3
 
-from conftest import ALICE, BASE_URL, BOB
+from conftest import ADMIN, ALICE, BASE_URL, BOB
 
 from account_service import service as rules
 
@@ -129,6 +129,53 @@ def test_demo_code_is_only_shown_to_a_page_on_this_machine(env, make_env):
     console.clock.advance(4000)
     answer = console.request_code("13833330003")
     assert answer.status_code == 200 and "demoCode" not in answer.json()
+
+
+def test_test_login_enters_with_the_phone_alone(env):
+    assert env.client.get("/api/config").json()["testLogin"] is True
+    first = env.client.post("/api/auth/login/test", json={"phone": ALICE})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["isNew"] is True and body["user"]["nickname"] == "鼓手0001" and body["user"]["role"] == "user"
+    headers = {"Authorization": "Bearer " + body["token"]}
+    assert env.client.get("/api/account", headers=headers).json()["user"]["id"] == body["user"]["id"]
+
+    again = env.client.post("/api/auth/login/test", json={"phone": "138 1111 0001"}).json()
+    assert again["isNew"] is False and again["user"]["id"] == body["user"]["id"] and again["token"] != body["token"]
+    assert env.outbox.sent == []  # no code was asked for or sent
+    with sqlite3.connect(env.settings.db_path) as db:
+        assert db.execute("SELECT DISTINCT method FROM sessions").fetchall() == [("test",)]
+
+    bad = env.client.post("/api/auth/login/test", json={"phone": "12345"})
+    assert bad.status_code == 400 and error(bad) == "invalid_phone"
+
+
+def test_test_login_refuses_a_disabled_account(env):
+    admin = env.login(ADMIN)
+    alice_id = env.client.post("/api/auth/login/test", json={"phone": ALICE}).json()["user"]["id"]
+    assert env.client.post(f"/api/admin/users/{alice_id}/disable", headers=admin).status_code == 200
+    refused = env.client.post("/api/auth/login/test", json={"phone": ALICE})
+    assert refused.status_code == 403 and error(refused) == "account_disabled"
+
+
+def test_test_login_is_only_there_for_a_page_on_this_machine_of_a_local_demo_service(env, make_env):
+    def absent(service_env, headers=None):
+        answer = service_env.client.post("/api/auth/login/test", json={"phone": BOB}, headers=headers)
+        config = service_env.client.get("/api/config", headers=headers).json()
+        return answer.status_code == 404 and error(answer) == "not_found" and config["testLogin"] is False
+
+    assert absent(env, {"X-Forwarded-For": "203.0.113.9"})
+    assert absent(env, {"X-Real-IP": "203.0.113.9"})
+
+    remote = make_env()
+    remote.client = type(remote.client)(remote.app, base_url=BASE_URL, client=("203.0.113.9", 50000))
+    assert absent(remote)
+    assert absent(make_env(sms_mode="console"))
+    assert absent(make_env(env="production", sms_mode="console"))
+    # Even a production service forced into demo mode (its configuration refuses that) has no test sign-in.
+    assert absent(make_env(env="production"))
+    with sqlite3.connect(env.settings.db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM users WHERE phone = ?", (BOB,)).fetchone()[0] == 0
 
 
 def test_logout_ends_only_that_session(env):

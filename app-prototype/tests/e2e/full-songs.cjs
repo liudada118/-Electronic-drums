@@ -8,7 +8,7 @@
 // `port` (default 8841, must be free) and never touches a preview that is already running.
 'use strict';
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { withApp, newPage, sleep, passPlayPrompts } = require('./lib.cjs');
+const { withApp, newReturningPlayerPage: newPage, openFreeControls, sleep, passPlayPrompts } = require('./lib.cjs');
 const args = process.argv.slice(2);
 const ONLY = args.find(a => a.startsWith('only=')) || '';
 const plain = args.filter(a => !a.startsWith('only='));
@@ -27,11 +27,13 @@ async function check(name, fn) {
 function expect(cond, message) { if (!cond) throw new Error(message); }
 
 const ft = page => page.evaluate(() => BeatFullTracks.getState());
+const keyOf = { hat: 'a', crash: 's', ride: 'd', tomHi: 'f', tomMid: 'h', snare: 'j', kick: 'k', tomLo: 'l' };
 const lastPad = page => page.locator('#last-pad').innerText();
-async function freePlay(page, base, track = 'funkorama') {
+async function freePlay(page, base, track = 'funkorama', showControls = true) {
   await page.goto(base + '/?source=full');
   await page.locator(`[data-full-track="${track}"]`).click();
   await page.waitForFunction(() => { const s = BeatFullTracks.getState(); return !s.paused && s.currentTime > 0.6; }, null, { timeout: 15000 });
+  if (showControls) await openFreeControls(page);
 }
 async function bar(page) { const b = await page.locator('#ft-progress').boundingBox(); return { x: b.x, y: b.y + b.height / 2, w: b.width }; }
 
@@ -48,7 +50,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       for (const k of ['a', 's', 'd', 'f', 'h', 'j', 'k', 'l']) { await page.keyboard.press(k); seen.push(await lastPad(page)); }
       const s = await ft(page);
       await context.close();
-      expect(['叮叮镲', '高音通鼓', '碎音镲', '中音通鼓', '军鼓', '低音通鼓', '底鼓', '踩镲'].every((name, i) => seen[i].includes(name)), 'pads after seek: ' + JSON.stringify(seen));
+      expect(['踩镲', '碎音镲', '叮叮镲', '高音通鼓', '中音通鼓', '军鼓', '底鼓', '低音通鼓'].every((name, i) => seen[i].includes(name)), 'pads after seek: ' + JSON.stringify(seen));
       expect(!s.paused && s.currentTime > 100, 'music should keep playing after the seek: ' + JSON.stringify(s));
       expect(!problems.length, 'page problems: ' + problems.join('; '));
       return 'landed at ' + s.currentTime.toFixed(1) + ' s, pads ' + seen.join(' / ');
@@ -82,7 +84,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const held = await ft(page);
       await context.close();
       expect(s.trackId === 'carefree' && !s.paused, 'song must stay Carefree and keep playing: ' + JSON.stringify(s));
-      expect(pad.includes('中音通鼓'), 'the mid tom should register: ' + pad);
+      expect(pad.includes('高音通鼓'), 'the high tom should register: ' + pad);
       expect(held.trackId === 'carefree' && !held.paused, 'holding F switched the song: ' + JSON.stringify(held));
       return 'still ' + held.trackId + ' at ' + held.currentTime.toFixed(1) + ' s after a press and a held key, pad ' + pad;
     });
@@ -91,6 +93,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const { context, page } = await newPage(browser);
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await openFreeControls(page);
       await page.waitForFunction(() => { const p = document.querySelector('#ft-progress'); return p && !p.disabled; }, null, { timeout: 15000 });
       const b = await bar(page);
       await page.mouse.move(b.x + 8, b.y); await page.mouse.down();
@@ -139,11 +142,12 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       return `${t0.toFixed(1)} -> ${t1.toFixed(1)} -> ${t2.toFixed(1)} -> Home ${t3.toFixed(1)}`;
     });
 
-    await check('nav-same-page: clicking 自由演奏 again does not stop or rewind the song', async () => {
+    await check('nav-same-page: closing and reopening the free-stage controls does not stop or rewind the song', async () => {
       const { context, page } = await newPage(browser);
       await freePlay(page, base);
       await page.waitForFunction(() => BeatFullTracks.getState().currentTime > 2.5);
-      await page.locator('[data-nav="free"]').first().click();
+      await page.keyboard.press('Escape');
+      await openFreeControls(page);
       await sleep(700);
       const s = await ft(page);
       await context.close();
@@ -251,6 +255,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-track="funkorama"]').tap();
       await page.waitForFunction(() => { const s = BeatFullTracks.getState(); return !s.paused && s.currentTime > 0.6; }, null, { timeout: 15000 });
+      await openFreeControls(page);
       const cdp = await context.newCDPSession(page);
       // a finger lands on a point and drags vertically in 16 ms steps, like a real scroll swipe
       const swipe = async (x, y, dy) => {
@@ -261,18 +266,19 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const out = {};
       for (const id of ['ft-progress', 'ft-music-volume']) {
         // put the slider in the middle of the screen with room to scroll both ways
-        await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); scrollBy(0, r.top - innerHeight / 2); }, '#' + id);
+        await page.locator('#' + id).evaluate(el => el.scrollIntoView({block: 'center'}));
         await sleep(250);
         const r = await page.locator('#' + id).boundingBox();
-        const before = await ft(page); const y0 = await page.evaluate(() => scrollY);
-        const room = await page.evaluate(() => ({ up: scrollY, down: document.documentElement.scrollHeight - innerHeight - scrollY }));
+        const panel = page.locator('#free-stage-panel');
+        const before = await ft(page); const y0 = await panel.evaluate(el => el.scrollTop);
+        const room = await panel.evaluate(el => ({up: el.scrollTop, down: el.scrollHeight - el.clientHeight - el.scrollTop}));
         await swipe(Math.round(r.x + r.width * 0.7), Math.round(r.y + r.height / 2), room.down > 150 ? -240 : 240);
         await sleep(500);
-        const after = await ft(page); const y1 = await page.evaluate(() => scrollY);
+        const after = await ft(page); const y1 = await panel.evaluate(el => el.scrollTop);
         out[id] = { scrolled: Math.round(y1 - y0), t0: +before.currentTime.toFixed(2), t1: +after.currentTime.toFixed(2), v0: before.volume, v1: after.volume };
       }
       // a deliberate tap on the bar must still seek
-      await page.evaluate(() => { const r = document.querySelector('#ft-progress').getBoundingClientRect(); scrollBy(0, r.top - innerHeight / 2); });
+      await page.locator('#ft-progress').evaluate(el => el.scrollIntoView({block: 'center'}));
       await sleep(250);
       const r = await page.locator('#ft-progress').boundingBox();
       await page.touchscreen.tap(r.x + r.width * 0.5, r.y + r.height / 2);
@@ -290,22 +296,21 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
     await check('switch-focus: choosing another song with the keyboard keeps focus on the dropdown', async () => {
       const { context, page } = await newPage(browser);
       await freePlay(page, base);
-      const focusedFirst = await page.evaluate(() => document.activeElement && document.activeElement.dataset.ftAction);
       await page.locator('#ft-track-select').focus();
       await page.keyboard.press('ArrowDown');
       await page.waitForFunction(() => BeatFullTracks.getState().trackId === 'carefree', null, { timeout: 5000 });
       const active = await page.evaluate(() => document.activeElement && document.activeElement.id);
       await context.close();
-      expect(focusedFirst === 'toggle', 'after 自由跟打 focus should be on the play / pause button, was: ' + focusedFirst);
       expect(active === 'ft-track-select', 'focus after the switch: ' + active);
-      return 'focus on play/pause after entering, on the dropdown after switching';
+      return 'focus stays on the dropdown after switching';
     });
 
     await check('pads-in-view: all eight pads are visible on arrival at laptop, tablet and phone sizes', async () => {
       const seen = [];
       for (const [w, h] of [[1440, 900], [1536, 730], [1024, 768], [768, 1024], [390, 844], [375, 667]]) {
         const { context, page } = await newPage(browser, { width: w, height: h });
-        await freePlay(page, base);
+        await freePlay(page, base, 'funkorama', false);
+        await page.locator('#free-kit.has3d canvas').waitFor();
         const m = await page.evaluate(() => ({
           pads: [...document.querySelectorAll('.drum-pad')].map(el => { const r = el.getBoundingClientRect(); return Math.round(100 * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height); }),
           overflow: document.documentElement.scrollWidth - innerWidth,
@@ -362,6 +367,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await context.route('**/assets/music/*.mp3', async r => { await sleep(2500); await r.continue(); });
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-track="funkorama"]').click();
+      await openFreeControls(page);
       await sleep(700);
       const during = await page.locator('[data-ft-action="toggle"]').innerText();
       await page.locator('[data-ft-action="toggle"]').click();
@@ -435,7 +441,6 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
       const notes = await page.evaluate(() => BeatEngine.createSongChart(BeatFullTrackCharts.funkorama, { difficulty: 'easy', duration: 201 }).notes);
-      const keyOf = { ride: 'a', tomHi: 's', crash: 'd', tomMid: 'f', snare: 'h', tomLo: 'j', kick: 'k', hat: 'l' };
       // a key pressed during the intro, long before the first cue, must not cost anything
       await page.keyboard.press('d');
       const early = await page.evaluate(() => BeatLab.getState().session.stats);
@@ -494,7 +499,6 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
       const chart = await page.evaluate(id => { const track = BeatFullTrackCatalog.find(t => t.id === id); return BeatEngine.createSongChart(BeatFullTrackCharts[id], { difficulty: 'easy', duration: track.duration }); }, mapped.id);
       const credit = (await page.locator('.game-credit').innerText()).replace(/\s+/g, ' ');
-      const keyOf = { ride: 'a', tomHi: 's', crash: 'd', tomMid: 'f', snare: 'h', tomLo: 'j', kick: 'k', hat: 'l' };
       const play = async list => {
         for (const n of list) {
           await page.waitForFunction(t => BeatLab.getState().session.time >= t - 0.01, n.time, { polling: 'raf', timeout: 30000 });
@@ -625,7 +629,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       expect(JSON.stringify(speeds) === JSON.stringify([[1, 1], [0.75, 0.75]]), 'slower-speed steps: ' + JSON.stringify(speeds));
       expect(slowerLinks === 0, 'the slower-speed link should be gone at 0.75x');
       expect(header.includes('1.25') && header.includes('120 BPM'), 'header: ' + header);
-      expect(credit.includes('incompetech.com') && credit.includes('BEATLAB') && credit.includes('1.25'), 'credit: ' + credit);
+      expect(credit.includes('incompetech.com') && credit.includes('JQTempo') && credit.includes('1.25'), 'credit: ' + credit);
       expect(hist.length === 1 && hist[0].itemId === 'full-carefree' && hist[0].speed === 1.25, 'history: ' + JSON.stringify(hist));
       expect(row.includes('整曲') && row.includes('Carefree'), 'history row: ' + row);
       expect(still.every(a => a[0] && !a[1]), 'music element not released: ' + JSON.stringify(still));
@@ -709,10 +713,8 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
     });
 
     // ---------- reminders before a playable song (app.js, playPrompt) ----------
-    await check('reminder-guest: every playable entry reminds a guest to sign in, each time; previews and free play do not; closing it changes nothing', async () => {
+    await check('reminder-guest: playable practice asks a guest to sign in each time; free play starts directly', async () => {
       const { context, page, problems } = await newPage(browser);
-      // the official preview is an Apple Music player from the internet: not loaded here
-      await context.route('https://embed.music.apple.com/**', r => r.abort());
       const accountCalls = [];
       page.on('request', request => { if (/^http:\/\/127\.0\.0\.1:8767\//.test(request.url())) accountCalls.push(request.url()); });
       await page.goto(base + '/');
@@ -727,7 +729,6 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         seen.push(where);
       };
       // an original demo song from the list
-      await page.locator('[data-filter="可跟练"]').first().click();
       await page.locator('.catalog-row [data-song="sunset"]').first().click();
       await expectReminder('demo song', '日落慢拍');
       await page.screenshot({ path: path.join(OUT, 'reminder-sign-in.png') });
@@ -745,14 +746,6 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.locator('.catalog-row [data-song="sunset"]').first().click();
       await expectReminder('demo song after passing it once', '日落慢拍');
       await page.keyboard.press('Escape');
-      // an official preview is only listened to: no reminder; the demo song offered inside it is playable, so it asks
-      await page.locator('[data-filter="可试听"]').first().click();
-      await page.locator('.catalog-row .catalog-song').first().click();
-      state = await showing();
-      expect(state.open && !state.reminder && state.title.includes('试听'), 'a preview should open without a reminder: ' + JSON.stringify(state));
-      await page.locator('#dialog [data-action="try-example"]').click();
-      await expectReminder('demo song from a preview', '日落慢拍');
-      await page.keyboard.press('Escape');
       // a lesson
       await page.locator('[data-nav="lessons"]').first().click();
       await page.locator('[data-lesson="pulse"]').click();
@@ -769,23 +762,20 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await context.close();
       expect(!state.open && !state.other, 'free play should start without a reminder: ' + JSON.stringify(state));
       expect(accountCalls.length === 0, 'a guest who only sees the reminder must not contact the account service: ' + accountCalls.join(' '));
-      const real = problems.filter(line => !line.includes('embed.music.apple.com') && !/net::ERR_FAILED/.test(line));
-      expect(!real.length, 'page problems: ' + real.join('; '));
-      return seen.length + ' reminders: ' + seen.join(', ') + '; none for a preview or free play';
+      expect(!problems.length, 'page problems: ' + problems.join('; '));
+      return seen.length + ' reminders: ' + seen.join(', ') + '; free play started directly';
     });
 
     // ---------- things that must not change ----------
     await check('unchanged-demo-song: an original demo song still plays to its result and saves a record', async () => {
       const { context, page, problems } = await newPage(browser);
       await page.goto(base + '/');
-      await page.locator('[data-filter="可跟练"]').first().click();
       await page.locator('.catalog-row [data-song="sunset"]').first().click();
       await passPlayPrompts(page);
       await page.locator('[data-speed="1.25"]').click();
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.time > 0.05; }, null, { timeout: 15000 });
       const notes = await page.evaluate(() => BeatEngine.createChart({ bpm: Math.round(90 * 1.25), bars: 8, difficulty: 'easy', pattern: 'pop' }).notes);
-      const keyOf = { ride: 'a', tomHi: 's', crash: 'd', tomMid: 'f', snare: 'h', tomLo: 'j', kick: 'k', hat: 'l' };
       for (const n of notes) {
         await page.waitForFunction(t => { const s = BeatLab.getState().session; return !s || s.time >= t - 0.01; }, n.time, { polling: 'raf', timeout: 30000 });
         await page.keyboard.press(keyOf[n.pad]);
@@ -803,14 +793,42 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       return 'score ' + score + ', ' + notes.length + ' cues';
     });
 
-    await check('unchanged-counts: the catalog still has 24 entries, 6 playable demos and 18 previews', async () => {
-      const { context, page } = await newPage(browser);
-      await page.goto(base + '/');
-      const s = await page.evaluate(() => BeatLab.getState());
-      const rows = await page.locator('.catalog-row').count();
-      await context.close();
-      expect(s.catalogCount === 24 && s.readyCount === 6 && s.previewCount === 18 && rows === 24, JSON.stringify({ c: s.catalogCount, r: s.readyCount, p: s.previewCount, rows }));
-      return 'catalog 24 / ready 6 / preview 18';
+    await check('playable-catalog: current and retired catalog links lead to usable songs, with search and favorites', async () => {
+      const { context, page, problems } = await newPage(browser);
+      const previewRequests = [];
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (/apple\.com$|hifive/i.test(url.hostname) || url.port === '8766' || /\/(?:hifive-catalog|catalog)\.js$/.test(url.pathname)) previewRequests.push(url.href);
+      });
+      await page.addInitScript(() => {
+        if (!localStorage.getItem('beatlab-favs')) localStorage.setItem('beatlab-favs', JSON.stringify(['cn-1-1', 'sunset']));
+      });
+      try {
+        for (const query of ['', '?source=curated', '?source=hifive']) {
+          await page.goto(base + '/' + query);
+          const s = await page.evaluate(() => BeatLab.getState());
+          expect(s.librarySource === 'curated' && s.readyCount === 6 && s.catalogCount === 6 && s.previewCount === 0, 'expected a playable catalog at ' + query);
+          expect(await page.locator('.catalog-row').count() === 6, 'expected six original songs at ' + query);
+          expect(!/试听|Apple Music|HIFIVE|待接入/i.test(await page.locator('main').innerText()), 'a retired source is still being offered');
+          if (query === '?source=hifive') expect(new URL(page.url()).searchParams.get('source') === 'curated', 'retired link was not replaced');
+        }
+        await page.locator('[data-filter="已收藏"]').first().click();
+        expect(await page.locator('.catalog-row').count() === 1 && await page.locator('[data-favorite="sunset"]').isVisible(), 'retired favorites must not mask the remaining song');
+        await page.locator('[data-filter="全部"]').first().click();
+        await page.locator('#song-search').fill('演员');
+        expect(await page.locator('.catalog-row').count() === 0, 'search found a retired preview');
+        await page.locator('#song-search').fill('蓝调');
+        expect(await page.locator('.catalog-row').count() === 1, 'search should find one original');
+        await page.locator('[data-favorite="blue"]').click();
+        await page.reload();
+        await page.locator('[data-filter="已收藏"]').first().click();
+        expect(await page.locator('.catalog-row').count() === 2 && await page.locator('[data-favorite="blue"]').isVisible(), 'new and existing playable favorites should persist');
+        await page.locator('[data-library-source="full"]').click();
+        for (const id of ['carefree', 'funkorama']) expect(await page.locator('[data-full-guided="' + id + '"]').isVisible(), id + ' is missing');
+        expect(!previewRequests.length, 'obsolete catalog requests: ' + previewRequests.join(', '));
+        expect(!problems.length, 'page problems: ' + problems.join('; '));
+        return 'six originals, legacy link, search, favorites and both public tracks';
+      } finally { await context.close(); }
     });
 
     await check('server-abort: cancelled music downloads leave no traceback in the server window', async () => {

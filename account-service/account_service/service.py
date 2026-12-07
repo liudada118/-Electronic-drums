@@ -232,6 +232,18 @@ class AccountService:
         conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, user_id))
         return token
 
+    def _sign_up_or_in(self, conn, phone: str, now: float):
+        """The account for this phone, created on its first sign-in. Returns (user row, created)."""
+        user = conn.execute("SELECT * FROM users WHERE phone = ?", (phone,)).fetchone()
+        if user is not None:
+            return user, False
+        role = "admin" if phone in self.settings.admin_phones else "user"
+        user_id = conn.execute(
+            "INSERT INTO users (phone, nickname, role, status, created_at) VALUES (?, ?, ?, 'active', ?)",
+            (phone, f"鼓手{phone[-4:]}", role, now)).lastrowid
+        self._audit(conn, user_id, "account.create", user_id, now)
+        return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone(), True
+
     def login_with_code(self, phone, code, ip: str):
         phone, code = validation.phone(phone), validation.code(code)
         now = self.clock()
@@ -241,21 +253,25 @@ class AccountService:
             self._guard_verify(conn, ip, now)
             failure = self._consume(conn, phone, "login", code, ip, now)
             if failure is None:
-                user = conn.execute("SELECT * FROM users WHERE phone = ?", (phone,)).fetchone()
-                if user is None:
-                    role = "admin" if phone in self.settings.admin_phones else "user"
-                    user_id = conn.execute(
-                        "INSERT INTO users (phone, nickname, role, status, created_at) VALUES (?, ?, ?, 'active', ?)",
-                        (phone, f"鼓手{phone[-4:]}", role, now)).lastrowid
-                    self._audit(conn, user_id, "account.create", user_id, now)
-                    created = True
-                    user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                user, created = self._sign_up_or_in(conn, phone, now)
                 if user["status"] != "active":
                     failure = ApiError(403, "account_disabled", "这个账号已被停用，如有疑问请联系管理员")
                 else:
                     token = self._open_session(conn, user["id"], "code", now)
         if failure:
             raise failure
+        return token, _public(user), created
+
+    def login_for_test(self, phone):
+        """Local testing: signs in, or up, with the phone alone. The API offers this only on a development service in
+        demo mode, to a page on this very machine, where the code would be shown on the page anyway."""
+        phone = validation.phone(phone)
+        now = self.clock()
+        with self.db.tx() as conn:
+            user, created = self._sign_up_or_in(conn, phone, now)
+            token = self._open_session(conn, user["id"], "test", now) if user["status"] == "active" else None
+        if token is None:
+            raise ApiError(403, "account_disabled", "这个账号已被停用，如有疑问请联系管理员")
         return token, _public(user), created
 
     def login_with_password(self, phone, password, ip: str):

@@ -18,8 +18,8 @@
   var ROWS = 22, COLS = 32, CELLS = ROWS * COLS, FRAME = 1024, ZONES = 8;
   var MARKER = [0xaa, 0x55, 0x03, 0x99];
   var WIRE = FRAME + MARKER.length;
-  // Zone 01 ... 08 of the mat (front view: top row left to right, the two large ones, bottom row).
-  var ZONE_PADS = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo'];
+  // Zones 01 ... 08 run left to right on the sensor face. Each row is mirrored on the playing side.
+  var ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
   var DEFAULTS = { strict: true, noiseFloor: 8, sensitivity: 0.6, retriggerMs: 55 };
   var FULL_SCALE_RATIO = 12, CROSSTALK = 0.3, WARM_UP = 2, SPILL_WINDOW_MS = 25;
   var NONE = Object.freeze([]);

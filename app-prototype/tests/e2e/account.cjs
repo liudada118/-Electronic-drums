@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { withApp, newPage, sleep, portFree, passPlayPrompts } = require('./lib.cjs');
+const { withApp, newPage, openFreeControls, sleep, portFree, passPlayPrompts } = require('./lib.cjs');
 
 const APP = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
 const PORT = Number(process.argv[3] || 8848);
@@ -53,7 +53,7 @@ async function device(browser, base, viewport, api = SERVICE) {
   return app;
 }
 const dialog = '#account-dialog';
-async function openAccount(page) { await page.click('.avatar[data-account="open"]'); await page.waitForSelector(dialog + '[open]'); }
+async function openAccount(page) { await page.click('.avatar[data-account="open"]:visible'); await page.waitForSelector(dialog + '[open]'); }
 async function signInWithCode(page, phone) {
   await openAccount(page);
   await page.fill(dialog + ' input[name="phone"]', phone);
@@ -192,10 +192,12 @@ async function main({ browser, base }) {
 
   // ---- drum keys belong to the page, not to the dialog --------------------------------------------------------
   await second.page.click('[data-nav="free"]');
+  await second.page.locator('.dg-x').click();
   await second.page.keyboard.press('KeyK');
   await second.page.waitForFunction(() => /底鼓/.test(document.querySelector('#last-pad').textContent));
-  await second.page.keyboard.press('KeyH');
+  await second.page.keyboard.press('KeyJ');
   await second.page.waitForFunction(() => /军鼓/.test(document.querySelector('#last-pad').textContent));
+  await openFreeControls(second.page);
   await openAccount(second.page);
   await second.page.focus(dialog + ' input[name="nickname"]');
   await second.page.keyboard.type('kk');
@@ -208,6 +210,8 @@ async function main({ browser, base }) {
   await second.page.waitForFunction(() => !document.querySelector('#account-dialog').open);
 
   // ---- the dialog pauses a play-along; its result is saved to the account -----------------------------------------
+  await second.page.keyboard.press('Escape'); // close the controls drawer
+  await second.page.locator('.free-stage-view [data-nav="library"]').click();
   await second.page.click('[data-nav="lessons"]');
   await second.page.click('[data-lesson="pulse"]');
   await passPlayPrompts(second.page);   // signed in, no drum connected: the reminder to connect one
@@ -350,6 +354,7 @@ async function main({ browser, base }) {
   await offline.page.waitForSelector(dialog + ' [data-role="error"]:not([hidden])');
   assert.match(await offline.page.textContent(dialog + ' [data-role="error"]'), /账号服务没有连接上/);
   assert.ok(await offline.page.$(dialog + ' input[name="phone"]'), 'the sign-in form is still there');
+  assert.equal(await offline.page.$(dialog + ' [data-account="mode-test"]'), null, 'no test sign-in without a service that offers it');
   await shot(offline.page, 'unreachable');
   await offline.page.click(dialog + ' [data-account="close"]');
   await offline.page.click('[data-favorite]');
@@ -419,6 +424,28 @@ async function main({ browser, base }) {
   assert.match(shown.text, /左右有来有回/);
   assert.deepEqual(unexpected(fresh.problems), []);
   pass('a playable song reminds a guest to sign in; closing the sign-in dialog returns to the reminder; signed in from it, the same song goes on with the drum reminder');
+
+  // ---- local test sign-in: this demo service on this machine offers a tab that enters with the phone alone ---------
+  // After the account counts of the admin console check: it registers one more account.
+  const tester = await device(browser, base);
+  await openAccount(tester.page);
+  await tester.page.fill(dialog + ' input[name="phone"]', '13844440004');
+  await tester.page.waitForSelector(dialog + ' [data-account="mode-test"]');
+  assert.equal(await tester.page.inputValue(dialog + ' input[name="phone"]'), '13844440004', 'the tab arrives without clearing the form');
+  await tester.page.click(dialog + ' [data-account="mode-test"]');
+  assert.equal(await tester.page.$(dialog + ' input[name="code"]'), null, 'no code field');
+  assert.equal(await tester.page.$(dialog + ' input[name="password"]'), null, 'no password field');
+  assert.match(await tester.page.textContent(dialog + ' [data-role="submit"]'), /直接进入/);
+  await shot(tester.page, 'login-test');
+  await tester.page.click(dialog + ' [data-role="submit"]');
+  await tester.page.waitForFunction(() => window.BeatAccount.user && !document.querySelector('#account-dialog').open);
+  assert.match(await tester.page.textContent('#toast'), /测试账号已创建/);
+  assert.equal(await tester.page.evaluate(() => window.BeatAccount.user.nickname), '鼓手0004');
+  const throughProxy = await fetch(SERVICE + '/api/auth/login/test', { method: 'POST', body: JSON.stringify({ phone: '13855550005' }),
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9' } });
+  assert.equal(throughProxy.status, 404, 'through a proxy there is no test sign-in');
+  assert.deepEqual(unexpected(tester.problems), []);
+  pass('a local demo service offers a 测试账号 tab: the phone alone signs in (or up), no code; through a proxy it does not exist');
 }
 
 (async () => {

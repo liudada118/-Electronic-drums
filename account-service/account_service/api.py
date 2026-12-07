@@ -62,6 +62,10 @@ class PasswordLogin(Strict):
     password: str = Field(max_length=256)
 
 
+class QuickLogin(Strict):
+    phone: str = Field(max_length=32)
+
+
 class AdminLogin(Strict):
     username: str = Field(max_length=64)
     password: str = Field(max_length=256)
@@ -286,11 +290,19 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
                 pass
         return address or "unknown"
 
+    def on_this_machine(request: Request) -> bool:
+        """Straight from this machine: never through a proxy."""
+        proxied = any(name in request.headers for name in ("x-forwarded-for", "x-real-ip", "forwarded"))
+        return is_loopback(peer(request)) and not proxied
+
+    # The test sign-in (phone alone, no code) exists only where the demo code would be shown on the page anyway:
+    # a development service in demo mode. A production service refuses demo mode, so it never has the route.
+    test_login = not settings.production and settings.sms_mode == "demo"
+
     def issued(request: Request, result: Issued) -> dict:
         body = {"expiresIn": result.expires_in, "retryAfter": result.retry_after}
-        # Demo only, and only to a page on this very machine: never through a proxy.
-        proxied = any(name in request.headers for name in ("x-forwarded-for", "x-real-ip", "forwarded"))
-        if settings.sms_mode == "demo" and is_loopback(peer(request)) and not proxied:
+        # Demo only, and only to a page on this very machine.
+        if settings.sms_mode == "demo" and on_this_machine(request):
             body["demoCode"] = result.code
         return body
 
@@ -319,9 +331,10 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
         return {"ok": True}
 
     @app.get("/api/config")
-    def public_config():
+    def public_config(request: Request):
         return {"smsMode": settings.sms_mode, "codeLength": 6, "codeTtl": CODE_TTL, "codeInterval": CODE_INTERVAL,
-                "passwordMin": 8, "adminLogin": bool(settings.admin_user)}
+                "passwordMin": 8, "adminLogin": bool(settings.admin_user),
+                "testLogin": test_login and on_this_machine(request)}
 
     @app.post("/api/auth/code")
     def auth_code(body: CodeRequest, request: Request):
@@ -336,6 +349,14 @@ def create_app(settings: Settings | None = None, *, clock=time.time, sender: Sms
     def auth_login_password(body: PasswordLogin, request: Request):
         token, user = service.login_with_password(body.phone, body.password, client_ip(request))
         return {"token": token, "user": user}
+
+    if test_login:
+        @app.post("/api/auth/login/test")
+        def auth_login_test(body: QuickLogin, request: Request):
+            if not on_this_machine(request):
+                raise ApiError(404, "not_found", "没有这个地址")
+            token, user, created = service.login_for_test(body.phone)
+            return {"token": token, "user": user, "isNew": created}
 
     @app.post("/api/admin/login")
     def admin_login(body: AdminLogin, request: Request):

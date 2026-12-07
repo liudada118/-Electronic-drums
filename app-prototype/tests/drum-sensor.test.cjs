@@ -55,7 +55,10 @@ test('the surface: 704 crossing points in a 1024-byte frame, eight zones', () =>
   assert.deepEqual(sensor.ZONE_CELLS.map((cells) => cells.length), [24, 24, 24, 88, 88, 26, 29, 26]);
   assert.equal(Array.from(sensor.ZONE_OF_CELL).filter((zone) => zone >= 0).length, 329);
   SPOTS.forEach(([row, column], zone) => assert.equal(sensor.ZONE_OF_CELL[(row + 1) * 32 + column + 1], zone));
-  assert.deepEqual(sensor.ZONE_PADS, ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo']);
+  // Player's rows, read from left to right. Each row is mirrored on the sensor face.
+  const playerZones = [2, 1, 0, 4, 3, 7, 6, 5];
+  assert.deepEqual(playerZones.map((zone) => sensor.ZONE_PADS[zone]),
+    ['hat', 'crash', 'ride', 'tomHi', 'tomMid', 'snare', 'kick', 'tomLo']);
 });
 
 test('complete frames come out whole, however the bytes are cut into chunks', () => {
@@ -184,7 +187,7 @@ test('each of the eight zones reports its own drum, once for one strike', () => 
   const strike = pressZone(blank(), 0, 180);
   const louder = pressZone(blank(), 0, 240);
   const hits = detect([blank(), blank(), blank(), strike, louder, strike, blank(), blank()]);
-  assert.deepEqual(hits.map((hit) => [hit.pad, hit.time, hit.rise]), [['crash', 30, 9 * (180 - 8)]]);
+  assert.deepEqual(hits.map((hit) => [hit.pad, hit.time, hit.rise]), [['ride', 30, 9 * (180 - 8)]]);
   const soft = detect([blank(), blank(), pressZone(blank(), 4, 60)])[0];
   const hard = detect([blank(), blank(), pressZone(blank(), 4, 250)])[0];
   assert.ok(hard.velocity > soft.velocity && soft.velocity >= 0.05 && hard.velocity <= 1);
@@ -210,7 +213,7 @@ test('retrigger time, strikes together, spill-over and sensitivity', () => {
   assert.deepEqual(detect([blank(), blank(), strike, blank(), strike], { retriggerMs: 20 }).map((hit) => hit.time), [20, 40]);
 
   const both = pressZone(pressZone(blank(), 0, 200), 7, 170);
-  assert.deepEqual(detect([blank(), blank(), both]).map((hit) => hit.pad).sort(), ['crash', 'tomLo']);
+  assert.deepEqual(detect([blank(), blank(), both]).map((hit) => hit.pad).sort(), ['ride', 'snare']);
 
   // a strike on the left middle zone, a faint rise in the right one: in the same frame, and one frame later
   const hard = press(blank(), 8, 6, 230, 4, 4);
@@ -267,7 +270,7 @@ test('a strike that is handed over late is still one strike', () => {
   pipeline.push(stream.subarray(0, 3 * 1028 + 4), 31);          // up to the first frame of the strike
   pipeline.push(stream.subarray(3 * 1028 + 4, 4 * 1028 + 4), 120);  // the next frame, 80 ms late
   pipeline.push(stream.subarray(4 * 1028 + 4), 150);
-  assert.deepEqual(hits, ['crash']);
+  assert.deepEqual(hits, ['ride']);
 });
 
 test('where the pressure is: the centre of what a strike added, inside its zone', () => {
@@ -289,14 +292,14 @@ test('where the pressure is: the centre of what a strike added, inside its zone'
   assert.ok(Math.abs(at.column - (12 * 60 + 13 * 360 + 14 * 120) / 540) < 1e-9, `column ${at.column}`);
   assert.deepEqual([at.peakRow, at.peakColumn, at.peak, at.points], [19, 13, 240, 5]);
 
-  // something already rests on the crash zone; the strike lands further along the same zone
+  // something already rests on the ride zone; the strike lands further along the same zone
   const resting = press(blank(), 2, 2, 150, 3, 3);
   const struck = press(Uint8Array.from(resting), 3, 7, 200, 2, 2);
   const whole = sensor.locate(cellsOf(struck));
   assert.ok(whole.column < 5.5, `taken as a whole, the centre is pulled towards the load: ${whole.column}`);
   const added = sensor.locate(cellsOf(struck), cellsOf(resting));
   assert.deepEqual([added.row, added.column, added.points, added.peak], [3.5, 7.5, 4, 200]);
-  // only some cells: the snare zone does not see what is pressed in the kick zone
+  // only some cells: the mid tom zone does not see what is pressed in the kick zone
   const two = press(press(blank(), 9, 7, 200), 18, 13, 250);
   at = sensor.locate(cellsOf(two), null, sensor.ZONE_CELLS[3]);
   assert.deepEqual([at.row, at.column, at.points], [10, 8, 9]);
@@ -306,7 +309,7 @@ test('where the pressure is: the centre of what a strike added, inside its zone'
   const pipeline = sensor.createPipeline({ onHit: (hit) => hits.push(hit) });
   pipeline.push(wire([resting, resting, resting, struck, struck, resting, blank(), blank()]), 0);
   assert.equal(hits.length, 1);
-  assert.equal(hits[0].pad, 'crash');
+  assert.equal(hits[0].pad, 'ride');
   assert.equal(hits[0].rise, 4 * (200 - 8));
   assert.deepEqual([hits[0].position.row, hits[0].position.column, hits[0].position.points, hits[0].position.peak], [3.5, 7.5, 4, 192]);
   assert.deepEqual([hits[0].position.peakRow, hits[0].position.peakColumn], [3, 7]);
@@ -317,7 +320,7 @@ test('where the pressure is: the centre of what a strike added, inside its zone'
   const both = [];
   const second = sensor.createPipeline({ onHit: (hit) => both.push(hit) });
   second.push(wire([blank(), blank(), two, blank()]), 0);
-  assert.deepEqual(both.map((hit) => [hit.pad, hit.position.row, hit.position.column]), [['snare', 10, 8], ['kick', 19, 14]]);
+  assert.deepEqual(both.map((hit) => [hit.pad, hit.position.row, hit.position.column]), [['tomMid', 10, 8], ['kick', 19, 14]]);
 });
 
 test('the pipeline joins the three and counts', () => {

@@ -191,7 +191,7 @@
       let response, payload = null;
       try {
         response = await fetchImpl(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-          cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: abort ? abort.signal : undefined });
+          cache: 'no-store', credentials: 'same-origin', referrerPolicy: 'no-referrer', signal: abort ? abort.signal : undefined });
         try { payload = await response.json(); } catch (_) { /* not JSON: treated as a failure below */ }
       } catch (_) {
         throw failure('network', '账号服务没有连接上，请稍后再试。');
@@ -339,6 +339,8 @@
       requestCode(phone) { return call('POST', '/api/auth/code', { phone }, false); },
       async login(phone, code) { const result = await call('POST', '/api/auth/login', { phone, code }, false); await adopt(result); return result.isNew === true; },
       async loginWithPassword(phone, password) { await adopt(await call('POST', '/api/auth/login/password', { phone, password }, false)); },
+      // Local testing only: the service offers it (config().testLogin) on this machine in demo mode, nowhere else.
+      async loginForTest(phone) { const result = await call('POST', '/api/auth/login/test', { phone }, false); await adopt(result); return result.isNew === true; },
       // Resolves false, and stays signed in, when changes could not be sent first and `force` is not set.
       async logout(force) {
         if (!session) return true;
@@ -430,7 +432,7 @@
     const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const closeIcon = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
     const initial = name => Array.from(name.trim())[0] || '我';
-    const ui = { view: 'login', mode: 'code', verify: 'code', phone: '', cooldown: {}, busy: false };
+    const ui = { view: 'login', mode: 'code', testLogin: false, verify: 'code', phone: '', cooldown: {}, busy: false };
     let dialog = null, ticker = null, toastTimer = null, pressedOnBackdrop = false, lastRefresh = 0;
 
     function avatarHTML() {
@@ -453,7 +455,8 @@
     const top = title => `<div class="dialog-top"><h2 id="account-title">${title}</h2><button class="icon-btn" type="button" data-account="close" aria-label="关闭">${closeIcon}</button></div>`;
     const feedback = '<div class="acct-demo" data-role="demo" hidden></div><p class="acct-error" data-role="error" role="alert" hidden></p><p class="acct-ok" data-role="notice" role="status" hidden></p>';
     const codeField = label => `<label class="acct-field"><span>${label}</span><span class="acct-inline"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"><button class="btn secondary" type="button" data-account="send-code" data-role="send">获取验证码</button></span></label>`;
-    const tabs = (items, current) => `<div class="acct-tabs" role="group">${items.map(([id, label]) => `<button type="button" data-account="${id}" aria-pressed="${id === current}" class="${id === current ? 'active' : ''}">${label}</button>`).join('')}</div>`;
+    const tab = ([id, label], current) => `<button type="button" data-account="${id}" aria-pressed="${id === current}" class="${id === current ? 'active' : ''}">${label}</button>`;
+    const tabs = (items, current) => `<div class="acct-tabs" role="group">${items.map(item => tab(item, current)).join('')}</div>`;
 
     function viewHTML() {
       const user = core.user;
@@ -461,14 +464,19 @@
         return `${top('账号')}<p class="device-copy">账号服务没有连接上。不登录也能照常使用，记录保存在这台设备上。</p><p class="acct-note">在这台电脑上使用时，需要先启动账号服务（account-service 目录下的 server.py）。</p><div class="dialog-footer"><button class="btn secondary" type="button" data-account="close">关闭</button><button class="btn" type="button" data-account="retry">重试</button></div>`;
       }
       if (ui.view === 'login' || !user) {
-        const byCode = ui.mode === 'code';
-        return `${top('登录 / 注册')}${tabs([['mode-code', '验证码登录'], ['mode-password', '密码登录']], byCode ? 'mode-code' : 'mode-password')}
+        if (ui.mode === 'test' && !ui.testLogin) ui.mode = 'code';
+        const byCode = ui.mode === 'code', byTest = ui.mode === 'test';
+        const modes = [['mode-code', '验证码登录'], ['mode-password', '密码登录']].concat(ui.testLogin ? [['mode-test', '测试账号']] : []);
+        const secret = byCode ? codeField('验证码') : byTest ? '' : '<label class="acct-field"><span>密码</span><input name="password" type="password" autocomplete="current-password" maxlength="64"></label>';
+        const note = byTest ? '本机测试用：输入任意 11 位手机号直接进入，不需要验证码，没有的账号会自动创建。'
+          : byCode ? '第一次用验证码登录会自动注册。' : '还没设置过密码？先用验证码登录，再到「我的账号」里设置。';
+        return `${top('登录 / 注册')}${tabs(modes, 'mode-' + ui.mode)}
           <form class="acct-form" data-form="login" novalidate>
-            <label class="acct-field"><span>手机号</span><input name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="13" placeholder="11 位手机号" value="${esc(ui.phone)}"></label>
-            ${byCode ? codeField('验证码') : '<label class="acct-field"><span>密码</span><input name="password" type="password" autocomplete="current-password" maxlength="64"></label>'}
-            ${feedback}<button class="btn wide" type="submit" data-role="submit">${byCode ? '登录 / 注册' : '登录'}</button>
+            <label class="acct-field"><span>${byTest ? '测试账号（手机号）' : '手机号'}</span><input name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="13" placeholder="11 位手机号" value="${esc(ui.phone)}"></label>
+            ${secret}
+            ${feedback}<button class="btn wide" type="submit" data-role="submit">${byTest ? '直接进入' : byCode ? '登录 / 注册' : '登录'}</button>
           </form>
-          <p class="acct-note">${byCode ? '第一次用验证码登录会自动注册。' : '还没设置过密码？先用验证码登录，再到「我的账号」里设置。'}不登录也能使用全部功能，记录保存在这台设备上。</p>`;
+          <p class="acct-note">${note}${byTest ? '' : '不登录也能使用全部功能，记录保存在这台设备上。'}</p>`;
       }
       if (ui.view === 'password') {
         const byCurrent = user.hasPassword && ui.verify === 'current';
@@ -570,7 +578,9 @@
       if (kind === 'login') {
         ui.phone = phoneValue();
         if (!PHONE.test(ui.phone)) { message('error', '请输入 11 位手机号'); return; }
-        if (ui.mode === 'code') {
+        if (ui.mode === 'test') {
+          await guarded(async () => { const fresh = await core.loginForTest(ui.phone); close(); toast(fresh ? '测试账号已创建，已登录' : '已用测试账号登录'); });
+        } else if (ui.mode === 'code') {
           const code = field('code').trim();
           if (!CODE.test(code)) { message('error', '请输入 6 位验证码'); return; }
           await guarded(async () => { const fresh = await core.login(ui.phone, code); close(); toast(fresh ? '注册成功，已登录' : '已登录'); });
@@ -626,7 +636,7 @@
       const action = control.dataset.account;
       if (action === 'close') close();
       else if (action === 'retry') open();
-      else if (action === 'mode-code' || action === 'mode-password') { ui.phone = phoneValue(); ui.mode = action.slice(5); show('login'); }
+      else if (action === 'mode-code' || action === 'mode-password' || action === 'mode-test') { ui.phone = phoneValue(); ui.mode = action.slice(5); show('login'); }
       else if (action === 'verify-current' || action === 'verify-code') { ui.verify = action.slice(7); show('password'); }
       else if (action === 'view-account' || action === 'view-delete') show(action.slice(5));
       else if (action === 'view-password') { ui.verify = core.user.hasPassword ? 'current' : 'code'; show('password'); }
@@ -666,7 +676,15 @@
       show();
       // The sign-in form stays up even when the service cannot be reached: the reason shows in the form once a code
       // is asked for.
-      try { await core.config(); } catch (_) { return; }
+      let config;
+      try { config = await core.config(); } catch (_) { return; }
+      // A local service in demo mode offers a test sign-in (phone alone). Its tab is added to the form already
+      // showing, so whatever is being typed there stays put.
+      if (config && config.testLogin === true && !ui.testLogin) {
+        ui.testLogin = true;
+        const row = dialog.open && ui.view === 'login' && !core.user && $('.acct-tabs');
+        if (row && !row.querySelector('[data-account="mode-test"]')) row.insertAdjacentHTML('beforeend', tab(['mode-test', '测试账号'], 'mode-' + ui.mode));
+      }
       if (core.user) { lastRefresh = Date.now(); core.refresh(); }
     }
 

@@ -27,7 +27,8 @@ function fakeService(routes = {}) {
   const state = { offline: false, hold: null, data: { favorites: [], history: [], recording: null }, routes };
   const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const fetch = async (url, init) => {
-    const call = { method: init.method, path: url.slice(BASE.length), body: init.body ? JSON.parse(init.body) : undefined, auth: init.headers.Authorization || null };
+    const call = { method: init.method, path: url.slice(BASE.length), body: init.body ? JSON.parse(init.body) : undefined,
+      auth: init.headers.Authorization || null, credentials: init.credentials };
     calls.push(call);
     if (state.offline) throw new TypeError('Failed to fetch');
     const held = state.hold && state.hold.method === call.method && call.path === '/api/account/data' ? state.hold : null;
@@ -127,6 +128,7 @@ test('signing in switches the three records to the account and leaves the guest 
   const { core, storage, service, events, read } = harness({ storage: memoryStorage({ 'beatlab-favs': '["guest-song"]', 'beatlab-history': '[]' }) });
   service.state.data = { favorites: ['cloud-song'], history: [ENTRY], recording: null };
   assert.equal(await core.login('13811110001', '123456'), true);
+  assert.ok(service.calls.every(call => call.credentials === 'same-origin'), 'login and account sync send cookies only to the page origin');
   assert.deepEqual(core.user, ALICE);
   assert.equal(core.storageKey('beatlab-favs'), 'beatlab-acct-7-favorites');
   assert.equal(core.storageKey('beatlab-history'), 'beatlab-acct-7-history');
@@ -138,6 +140,25 @@ test('signing in switches the three records to the account and leaves the guest 
   assert.deepEqual(events.filter(reason => reason !== 'sync'), ['session', 'data'], 'keys switch first, data arrives after');
   assert.ok(!service.calls.some(call => call.method === 'PUT'), 'nothing of the guest was uploaded');
   assert.equal(JSON.parse(storage.getItem('beatlab-account')).token, 'token-alice');
+});
+
+test('the local test sign-in enters with the phone alone and then behaves like any sign-in', async () => {
+  const { core, service, read } = harness({ routes: {
+    'POST /api/auth/login/test': () => [200, { token: 'token-test', user: ALICE, isNew: false }]
+  } });
+  service.state.data = { favorites: ['cloud-song'], history: [], recording: null };
+  assert.equal(await core.loginForTest('13811110001'), false);
+  const call = service.calls.find(entry => entry.path === '/api/auth/login/test');
+  assert.deepEqual(call.body, { phone: '13811110001' }, 'only the phone is sent: no code, no password');
+  assert.equal(call.auth, null);
+  assert.deepEqual(core.user, ALICE);
+  assert.deepEqual(read('beatlab-favs'), ['cloud-song']);
+});
+
+test('the test sign-in is refused where the service does not offer it', async () => {
+  const { core } = harness();   // the stand-in has no such route, as a production or non-demo service
+  await assert.rejects(core.loginForTest('13811110001'), error => error.code === 'not_found' && error.status === 404);
+  assert.equal(core.user, null);
 });
 
 test('a saved change is uploaded once, after a pause, with the token', async () => {
