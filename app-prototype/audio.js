@@ -353,6 +353,145 @@
       return true;
     }
 
+    // ---- the piano (the mat's back side): synthesized, no recordings ----------------------------------------
+    // Three tones: 'grand' (struck strings: inharmonic partials, a felt hammer, a two-stage fall),
+    // 'electric' (a tine piano by FM) and 'musicbox' (a comb, an octave up, bell-like).
+    setPianoTone(tone) {
+      this._pianoTone = tone === 'electric' || tone === 'musicbox' ? tone : 'grand';
+    }
+
+    // One partial: up in 2–3 ms, a quick first fall to `hold` of its peak, then the long fall to silence.
+    _partial(voice, at, frequency, peak, decay, destination, type = 'sine', hold = 0.45, detune = 0) {
+      if (!(frequency > 20 && frequency < this._ctx.sampleRate * 0.45) || peak <= 0) return null;
+      const source = this._node(voice, this._ctx.createOscillator());
+      source.type = type;
+      source.frequency.setValueAtTime(frequency, at);
+      if (detune) source.detune.setValueAtTime(detune, at);
+      const gain = this._node(voice, this._ctx.createGain());
+      const first = Math.min(0.16, decay * 0.18);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(peak, at + 0.0025);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * hold), at + 0.0025 + first);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      source.connect(gain);
+      gain.connect(destination);
+      this._start(voice, source, at, decay);
+      return source;
+    }
+
+    _grand(voice, at, frequency, level) {
+      // Low notes ring longer; a harder strike is brighter.
+      const decay = clamp(3.6 - (frequency - 261.6) / 260, 1.4, 4.2);
+      const filter = this._node(voice, this._ctx.createBiquadFilter());
+      filter.type = 'lowpass';
+      filter.Q.value = 0.6;
+      const open = Math.min(this._ctx.sampleRate * 0.45, frequency * (5 + 11 * level));
+      filter.frequency.setValueAtTime(open, at);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(frequency * 2.2, 400), at + 0.9);
+      filter.connect(voice.output);
+      const B = 0.00035;   // string stiffness: the upper partials sit a little sharp
+      [1, 0.55, 0.34, 0.2, 0.13, 0.08, 0.05].forEach((amp, index) => {
+        const n = index + 1;
+        const f = n * frequency * Math.sqrt(1 + B * n * n);
+        this._partial(voice, at, f, amp * 0.34 * (index ? 0.6 + 0.4 * level : 1), decay / (1 + 0.45 * index), filter, 'sine', index ? 0.38 : 0.5);
+      });
+      // A second string a little out of tune with the first: the slow beating of a real unison.
+      this._partial(voice, at, frequency, 0.16, decay * 0.9, filter, 'triangle', 0.5, 1.6);
+      // The felt hammer: a short knock of filtered noise.
+      const knock = this._node(voice, this._ctx.createBufferSource());
+      knock.buffer = this._noise;
+      const band = this._node(voice, this._ctx.createBiquadFilter());
+      band.type = 'bandpass';
+      band.frequency.value = Math.min(4200, frequency * 6);
+      band.Q.value = 1.1;
+      const env = this._layerEnv(voice, at, 0.05 + 0.07 * level, 0.001, 0.035);
+      knock.connect(band);
+      band.connect(env);
+      env.connect(voice.output);
+      this._start(voice, knock, at, 0.04, Math.random() * this._noise.duration);
+    }
+
+    _electric(voice, at, frequency, level) {
+      const decay = clamp(3 - (frequency - 261.6) / 300, 1.2, 3.2);
+      const carrier = this._node(voice, this._ctx.createOscillator());
+      carrier.type = 'sine';
+      carrier.frequency.setValueAtTime(frequency, at);
+      const modulator = this._node(voice, this._ctx.createOscillator());
+      modulator.type = 'sine';
+      modulator.frequency.setValueAtTime(frequency, at);
+      const depth = this._node(voice, this._ctx.createGain());
+      depth.gain.setValueAtTime(frequency * (1.2 + 2.6 * level), at);
+      depth.gain.exponentialRampToValueAtTime(frequency * 0.12, at + 0.9);
+      modulator.connect(depth);
+      depth.connect(carrier.frequency);
+      const gain = this._node(voice, this._ctx.createGain());
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(0.42, at + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.2, at + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      carrier.connect(gain);
+      gain.connect(voice.output);
+      this._start(voice, carrier, at, decay);
+      this._start(voice, modulator, at, decay);
+      // The tine's metallic ping.
+      this._partial(voice, at, frequency * 7.02, 0.05 * level, 0.25, voice.output, 'sine', 0.3);
+      this._partial(voice, at, frequency * 2, 0.08, decay * 0.6, voice.output, 'sine', 0.5);
+    }
+
+    _musicBox(voice, at, frequency, level) {
+      const f = frequency * 2, decay = clamp(2.2 - (f - 523) / 700, 0.9, 2.4);
+      this._partial(voice, at, f, 0.36, decay, voice.output, 'sine', 0.55);
+      this._partial(voice, at, f * 2.76, 0.1 + 0.06 * level, decay * 0.35, voice.output, 'sine', 0.35);
+      this._partial(voice, at, f * 5.4, 0.05 * level, decay * 0.16, voice.output, 'sine', 0.3);
+      this._partial(voice, at, f * 1.002, 0.1, decay * 0.9, voice.output, 'triangle', 0.5);
+    }
+
+    // midi: 60 is middle C (the mat's 1 / Do). Returns false until unlock().
+    piano(midi, velocity = 0.75, when) {
+      if (!this.ready) return false;
+      const note = Number(midi);
+      if (!Number.isFinite(note) || note < 21 || note > 108) return false;
+      const level = clamp(Number.isFinite(Number(velocity)) ? Number(velocity) : 0.75, 0, 1);
+      if (level === 0) return false;
+      const frequency = 440 * Math.pow(2, (note - 69) / 12);
+      const at = this._time(when);
+      const voice = this._voice();
+      voice.output.gain.value = (0.16 + Math.pow(level, 1.15) * 0.7) * KIT_LEVEL;
+      const tone = this._pianoTone || 'grand';
+      if (tone === 'electric') this._electric(voice, at, frequency, level);
+      else if (tone === 'musicbox') this._musicBox(voice, at, frequency, level);
+      else this._grand(voice, at, frequency, level);
+      return true;
+    }
+
+    // A soft accompaniment for the piano songs: the root an octave down and the chord as a quiet pad.
+    // midis: the chord's notes (MIDI numbers); never supplies target notes.
+    chord(midis, when, duration = 1.6) {
+      if (!this.ready || !Array.isArray(midis) || !midis.length) return false;
+      const notes = midis.map(Number).filter((n) => Number.isFinite(n) && n >= 24 && n <= 96);
+      if (!notes.length) return false;
+      const length = clamp(Number(duration) || 1.6, 0.1, 8);
+      const at = this._time(when);
+      const voice = this._voice();
+      const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
+      this._tone(voice, at, length, hz(notes[0] - 12), 0.12, 'sine');
+      notes.forEach((n, index) => {
+        const source = this._node(voice, this._ctx.createOscillator());
+        source.type = 'triangle';
+        source.frequency.value = hz(n);
+        source.detune.value = index % 2 ? 4 : -4;
+        const filter = this._node(voice, this._ctx.createBiquadFilter());
+        filter.type = 'lowpass';
+        filter.frequency.value = 1400;
+        const envelope = this._env(voice, at, length, 0.04, Math.min(0.06, length / 3));
+        source.connect(filter);
+        filter.connect(envelope);
+        envelope.connect(voice.output);
+        this._start(voice, source, at, length);
+      });
+      return true;
+    }
+
     // Keep the audio context usable. This cancels scheduled future voices too.
     stop() {
       if (!this._ctx || this._ctx.state === 'closed') return;
