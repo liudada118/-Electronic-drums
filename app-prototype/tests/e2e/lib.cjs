@@ -59,7 +59,7 @@ async function withApp(appDir, port, fn, options = {}) {
 async function newPage(browser, viewport, extra) {
   const app = await newFirstVisitPage(browser, viewport, extra);
   await app.page.addInitScript(() => {
-    if (location.hostname === '127.0.0.1') localStorage.setItem('beatlab-play-guide-seen', '1');
+    if (location.hostname === '127.0.0.1') localStorage.setItem('beatlab-play-guide-seen-2', '1');
   });
   return app;
 }

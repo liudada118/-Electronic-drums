@@ -13,7 +13,14 @@
    The 3D kit is the built-in kit of drum-3d-demo.html, drawn without the serial panel, the
    drummer or the model panel. three.js comes from the CDN import map in index.html and is
    fetched when free play or the guide is first opened. If it cannot load (offline) the same three
-   steps run with the zones flying out to a ring instead of the 3D pieces. */
+   steps run with the zones flying out to a ring instead of the 3D pieces.
+
+   演奏指导 (play mode, window.BeatPlayGuide, 2026-12-07): the same overlay before a first play-along and over a
+   paused game (app.js openPlayGuide). Steps 1-3 as above, then
+   Step 4  对应鼓轨: the patterns leave the mat and line up under the eight lanes of the game's road, in lane
+           order; a note then waits on the line of one lane after another until its zone is struck.
+   app.js brings the sound and the item and decides what closing means (onClose: 'start', 'skip', 'close',
+   'done', 'leave'); hit() takes the sensor drum's hits. BeatGuide.isOpen is only the free page's guide. */
 (() => {
   'use strict';
 
@@ -40,6 +47,17 @@
     { eyebrow: 'STEP 3 / 3 · 合并记住', title: '回到一张图，把八个位置记下来。',
       text: '八块图案归位后会依次亮起。亮完后，点图案可以再听一次，准备好了就开始演奏。', next: '开始演奏' },
   ];
+  // Play mode: the same first steps, the third leading on to the lanes, and the lanes.
+  const PLAY_STEPS = [
+    { ...STEPS[0], eyebrow: 'STEP 1 / 4 · 实物鼓垫', text: '上排 3 个、中排 2 个、下排 3 个，一共八个击打区。先把它们一个个对应到 3D 鼓组上，再看演奏时它们在哪条鼓轨。' },
+    { ...STEPS[1], eyebrow: 'STEP 2 / 4 · 一一对应' },
+    { ...STEPS[2], eyebrow: 'STEP 3 / 4 · 合并记住', text: '八块图案归位后会依次亮起。亮完后，点图案可以再听一次；下一步把它们排到演奏的鼓轨上。', next: '下一步 · 对应鼓轨' },
+    { eyebrow: 'STEP 4 / 4 · 对应鼓轨', title: '八个鼓区，排成八条鼓轨。',
+      text: '演奏时音符顺着鼓轨落下，落到白线时敲它的鼓区。鼓轨从左到右，就是鼓垫上、中、下三排从左往右读。', next: '开始演奏' },
+  ];
+  // Step 4: the order the waiting notes take, most used first.
+  const LANE_ORDER = ['kick', 'hat', 'snare', 'crash', 'tomHi', 'ride', 'tomMid', 'tomLo'];
+  const ROAD_FAR = 1.45, ROAD_TRAVEL = 1.3;   // the road's perspective (app.js drawChart) and a note's fall in seconds
   // Where the name pill sits around its piece, so that the eight labels do not cover each other.
   const SIDE = { ride: 'right', tomHi: 'up', crash: 'left', tomMid: 'up', snare: 'right', tomLo: 'right', kick: 'down', hat: 'left' };
   const PHONE_SIDE = { ...SIDE, hat: 'up', ride: 'up', tomMid: 'right', tomLo: 'up' };
@@ -65,7 +83,12 @@
     open: false, step: 0, root: null, canvas: null, card: null, layer: null,
     eyebrow: null, title: null, text: null, noteEl: null, next: null, back: null, steps: [],
     chips: [], raf: 0, audio: undefined, sweepTimer: 0, opener: null,
+    // play mode: mode 'play', its options, the road canvas, the step-4 state (lane), the status and tip lines
+    mode: 'free', play: null, road: null, lane: null, judgeEl: null, songEl: null, statusEl: null, skip: null, brand: null, closeEl: null,
   };
+  const playing = () => G.mode === 'play';
+  const steps = () => (playing() ? PLAY_STEPS : STEPS);
+  const lastStep = () => steps().length;
   // K: the 3D scene while it is loaded; false once it is known not to work here.
   let K = null;
   let noteText = '';
@@ -84,6 +107,8 @@
     root.innerHTML = `
       <canvas class="dg-canvas" aria-hidden="true"></canvas>
       <div class="dg-veil" aria-hidden="true"></div>
+      <canvas class="dg-road" aria-hidden="true"></canvas>
+      <div class="dg-judge" role="status" aria-live="polite"></div>
       <svg class="dg-ink-filter" width="0" height="0" aria-hidden="true"><defs>
         <filter id="dg-print" color-interpolation-filters="sRGB">
           <feColorMatrix type="matrix" values="1 0 0 0 0   0 1 0 0 0   0 0 1 0 0   0 0 2 0 -0.04"/>
@@ -97,7 +122,7 @@
       <header class="dg-top">
         <div class="dg-brand"><b>JQTempo</b><span>鼓位引导</span></div>
         <ol class="dg-progress" aria-label="引导进度">
-          ${['认识鼓垫', '对应鼓位', '记住鼓点'].map((t, i) => `<li data-step="${i + 1}"><i>0${i + 1}</i><span>${t}</span></li>`).join('')}
+          ${['认识鼓垫', '对应鼓位', '记住鼓点', '对应鼓轨'].map((t, i) => `<li data-step="${i + 1}"${i === 3 ? ' hidden' : ''}><i>0${i + 1}</i><span>${t}</span></li>`).join('')}
         </ol>
         <button type="button" class="dg-x" data-dg="close" aria-label="关闭引导">✕</button>
       </header>
@@ -105,6 +130,8 @@
         <p class="dg-eyebrow"></p>
         <h2 id="dg-title" tabindex="-1"></h2>
         <p class="dg-text"></p>
+        <p class="dg-song"></p>
+        <p class="dg-status"></p>
         <p class="dg-note"></p>
       </div>
       <footer class="dg-foot">
@@ -127,6 +154,13 @@
       next: root.querySelector('.dg-next'),
       back: root.querySelector('.dg-back'),
       steps: [...root.querySelectorAll('.dg-progress li')],
+      road: root.querySelector('.dg-road'),
+      judgeEl: root.querySelector('.dg-judge'),
+      songEl: root.querySelector('.dg-song'),
+      statusEl: root.querySelector('.dg-status'),
+      skip: root.querySelector('.dg-skip'),
+      brand: root.querySelector('.dg-brand span'),
+      closeEl: root.querySelector('.dg-x'),
     });
     noteText = '';
 
@@ -138,7 +172,7 @@
       el.style.setProperty('--c', pad.color);
       el.innerHTML = `<div class="dg-tile">${art}</div>
         <span class="dg-dot"></span>
-        <button type="button" class="dg-pill" aria-label="试听${pad.name}"><span class="dg-pattern">${art}</span><b>${pad.name}</b><i>${pad.short}</i></button>`;
+        <button type="button" class="dg-pill" aria-label="试听${pad.name}"><span class="dg-pattern">${art}</span><b>${pad.name}</b><i>${pad.short}</i><kbd>${pad.key}</kbd></button>`;
       G.layer.appendChild(el);
       const chip = {
         pad, el, tileEl: el.querySelector('.dg-tile'), patternEl: el.querySelector('.dg-pattern'),
@@ -147,7 +181,7 @@
         x: 0, y: 0, w: 0, h: 0, mode: 'idle', fly: null, land: null, anims: [],
         tA: 0, tS: 1, pA: 0, dA: 0, litTimer: 0,
       };
-      chip.pillEl.addEventListener('click', () => { if (G.open && canAudition()) lit(pad, 0.9, true); });
+      chip.pillEl.addEventListener('click', () => { if (G.open) strike(pad, 0.9, { fromInput: true }); });
       return chip;
     });
 
@@ -158,7 +192,7 @@
         ensureAudio();
         nextStep();
       } else if (b.dataset.dg === 'back') setStep(G.step - 1);
-      else close();
+      else close(playing() ? b.dataset.dg : undefined);   // play mode: 'close' (✕) or 'skip'
     });
     window.addEventListener('resize', () => { if (G.open) resize(); });
   }
@@ -171,8 +205,16 @@
   // ==================== steps ====================
 
   function nextStep() {
-    if (G.step < 3) setStep(G.step + 1);
-    else if (G.root.dataset.phase === 'ready') close('complete');
+    if (G.step < lastStep()) setStep(G.step + 1);
+    else if (G.root.dataset.phase === 'ready') close(!playing() ? 'complete' : G.play.opts.mode === 'review' ? 'done' : 'start');
+  }
+
+  // A key, a tap on a pattern or a hit of the sensor drum (play mode). Step 4 judges it against the
+  // waiting note; before that it sounds and lights its zone where trying a zone is allowed.
+  function strike(pad, v, { fromInput = false, silent = false, at, anyStep = false } = {}) {
+    if (!G.open) return;
+    if (G.step === 4) { laneStrike(pad, v, at, silent, fromInput); return; }
+    if ((anyStep && G.step === 1) || canAudition()) lit(pad, v, fromInput, 640, silent);
   }
 
   function canAudition() {
@@ -188,38 +230,49 @@
   }
 
   function setStep(n, instant) {
-    n = clamp(n, 1, 3);
+    n = clamp(n, 1, lastStep());
     const prev = G.step;
     // Read what the player can see before the step change hides the instrument markers.
-    const origins = n === 3 ? G.chips.map((c) => {
+    const origins = n >= 3 ? G.chips.map((c) => {
+      // On the mat or under the lanes the chip itself is where the pattern is.
+      if (prev >= 3 && c.w) return { x: c.x, y: c.y, w: c.w, h: c.h };
       const r = (c.tA > c.pA ? c.tileEl : c.patternEl).getBoundingClientRect();
       // A rapid double tap can advance before the first outgoing animation has painted.
       const center = c.tA === 0 && c.pA === 0 ? padPoint(c.pad) : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       return { x: center.x, y: center.y, w: r.width, h: r.height };
     }) : null;
     clearHighlights();
+    G.lane = null;
     G.step = n;
-    const s = STEPS[n - 1];
+    const s = steps()[n - 1];
     G.eyebrow.textContent = s.eyebrow;
     G.title.textContent = s.title;
     G.text.textContent = s.text;
-    G.next.disabled = n === 3;
-    G.next.textContent = s.next;
+    G.next.disabled = n >= 3;
+    G.next.textContent = playing() && n === lastStep() && G.play.opts.mode === 'review' ? '回到演奏' : s.next;
+    G.next.classList.remove('ready');
     G.back.hidden = n === 1;
+    G.songEl.textContent = n === 4 ? G.play.song : '';
+    G.statusEl.textContent = '';
+    G.statusEl.classList.remove('done');
+    G.judgeEl.className = 'dg-judge';
+    G.judgeEl.textContent = '';
     G.steps.forEach((li, i) => {
       li.classList.toggle('on', i === n - 1);
       li.classList.toggle('done', i < n - 1);
     });
     G.root.classList.toggle('merge', n === 3);
     G.root.classList.toggle('mapping', n === 2);
-    G.root.dataset.phase = n === 3 ? 'returning' : '';
+    G.root.classList.toggle('lanes', n === 4);
+    G.root.dataset.phase = n === 3 ? 'returning' : n === 4 ? 'lanes' : '';
     for (const c of G.chips) {
       c.pw = 0;
       c.pillEl.disabled = n !== 2;
     }
     const source = G.card.getBoundingClientRect();
+    if (n === 4) startLanes(origins);   // before the card moves: the road takes the room the card leaves
     placeCard(n, instant);
-    moveCamera(n, instant);
+    if (n < 4) moveCamera(n, instant);
 
     if (n === 1) {
       G.chips.forEach((c) => {
@@ -249,13 +302,15 @@
         anim(c, 'pA', 1, 280, 970 + 55 * i);
         c.land = () => lit(c.pad, 0.75);
       });
-    } else {
+    } else if (n === 3) {
       const now = performance.now();
       G.chips.forEach((c, i) => {
         c.anims = []; c.land = null; c.mode = 'mat';
         c.tA = 1; c.tS = 1; c.dA = 0; c.pA = 0;
         c.fly = { from: origins[i], at: now + dur(60 * i), ms: dur(1050) };
       });
+      G.title.focus({ preventScroll: true });
+    } else {
       G.title.focus({ preventScroll: true });
     }
   }
@@ -296,6 +351,13 @@
         w = Math.round(Math.min(600, vw * 0.46));
         left = Math.round((vw - w) / 2);
         top = Math.round(Math.max(92, (vh - w * ratio) / 2 - 26));
+      } else if (n === 4) {
+        // Step 4: the mat at the top left, above the words, the road beside it.
+        top = 96;
+        const room = G.copy.getBoundingClientRect().top - 18 - top;
+        w = Math.round(clamp(Math.min(440, vw * 0.36, room / ratio), 180, 440));
+        left = Math.round(vw * 0.05);
+        opacity = 0.92;
       } else {
         w = Math.round(Math.min(520, vw * 0.38));
         left = Math.round(vw - w - Math.max(44, vw * 0.045));
@@ -304,10 +366,10 @@
       }
     } else {
       w = Math.round(vw * 0.88);
-      if (n === 3) w = Math.min(w, Math.round(Math.max(100, vh - 190) / ratio));
+      if (n >= 3) w = Math.min(w, Math.round(Math.max(100, vh - 190) / ratio));
       left = Math.round((vw - w) / 2);
-      top = n === 3 ? Math.round(Math.max(76, vh * 0.1)) : Math.round(Math.max(76, (vh - w * ratio) / 2 - 46));
-      if (n === 2) opacity = 0;
+      top = n >= 3 ? Math.round(Math.max(76, vh * 0.1)) : Math.round(Math.max(76, (vh - w * ratio) / 2 - 46));
+      if (n === 2 || n === 4) opacity = 0;   // a phone has room for the road alone
     }
     if (instant) G.card.style.transition = 'none';
     Object.assign(G.card.style, { width: w + 'px', left: left + 'px', top: top + 'px', opacity: String(opacity) });
@@ -360,6 +422,7 @@
 
   function updateChips(now) {
     const card = G.step === 3 ? G.card.getBoundingClientRect() : null;
+    const lanes = G.step === 4 && !!G.lane;
     for (const c of G.chips) {
       if (c.anims.length) {
         // An animation takes its start value when it starts, so that several queued on one key
@@ -373,21 +436,22 @@
         }
         if (c.anims.some((a) => a.done)) c.anims = c.anims.filter((a) => !a.done);
       }
-      const t = card ? cropRect(c.pad, card) : c.mode === 'pad' ? padPoint(c.pad) : null;
+      const t = card ? cropRect(c.pad, card) : lanes ? lanePoint(c.pad) : c.mode === 'pad' ? padPoint(c.pad) : null;
+      const sized = card || lanes;   // a target with a size: the zone on the mat, or its slot under a lane
       if (c.fly) {
         const k = clamp((now - c.fly.at) / c.fly.ms, 0, 1);
         if (t) {
           const e = ease(k);
           c.x = c.fly.from.x + (t.x - c.fly.from.x) * e;
           c.y = c.fly.from.y + (t.y - c.fly.from.y) * e;
-          if (card) sizeChip(c, c.fly.from.w + (t.w - c.fly.from.w) * e, c.fly.from.h + (t.h - c.fly.from.h) * e);
+          if (sized) sizeChip(c, c.fly.from.w + (t.w - c.fly.from.w) * e, c.fly.from.h + (t.h - c.fly.from.h) * e);
         }
         if (k >= 1) {
           c.fly = null;
           const land = c.land; c.land = null;
           if (land) land();
         }
-      } else if (card) {
+      } else if (sized) {
         c.x = t.x; c.y = t.y;
         if (c.w !== t.w || c.h !== t.h) sizeChip(c, t.w, t.h);
       } else if (t) {
@@ -407,12 +471,13 @@
 
   // ==================== light and sound ====================
 
-  function lit(padOrId, v, fromInput = false, flashDuration = 640) {
+  // silent: the hit has already been heard (the sensor drum played it itself).
+  function lit(padOrId, v, fromInput = false, flashDuration = 640, silent = false) {
     const pad = typeof padOrId === 'string' ? PADS.find((p) => p.id === padOrId) : padOrId;
     if (!pad) return;
     const now = performance.now();
     if (K && K.pads[pad.id]) spot(pad.id, v, now);
-    hitSound(pad, 0.5 + v * 0.4, fromInput);
+    if (!silent) hitSound(pad, 0.5 + v * 0.4, fromInput);
     flashChip(pad, flashDuration);
   }
 
@@ -436,6 +501,8 @@
   }
 
   function hitSound(pad, v, fromInput = false) {
+    // Play mode sounds through the app's own drum kit, already unlocked by 开始演奏 or the game.
+    if (playing()) { G.play.opts.sound?.(pad.id, v); return; }
     const unlocking = fromInput ? ensureAudio() : null;
     if (G.audio?.ready) G.audio.hit(pad.id, v);
     else if (unlocking) {
@@ -848,9 +915,10 @@
   }
 
   // The free page borrows the guide's canvas, kit and hit effects. Only its current owner renders.
+  // flight: the camera's way from the guide to the free page's shot ({at, ms, from, to}), while it lasts.
   const free = {
     root: null, buttons: [], status: null, resize: null, onStrike: null,
-    raf: 0, animateUntil: 0, releaseTimer: 0, width: 0, height: 0,
+    raf: 0, animateUntil: 0, releaseTimer: 0, width: 0, height: 0, flight: null, fadeTimer: 0,
   };
 
   function freeFallback() {
@@ -864,6 +932,7 @@
     cancelAnimationFrame(free.raf);
     free.raf = 0;
     free.width = 0;
+    endFreeFlight();
     free.root?.classList.remove('has3d');
     if (G.canvas.parentElement !== G.root) G.root.prepend(G.canvas);
     if (K) {
@@ -877,6 +946,7 @@
   function drawFreeScene(now) {
     free.raf = 0;
     if (!free.root || G.open || !K || !free.width) return;
+    stepFreeFlight(now);
     update3D(now, free.width, free.height);
     K.renderer.render(K.scene, K.camera);
     for (const button of free.buttons) {
@@ -884,7 +954,7 @@
       button.style.setProperty('--x', Math.round(point.x) + 'px');
       button.style.setProperty('--y', Math.round(point.y) + 'px');
     }
-    if (now < free.animateUntil) free.raf = requestAnimationFrame(drawFreeScene);
+    if (now < free.animateUntil || free.flight) free.raf = requestAnimationFrame(drawFreeScene);
   }
 
   // Framing the instruments and stands (excluding the rug and floor) keeps every playable
@@ -909,6 +979,78 @@
     return K.freeFrame;
   }
 
+  // The free page's shot for a stage of width × height: where the camera stands and looks, its field of view, the
+  // view offset that keeps the kit clear of the top bar and the status line, and the fog behind it.
+  function freePose(width, height) {
+    const portrait = width <= 640 && width < height;
+    // Use a consistent horizontal field of view for the oblique shot across phones.
+    const fov = portrait ? 360 / Math.PI * Math.atan(Math.tan(7.5 * Math.PI / 180) / (width / height)) : 39;
+    const bar = free.root.parentElement.querySelector('.free-stage-bar');
+    const status = free.root.parentElement.querySelector('.free-stage-hit');
+    const top = Math.min(height / 3, (bar?.offsetHeight || 0) + 6);
+    const bottom = Math.min(height / 5, status ? height - status.offsetTop + 4 : 12);
+    const style = getComputedStyle(bar || free.root);
+    const left = Math.max(10, parseFloat(style.paddingLeft) || 0), right = Math.max(10, parseFloat(style.paddingRight) || 0);
+    const tan = Math.tan(fov * Math.PI / 360);
+    const tanX = tan * (width - left - right) / height;
+    const tanY = tan * (height - top - bottom) / height;
+    const { target, direction, corners } = freeCameraFrame(portrait);
+    let distance = 0;
+    for (const p of corners) distance = Math.max(distance, p.z + Math.abs(p.x) / tanX, p.z + Math.abs(p.y) / tanY);
+    return {
+      pos: target.clone().addScaledVector(direction, distance), target: target.clone(), fov,
+      offsetX: (right - left) / 2, offsetY: (bottom - top) / 2,
+      fogNear: Math.max(4.2, distance + 1), fogFar: Math.max(10.5, distance + 7),
+    };
+  }
+
+  // The same description of wherever the camera is now (the guide has no view offset).
+  function currentPose() {
+    const view = K.camera.view?.enabled ? K.camera.view : { offsetX: 0, offsetY: 0 };
+    return {
+      pos: K.camera.position.clone(), target: K.controls.target.clone(), fov: K.camera.fov,
+      offsetX: view.offsetX, offsetY: view.offsetY, fogNear: K.scene.fog.near, fogFar: K.scene.fog.far,
+    };
+  }
+
+  // k: 0 is pose a, 1 is pose b.
+  function applyPose(a, b = a, k = 1) {
+    const mix = (x, y) => x + (y - x) * k;
+    K.controls.target.lerpVectors(a.target, b.target, k);
+    K.camera.position.lerpVectors(a.pos, b.pos, k);
+    K.camera.lookAt(K.controls.target);
+    K.camera.fov = mix(a.fov, b.fov);
+    K.camera.setViewOffset(free.width, free.height, mix(a.offsetX, b.offsetX), mix(a.offsetY, b.offsetY), free.width, free.height);
+    K.camera.updateMatrixWorld();
+    K.scene.fog.near = mix(a.fogNear, b.fogNear);
+    K.scene.fog.far = mix(a.fogFar, b.fogFar);
+  }
+
+  // After 开始演奏 the camera flies on from the guide's last shot to the free page's (see close()).
+  function stepFreeFlight(now) {
+    const f = free.flight;
+    if (!f) return;
+    if (!f.to) { endFreeFlight(); return; }   // no stage to fly to: leave the camera where the guide left it
+    const k = clamp((now - f.at) / f.ms, 0, 1);
+    applyPose(f.from, f.to, ease(k));
+    if (k >= 1) endFreeFlight();
+  }
+
+  // from: the guide's last shot. Where it lands is set once the free stage has its size (sizeFreeCanvas).
+  function startFreeFlight(from) {
+    endFreeFlight();
+    free.flight = { at: performance.now(), ms: dur(1400), from, to: null };
+    free.root.parentElement.classList.add('from-guide');
+    // Also ends a flight that never got a frame (a stage with no size yet).
+    free.fadeTimer = setTimeout(endFreeFlight, free.flight.ms + 500);
+  }
+
+  function endFreeFlight() {
+    free.flight = null;
+    clearTimeout(free.fadeTimer);
+    free.root?.parentElement?.classList.remove('from-guide');
+  }
+
   function sizeFreeCanvas() {
     if (!free.root || G.open || !K || !K.ready) return;
     const width = free.root.clientWidth, height = free.root.clientHeight;
@@ -916,28 +1058,10 @@
     free.width = width; free.height = height;
     K.renderer.setSize(width, height, false);
     K.camera.aspect = width / height;
-    const portrait = width <= 640 && width < height;
-    // Use a consistent horizontal field of view for the oblique shot across phones.
-    K.camera.fov = portrait ? 360 / Math.PI * Math.atan(Math.tan(7.5 * Math.PI / 180) / K.camera.aspect) : 39;
-    const bar = free.root.parentElement.querySelector('.free-stage-bar');
-    const status = free.root.parentElement.querySelector('.free-stage-hit');
-    const top = Math.min(height / 3, (bar?.offsetHeight || 0) + 6);
-    const bottom = Math.min(height / 5, status ? height - status.offsetTop + 4 : 12);
-    const style = getComputedStyle(bar || free.root);
-    const left = Math.max(10, parseFloat(style.paddingLeft) || 0), right = Math.max(10, parseFloat(style.paddingRight) || 0);
-    const tan = Math.tan(K.camera.fov * Math.PI / 360);
-    const tanX = tan * (width - left - right) / height;
-    const tanY = tan * (height - top - bottom) / height;
-    const { target, direction, corners } = freeCameraFrame(portrait);
-    let distance = 0;
-    for (const p of corners) distance = Math.max(distance, p.z + Math.abs(p.x) / tanX, p.z + Math.abs(p.y) / tanY);
-    K.scene.fog.near = Math.max(4.2, distance + 1);
-    K.scene.fog.far = Math.max(10.5, distance + 7);
-    K.controls.target.copy(target);
-    K.camera.position.copy(target).addScaledVector(direction, distance);
-    K.camera.lookAt(K.controls.target);
-    K.camera.setViewOffset(width, height, (right - left) / 2, (bottom - top) / 2, width, height);
-    K.camera.updateMatrixWorld();
+    const pose = freePose(width, height);
+    // During the flight from the guide a new size only moves where it lands.
+    if (free.flight) free.flight.to = pose;
+    else applyPose(pose);
     cancelAnimationFrame(free.raf);
     drawFreeScene(performance.now());
   }
@@ -1011,6 +1135,7 @@
 
   function unmountFree() {
     if (!free.root) return;
+    endFreeFlight();
     free.resize.disconnect();
     free.root.removeEventListener('pointerdown', strikeFreeSurface);
     free.root.classList.remove('has3d');
@@ -1069,7 +1194,7 @@
     G.opener = document.activeElement;
     document.body.classList.add('guide-open');
     G.root.hidden = false;
-    G.root.classList.remove('shown');
+    G.root.classList.remove('shown', 'handoff');
     requestAnimationFrame(() => { if (G.open) G.root.classList.add('shown'); });
     G.root.classList.toggle('has3d', !!(K && K.ready));
     note(noteText);
@@ -1082,10 +1207,14 @@
 
   function close(reason = 'skip') {
     if (!G.open) return;
+    // 开始演奏 does not cut to the free page: the kit stays on screen and the camera flies on from the guide's shot
+    // to the free page's, while the guide's mat, words and buttons fade around it (guide.css .handoff, .from-guide).
+    const flyFrom = reason === 'complete' && K && K.ready && free.root ? currentPose() : null;
     G.open = false;
     G.step = 0;
     clearHighlights();
     cancelAnimationFrame(G.raf);
+    G.root.classList.toggle('handoff', !!flyFrom);
     G.root.classList.remove('shown');
     document.body.classList.remove('guide-open');
     const root = G.root;
@@ -1096,6 +1225,7 @@
       opener?.focus({ preventScroll: true });
     }
     G.opener = null;
+    if (flyFrom) startFreeFlight(flyFrom);
     activateFreeCanvas();
     releaseSceneWhenUnused();
     window.dispatchEvent(new CustomEvent('beatlab:guide-closed', { detail: { reason } }));

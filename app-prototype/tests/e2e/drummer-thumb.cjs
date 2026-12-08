@@ -92,7 +92,9 @@ function inspectThumbs() {
         const stick = sticks[side];
         stick.updateWorldMatrix(true, true);
         if (!initial[side]) initial[side] = { angles, shaft: stick.quaternion.clone() };
-        if (stickYaw === 0 && stick.quaternion.angleTo(initial[side].shaft) < 1) {
+        // On the head the shaft points at the drum, so the strike decides its direction and the
+        // 鼓棒 angles only shape the resting pose.
+        if (phase === 'ready' && stickYaw === 0 && stick.quaternion.angleTo(initial[side].shaft) < 1) {
           throw new Error('Expected the shaft to turn at ' + describe);
         }
         if (angles.some((q, i) => q.angleTo(initial[side].angles[i]) > 1e-5)) {

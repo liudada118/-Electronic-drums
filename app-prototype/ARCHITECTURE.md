@@ -4,7 +4,7 @@
 
 ## 1. 项目概述与技术栈
 
-本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖原创短节奏跟练、整曲演奏、六项闯关、自由演奏及本机记录。公开曲库包含 6 首原创短节奏和 2 首 CC BY 4.0 完整配乐。两首配乐均支持带鼓点提示的跟练和自由跟打。当前除了键盘和触控，也可以接传感器鼓演奏：USB 串口（本机服务或浏览器直连）和蓝牙（FFF0/FFF1 通知）都已接进页面；实机延迟与听感尚未验收。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
+本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖原创短节奏跟练、整曲演奏、闯关课程（五章 25 关，按顺序解锁）、自由演奏及本机记录。公开曲库包含 6 首原创短节奏和 2 首 CC BY 4.0 完整配乐。两首配乐均支持带鼓点提示的跟练和自由跟打。当前除了键盘和触控，也可以接传感器鼓演奏：USB 串口（本机服务或浏览器直连）和蓝牙（FFF0/FFF1 通知）都已接进页面；实机延迟与听感尚未验收。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
 
 使用原生 HTML、CSS、JavaScript，无框架、打包步骤或 npm 运行依赖；`serve.py` 使用 Python 标准库提供本机页面与 MP3 字节范围响应。Canvas 2D 绘制谱面，Web Audio 在本机合成声音，`localStorage` 保存少量用户记录。独立的 HIFIVE 本机联调台使用 8766 端口，由开发人员单独访问。原型本身没有数据库；账号和云端的练习记录由独立的账号服务（`../account-service`，本机 8767 端口）提供，只有用户登录之后页面才会访问它。
 
@@ -31,6 +31,8 @@ app-prototype/
 ├── app.js                页面、来源切换、交互、会话和持久化
 ├── audio.js              BeatAudio 鼓声引擎：八个鼓，原声采样与合成
 ├── engine.js             BeatEngine 谱面生成与判定
+├── course-data.js        BeatCourse：闯关课程表（五章 25 关）、后 19 关的谱面、完成与顺序解锁规则
+├── course.css            闯关课程页：章节、进度条、当前关与未解锁关卡的样式
 ├── drum-sensor.js        BeatSensor：传感器鼓的分帧、点位与八个鼓区、数据处理、击打识别（不依赖浏览器）
 ├── drum-input.js         BeatDrumInput：用 Web Serial 读鼓的串口，连接与调试面板，把击打交给 BeatLab.receiveHit
 ├── drum-bluetooth.js     BeatBluetooth：Web Bluetooth 读鼓的通知，解出 M2P2 记录并还原 UART 帧
@@ -40,16 +42,20 @@ app-prototype/
 ├── stage-theme.css       夜场舞台风主题：配色、字体、光效，最后加载，覆盖前面各样式表的视觉部分
 ├── play-guide.js         BeatPlayGuide：第一次跟练开始前、以及演奏中点 ⓘ 时出现的「演奏指导」
 ├── play-guide.css        演奏指导的样式（版式同鼓位引导，颜色同夜场舞台风）
+├── works.js              BeatWorks：一次演奏留下的作品数据、回放用的逐击记录与「软件老师」的读法（不依赖页面）
+├── works.css             「我的」页的作品列表与一个作品的回放页样式
 ├── assets/fonts/         主题用的 Outfit 字体（拉丁字符子集）与其 SIL OFL 1.1 许可
 ├── assets/cover-*.svg    六张原创曲库封面
 ├── assets/music/        两首官方原始 MP3 与 sources.json 来源/哈希记录
 ├── assets/drums/        原声鼓组的八个 WAV 采样、ATTRIBUTION.txt 署名和鼓位引导的实物垫子图 drums-face.webp
 ├── tests/engine.test.cjs 谱面生成与判定引擎测试
+├── tests/course.test.cjs 课程表、每关谱面能否用两只手敲出、完成与解锁规则的测试
 ├── tests/full-track-charts.test.cjs 鼓点编排、MP3 帧数校验
 ├── tests/drum-sensor.test.cjs 传感器鼓的分帧、数据处理、击打识别测试，含一段真鼓的数据
 ├── tests/bluetooth-m2p2.test.cjs M2P2 解码、PackBits、CRC 与蓝牙客户端测试，不需要浏览器
 ├── tests/fixtures/drum-pc-idle.bin 真鼓 1.2 秒的原始串口数据（2026-11-17 在电脑上抓取，无人敲击）
 ├── tests/account.test.cjs 账号模块测试：服务地址、存储键的切换、同步与数据清洗（不需要浏览器）
+├── tests/works.test.cjs  作品数据的编码、校验、逐小节统计与保留规则测试
 ├── tests/e2e/            浏览器检查、预览服务检查、鼓声与音乐对齐的测量脚本（需 Playwright）
 ├── preview-*.png         界面预览快照，不参与运行
 ├── official-preview-verification.json 18 首官方试听实测记录
@@ -85,13 +91,19 @@ flowchart LR
 
 ### app.js
 
-`app.js` 定义 6 首原创短节奏和 6 个闯关练习，同时维护曲库筛选、收藏、音量、音色、模拟力度、输入开关及演奏和录制状态。
+`app.js` 定义 6 首原创短节奏（闯关课程表在 `course-data.js`），同时维护曲库筛选、收藏、音量、音色、模拟力度、输入开关及演奏和录制状态。
 
 原创曲库支持搜索和收藏。`state.favorites` 保存收藏的曲目 ID，收藏计数只包括当前列表中的曲目。
 
 `openItem()` 将选中的原创短节奏、闯关或带谱整曲传入演奏设置。用户选好难度和速度后，可听示范或开始跟练。
 
-**演奏前的两步提醒。** 能演奏的曲目（原创示范短曲、整曲鼓点跟练、闯关练习，包括从「我的记录」再玩）在打开演奏设置之前，`openItem()` 先问 `playPrompt()`：有账号服务而没有登录，显示登录提醒（「去登录」/「游客继续」）；这台浏览器能连接传感器鼓而鼓没有连上，显示连接提醒（「去连接设备」/「先用键盘 / 触控玩」）。两步都只是提醒：点第二个按钮就继续，不登录、不连鼓照样能演奏；只要条件还在，每次打开曲目都会再出现，没有“不再提示”。自由演奏和整曲自由跟打不提醒；已经开始的演奏里“再来一次”“听示范”“以更慢速度再练”也不提醒。没有账号服务时（安卓应用里、直接打开文件时）没有登录提醒；浏览器连不了鼓时（没有 Web Serial 和 Web Bluetooth，或在安卓应用里由原生模块连鼓、页面不知道连接状态）没有连接提醒。
+**闯关课程。** 闯关练习页按 `course-data.js` 的课程表分章显示：第 1 章「找到节奏」是原来的六关，后面是「八分音符」「十六分音符」「三连音与摇摆」「律动与风格」，共五章 25 关。进阶顺序（四分 → 八分 → 十六分 → 三连音与 Shuffle → 四踩、切分与风格）对照过国内考级教材（中国音乐学院、《爵士鼓考级教程》）、Rockschool 分级和 Drumeo / Melodics 的入门路径，谱面和文字都是原创，不转录任何教材。这些体系里的单跳、双跳、复合跳、开合踩镲和手脚配合不在课程里：鼓垫只报鼓区和力度，分不出左右手，也没有踏板与开合状态。一关得分达到 60 算完成，并解锁下一关；每章第一关要等上一章全部完成；已完成的关卡随时可以重练。只有解锁的关卡带 `data-lesson`；未解锁的带 `data-lesson-locked`，点它只提示先完成哪一关；页面顶部的「继续闯关」按钮带 `data-lesson-next`。完成情况取两处的并集：练习记录里达到 60 分的闯关记录，以及本机的完成清单（`beatlab-lessons-passed`，见第 4 节）。后者是因为练习记录只留最近 30 条，练多了前面的完成记录会被挤掉；它只在本机，不上传账号服务。成绩保存时（存本地或上榜，离开结果页默认存本地）记下完成；选「放弃」不算。闯关结果达到 60 分时，结果页的主按钮换成「下一关」：先按存本地结算这次成绩，再打开下一关的设置。
+
+**我的：作品、记录与回放。** 导航里原来的「我的记录」改为「我的」页（`historyHTML()`）：上方是这台设备上的身份（登录后是昵称与账号 ID）和作品、练习次数、活跃天数；下面三个标签「我的作品」「练习记录」「我的下载」。练习记录仍是原来最近 30 条（`beatlab-history`）；「我的作品」来自每次结算时 `saveResultLocal()` 另外写下的 `beatlab-works`（见下文 works.js），两者用同一个 id，所以练习记录旁的耳机按钮能打开这一遍的回放。「我的下载」只是说明：离线缓存需要音乐方的授权（协议补充事项 D13），在谈定之前不提供。
+
+**一个作品与「软件老师」。** 点开作品是 `workHTML()` 的回放页：加载歌曲，按记录的每一击合成鼓声，画出每一击相对拍点的早晚，并按小节给出命中率。`takeTeacher()` 用 `BeatWorks.analyze()` 的结果写三行以内的中文点评：整体偏早或偏晚、最需要练的小节与原因、最不准的鼓区，或者与同一首歌、同一难度和速度的上一遍比较。作品只保存击打事件（时间、鼓区、力度、判定、早晚毫秒）与小节线，不含歌曲录音；回放时歌曲仍然在线取自已有的音源，鼓声现场合成，没有音频导出或渲染。
+
+**演奏前的两步提醒。** 能演奏的曲目（原创示范短曲、整曲鼓点跟练、闯关练习，包括从「我的」页的记录或作品再玩）在打开演奏设置之前，`openItem()` 先问 `playPrompt()`：有账号服务而没有登录，显示登录提醒（「去登录」/「游客继续」）；这台浏览器能连接传感器鼓而鼓没有连上，显示连接提醒（「去连接设备」/「先用键盘 / 触控玩」）。两步都只是提醒：点第二个按钮就继续，不登录、不连鼓照样能演奏；只要条件还在，每次打开曲目都会再出现，没有“不再提示”。自由演奏和整曲自由跟打不提醒；已经开始的演奏里“再来一次”“听示范”“以更慢速度再练”也不提醒。没有账号服务时（安卓应用里、直接打开文件时）没有登录提醒；浏览器连不了鼓时（没有 Web Serial 和 Web Bluetooth，或在安卓应用里由原生模块连鼓、页面不知道连接状态）没有连接提醒。
 
 「去登录」打开账号弹窗，「去连接设备」打开传感器面板。这两个弹窗属于各自的模块，`app.js` 只在它们关闭时（`<dialog>` 的 `close` 事件，按 `account-dialog`、`sensor-panel` 两个 id 找到）对同一首曲目重新走一遍 `openItem()`：已登录或已连上就往下走，否则回到刚才的提醒。提醒弹窗每一步都重新打开，所以双击按钮时落在下一个弹窗上的第二下同样会被忽略（弹窗打开后 0.4 秒内、同一位置的点击不算）。显示提醒本身不访问账号服务。
 
@@ -229,6 +241,8 @@ flowchart LR
 
 `BeatEngine.createChart(options)` 根据 BPM、小节数、难度、节奏类型或练习类型生成 `{ notes, duration }`。音符结构为 `{ id, pad, time, velocity }`，时间单位为秒；鼓区取 `kick / snare / hat / tomHi / tomMid / tomLo / crash / ride`（`BeatEngine.PADS`），其他名称（包括四鼓版本的 `tom`）一律丢弃。六首示范短曲在底鼓、军鼓之外各有分工：安静的两种风格（jazz、lofi）用叮叮镲计拍、不用碎音镲，其余用踩镲计拍并在每四小节的第一拍加碎音镲；入门谱里碎音镲顶替那一拍的底鼓，保持一次只敲一个鼓，进阶谱里碎音镲顶替那一拍的计拍镲，保持最多两个鼓同时敲。“加花”练习依次敲军鼓和高、中、低三个通鼓。
 
+`BeatEngine.createLessonChart(steps, options)` 为课程里写好谱面的关卡生成同样结构的谱面：`steps` 是 `[从第一拍起的拍位置, 鼓区, 强弱]`（拍位置可以是三分之一拍，三连音和 Shuffle 用到）（由 `BeatCourse.notesFor(关卡, 难度, 小节数)` 展开），按 `options.bpm` 换成秒，超出 `bars` 小节、鼓区不认识或重复的提示丢弃。第 1 章的六关仍由 `createChart` 按 lesson id 生成。
+
 `BeatEngine.createSongChart(spec, options)` 为完整歌曲生成同样结构的谱面，另外返回 `beat`、`gridOffset`、`beatsPerBar` 供画面画小节线。它按小节把编配里的节奏型铺到录音的节拍网格上，丢弃 `lastEvent` 之后的提示，对缺失或写错的数据返回空谱面而不抛错。编配带 `tempo` 时按分段速度和各小节的拍数排小节，并返回 `beatTimes`、`barBeats`；`tempo` 里写错的行被忽略，一行可用的都没有时按恒定速度处理。`BeatEngine.beatTime(chart, n)`、`beatIndex(chart, 秒)`、`startsBar(chart, n)` 在拍序号和时刻之间换算，两种谱面通用。
 
 `createJudge(notes, options)` 提供 `hit()`、`update()`、`stats()` 和 `reset()`。默认 Perfect 窗口为目标时间前后 75 ms，Good 为前后 150 ms；这些是原型判定参数，不是硬件能力指标。
@@ -241,7 +255,7 @@ flowchart LR
 准确率 = 四舍五入(100 × 命中数 ÷ 目标总数)
 ```
 
-无目标时两项均为 0。Perfect 与 Good 在当前总分中权重相同。练习成绩达到 60，列表即显示完成；关卡不强制顺序解锁。
+无目标时两项均为 0。Perfect 与 Good 在当前总分中权重相同。闯关成绩达到 60 即算完成并解锁下一关（见 app.js 一节的「闯关课程」）。
 
 ### 传感器鼓：drum-sensor.js 与 drum-input.js
 
@@ -296,9 +310,9 @@ flowchart LR
 
 账号是可选的。`account.js`（`BeatAccount`）分两部分：`createCore` 管登录状态、存储键和同步，不碰页面，可以在 Node 里测试；`install` 负责右上角的按钮和账号弹窗。账号服务本身在 `../account-service`，它的规则和接口见 [账号服务架构](../account-service/ARCHITECTURE.md)。
 
-**服务在哪里。** 依次取 `window.BEATLAB_ACCOUNT_API`（宿主页面或测试在本脚本运行之前设置）、`index.html` 里的 `<meta name="beatlab-account-api">`；两者都没有时，只有页面是从本机回环地址用 http 打开、并且不在安卓应用里，才使用 `http://127.0.0.1:8767`。地址必须是 https，或者指向本机的 http。地址不从页面的网址里取，免得一条链接就能把登录框指到别人的服务器上。找不到服务时这个模块什么都不做：右上角还是原来的「ME」按钮（跳到「我的记录」），不发任何请求。安卓应用里、直接双击打开 `index.html` 时都是这种情况。
+**服务在哪里。** 依次取 `window.BEATLAB_ACCOUNT_API`（宿主页面或测试在本脚本运行之前设置）、`index.html` 里的 `<meta name="beatlab-account-api">`；两者都没有时，只有页面是从本机回环地址用 http 打开、并且不在安卓应用里，才使用 `http://127.0.0.1:8767`。地址必须是 https，或者指向本机的 http。地址不从页面的网址里取，免得一条链接就能把登录框指到别人的服务器上。找不到服务时这个模块什么都不做：右上角还是原来的「ME」按钮（跳到「我的」），不发任何请求。安卓应用里、直接双击打开 `index.html` 时都是这种情况。
 
-**游客与登录。** 游客不访问账号服务，三项练习记录继续用原来的键（`beatlab-favs`、`beatlab-history`、`beatlab-recording`）。登录之后，`app.js` 的 `readStore` / `saveStore` 通过 `BeatAccount.storageKey()` 把这三个键换成账号自己的键（`beatlab-acct-<账号 ID>-…`）。所以游客记录不会上传，也不会被覆盖或删除，退出登录后原样回来。其他键（如 `beatlab-sensor`）不跟随账号。
+**游客与登录。** 游客不访问账号服务，练习记录、录音和「我的作品」继续用原来的键（`beatlab-favs`、`beatlab-history`、`beatlab-recording`、`beatlab-works`）。登录之后，`app.js` 的 `readStore` / `saveStore` 通过 `BeatAccount.storageKey()` 把这些键换成账号自己的键（`beatlab-acct-<账号 ID>-…`）。所以游客记录不会上传，也不会被覆盖或删除，退出登录后原样回来。其中「我的作品」（`-works`）无论登录与否都只在这台设备上，不上传账号服务；注销账号时一起删除，退出登录时保留，同一账号下次登录还看得到。其他键（如 `beatlab-sensor`）不跟随账号。
 
 **同步。** `saveStore` 写完之后调用 `BeatAccount.dataChanged(key)`：这一项记为待上传，约 0.8 秒后把有改动的项整体上传（`PUT /api/account/data`）。登录、页面加载、恢复联网、页面隔 5 分钟以上重新回到前台时，先上传待上传的项，再取回账号服务里的数据；有待上传改动的项不会被取回的数据覆盖。连不上服务时改动留在本机，待上传的标记保存在 `localStorage` 里，下次连上时补传。两台设备同时改同一项时，后保存的覆盖先保存的，不做合并。从账号服务取回的数据在写入本机之前逐项重建：只留认识的字段，标识和数字按格式核对，不合格式的记录丢弃。
 
@@ -308,7 +322,7 @@ flowchart LR
 
 **`BeatAccount` 的接口。** `configured`、`user`（`{ id, nickname, phone, role, hasPassword }` 或 `null`，其中手机号是打码后的）、`syncState`（`idle` / `pending` / `syncing` / `offline`）、`storageKey(key)`、`dataChanged(key)`、`onChange(fn)`（回调收到原因：`session` / `data` / `profile` / `sync`）、`flush()`、`avatarHTML()`、`open()`、`close()`。
 
-**`app.js` 里与账号有关的有五处。** 打开能演奏的曲目时的登录提醒（见上文 app.js 一节的“演奏前的两步提醒”）；`readStore` / `saveStore` 经 `storageKey` 取键，并在保存后通知账号模块；顶栏按钮改用 `BeatAccount.avatarHTML()`，没有账号服务时退回原来的按钮；「我的记录」页的记录标题改为转义输出（记录现在可能来自账号服务），页面说明和「清空记录」的提示按是否登录措辞；文件末尾注册 `onChange`。
+**`app.js` 里与账号有关的有六处。** 打开能演奏的曲目时的登录提醒（见上文 app.js 一节的“演奏前的两步提醒”）；`readStore` / `saveStore` 经 `storageKey` 取键，并在保存后通知账号模块；顶栏按钮改用 `BeatAccount.avatarHTML()`，没有账号服务时退回原来的按钮；「我的」页的记录标题改为转义输出（记录现在可能来自账号服务），页面说明和「清空记录」的提示按是否登录措辞；文件末尾注册 `onChange`，在其中重新读取作品；退出登录时正在看的作品页停止回放并回到「我的」。
 
 ## 4. 本机数据
 
@@ -317,12 +331,14 @@ flowchart LR
 | `beatlab-favs` | 收藏的曲目 ID 数组。旧版记录可能包含已下架曲目，列表和计数只展示在库的原创曲目 |
 | `beatlab-history` | 最近 30 次完成的非示范会话；包含项目 ID、标题、封面、练习类型、BPM、难度、速度、分数、时长、日期。整曲跟练的项目 ID 为 `full-<歌曲 id>`，其余字段不变 |
 | `beatlab-recording` | 最近一次非空录制：`{ notes: [{ pad, velocity, time }], duration }`；最长 60 秒 |
+| `beatlab-works` / `beatlab-acct-<账号 ID>-works` | 「我的作品」：最近 24 个作品，每个含曲目信息、分数、日期、小节线，以及每一击的「毫秒时间、鼓区序号、力度、判定字母、早晚毫秒」，格式见 `works.js` 的 `valid()`。只在这台设备上，不上传账号服务；注销账号时删除，退出登录时保留 |
 | `beatlab-sensor` | 传感器鼓面板的设置（含连接方式 transport）：是否只接受完整的帧、底噪扣除、灵敏度、连击间隔、波特率、是否自动连接、图上写哪种数值、图是实时还是停在击打瞬间、从哪一面看。只在浏览器里使用，与安卓应用的设置（`beatlab-host`）互不相干 |
 | `beatlab-account` | 登录状态：登录令牌，以及账号的 ID、昵称、打码后的手机号、角色、是否设了密码。退出登录、注销账号或登录失效时删除。不含完整手机号和密码 |
 | `beatlab-acct-<账号 ID>-favorites` / `-history` / `-recording` | 登录后的收藏、成绩和录音，格式与上面三个同名记录相同；与账号服务同步，退出登录时从本机删除 |
+| `beatlab-lessons-passed` / `beatlab-lessons-passed-<账号 ID>` | 闯关课程里完成过的关卡 ID 数组（游客用前者，登录后用带账号 ID 的后者）。只在本机，不上传；「清空记录」不清它，所以清空记录后课程进度保留 |
 | `beatlab-acct-<账号 ID>-dirty` | 还没有成功上传的项的名字；上传成功后删除 |
 
-录制保存击打事件，不采集麦克风，也不保存音频波形；回放按相对时间重新合成。新录制没有击打时保留上一次记录。清空历史仅删除历史，不删除收藏或录制。音量、音色、模拟力度和节拍器速度只保存在当前页面内存中。存储读写失败时采用默认值或提示。未登录时不上传任何数据；登录后只有三项练习记录会上传到账号服务（见第 3 节「账号」）；本地存储依赖访问源及浏览器策略。
+录制保存击打事件，不采集麦克风，也不保存音频波形；回放按相对时间重新合成。作品同样只保存击打事件，不含歌曲录音；回放时歌曲在线播放，鼓声现场合成。新录制没有击打时保留上一次记录。清空历史仅删除历史，不删除收藏或录制。音量、音色、模拟力度和节拍器速度只保存在当前页面内存中。存储读写失败时采用默认值或提示。未登录时不上传任何数据；登录后只有三项练习记录会上传到账号服务（见第 3 节「账号」）；本地存储依赖访问源及浏览器策略。
 
 ## 5. 传感器接入位置
 
@@ -348,10 +364,10 @@ BeatLab.matRows;     // [[0,1,2],[3,4],[5,6,7]]：鼓垫三排各是哪几条轨
 可在本目录执行引擎测试：
 
 ```powershell
-node --test tests/engine.test.cjs tests/full-track-charts.test.cjs tests/drum-sensor.test.cjs tests/bluetooth-m2p2.test.cjs
+node --test tests/engine.test.cjs tests/course.test.cjs tests/full-track-charts.test.cjs tests/drum-sensor.test.cjs tests/bluetooth-m2p2.test.cjs
 ```
 
-第一个文件针对谱面与判定逻辑（含整曲谱面的展开和分段速度）；第二个文件检查每首歌的鼓点编排是否可演奏（顺序、网格、密度、军鼓位置、停顿处留空），以及 `full-tracks-data.js` 里写的 MP3 帧数、无缝播放标记是否与音频文件一致。内部演示曲目的 MP3 不入库，文件不在时跳过它的文件检查。它们不覆盖真实声音、硬件、移动设备或端到端延迟；浏览器内的实测见 [QA.md](./QA.md)。
+第一个文件针对谱面与判定逻辑（含整曲谱面的展开和分段速度）；`tests/course.test.cjs` 检查课程表（ID 唯一、第 1 章保持原六关）、每关两种难度在 0.75× 和原速下的谱面（鼓区有效、不重复、任意连续三个提示的时间跨度不小于 0.17 秒，即两只手轮流能敲过来），三连音与 Shuffle 的落点，以及完成与解锁规则；第二个文件检查每首歌的鼓点编排是否可演奏（顺序、网格、密度、军鼓位置、停顿处留空），以及 `full-tracks-data.js` 里写的 MP3 帧数、无缝播放标记是否与音频文件一致。内部演示曲目的 MP3 不入库，文件不在时跳过它的文件检查。它们不覆盖真实声音、硬件、移动设备或端到端延迟；浏览器内的实测见 [QA.md](./QA.md)。
 
 第四个文件针对蓝牙：官方 37 字节全零 M2P2 样例必须还原为 1028 字节、1024 个 0、CRC 8C2938CD；另检查 PackBits 的 0x80 / 0xFF 语义、坏 CRC、半条记录、16 位与姿态尾部，以及用假 Web Bluetooth 设备核对订阅、通知转帧、16 位标记和断开清理。
 
@@ -462,3 +478,9 @@ node tests/e2e/account.cjs             # 14 项：注册、登录、记录跟随
 | 2026-12-04 | 界面改版 | 新增 `assets/fonts/outfit-latin.woff2`（Outfit 字体的拉丁子集，SIL OFL 1.1，许可在 `Outfit-OFL.txt`），用于数字和英文；`serve.py` 为 `.woff2` 补 `font/woff2` 响应头。回到原样式：删去 `index.html` 里 `stage-theme.css` 那一行，并把 `padInfo` 的颜色与 `drawChart()` 改回 |
 | 2026-12-07 | 新增功能 | 新增「演奏指导」`play-guide.js` / `play-guide.css`：第一次点「开始演奏」（示范除外）时，先依次练「看准时机」「认清鼓区」，再看「开始之前」的四条提示，然后开始演奏；可以跳过，关闭后回到设置。版式参照自由演奏的鼓位引导：全屏轨道、实物鼓垫图（各区可点）、左下文字、右下按钮。演奏页顶部新增 ⓘ，点它会暂停演奏并重新打开指导。`app.js` 新增 `openPlayGuide()` / `hasSeenPlayGuide()`，并在 `startGame()`、`hitPad()`、`render()`、`strikeFromPointer()` 和演奏页头部接入；`index.html` 引入这两个文件，`app.js` 版本号改为 20261207.1 |
 | 2026-12-07 | 文档更新 | 新增 `tests/e2e/play-guide.cjs`（6 项，端口 8853）。`tests/e2e/lib.cjs` 的 `newPage` 预先写入「指导已看过」，原有检查里的开始演奏不受影响；新的 `newFirstVisitPage` 保留首次访问的状态 |
+| 2026-12-07 | 新增功能 | 闯关练习改为课程：新增 `course-data.js`（四章 21 关的课程表、后 15 关的谱面、完成与顺序解锁规则）和 `course.css`；`engine.js` 新增 `createLessonChart`；`app.js` 的闯关页改为分章课表（继续闯关、章节进度、当前关、未解锁），`startGame()` 用课程谱面，`saveResultLocal()` 记下完成，结果页达标时出现「下一关」；`index.html` 引入两个新文件，`engine.js` 版本号改为 20261207.1。原来六关全部自由选择，现在按顺序解锁 |
+| 2026-12-07 | 文档更新 | 新增 `tests/course.test.cjs`。`tests/e2e/play-guide.cjs` 打开第二关前先把第一关记为完成；`tests/e2e/account.cjs` 在点第二关前为该账号记下第一关完成 |
+| 2026-12-07 | 新增功能 | 新增 `works.js` / `works.css`：每次结算把这一遍的每一击（时间、鼓区、力度、判定、早晚毫秒）与小节线存成作品，`analyze()` 给出命中率、整体早晚、逐小节与最弱鼓区；「我的记录」改为「我的」页（我的作品 / 练习记录 / 我的下载），新增作品回放页与「软件老师」点评。`app.js`：`saveResultLocal()` 同时写 `beatlab-works`，`hitPad()` 收集力度并在 `finishGame()` 一并带出，新增 `workHTML()`、`startTake()`、`takeFrame()`、`drawTake()`、`takeTeacher()` 和作品页的动作；`index.html` 引入两个新文件 |
+| 2026-12-07 | 账号 | `account.js`：作品只在本机，登录后换到 `beatlab-acct-<账号 ID>-works`，不上传账号服务；注销账号时删除，退出登录时保留 |
+| 2026-12-07 | 文档更新 | 新增 `tests/works.test.cjs`（9 项）与 `tests/e2e/works.cjs`（6 项，端口 8850）；`tests/account.test.cjs` 增加一项：作品跟随账号的本机键，退出登录保留，注销账号删除 |
+| 2026-12-07 | 新增功能 | 闯关课程对照国内考级与 Rockschool、Drumeo、Melodics 的入门顺序补全：新增第 4 章「三连音与摇摆」（一拍三下、三连音重音、Shuffle 摇摆），原「律动与风格」改为第 5 章并在开头加「四踩律动」，共五章 25 关。只改 `course-data.js` 和 `tests/course.test.cjs`（10 项），`app.js` 不变 |

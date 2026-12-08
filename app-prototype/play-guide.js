@@ -22,7 +22,7 @@
   // Step 3's groove, one bar: [beat, pad]; every second bar ends on a tom fill.
   const GROOVE = [[0, 'kick'], [0, 'hat'], [0.5, 'hat'], [1, 'snare'], [1, 'hat'], [1.5, 'hat'], [2, 'kick'], [2, 'hat'], [2.5, 'kick'], [2.5, 'hat'], [3, 'snare'], [3, 'hat'], [3.5, 'hat']];
   const FILL = [[0, 'crash'], [0, 'kick'], [1, 'snare'], [2, 'kick'], [2.5, 'kick'], [3, 'tomHi'], [3.33, 'tomMid'], [3.67, 'tomLo']];
-  const G = { open: false, step: 0, opts: null, root: null, ctx: null, raf: 0, size: { w: 0, h: 0, dpr: 1 }, flashes: {}, bursts: [], timers: {} };
+  const G = { open: false, step: 0, opts: null, root: null, ctx: null, raf: 0, size: { w: 0, h: 0, dpr: 1 }, flashes: {}, bursts: [], timers: {}, kit: null, kitObserver: null };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (sel) => G.root.querySelector(sel);
   const nowSec = () => performance.now() / 1000;
@@ -60,7 +60,8 @@
         <div class="pg-road" aria-hidden="true"><div class="pg-judge"></div></div>
         <div class="pg-side">
           <figure class="pg-card">
-            <img src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫：上排三个、中排两个、下排三个击打区" draggable="false">
+            <div class="pg-kit"></div>
+            <img class="pg-mat" src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫：上排三个、中排两个、下排三个击打区" draggable="false">
             <div class="pg-zones" role="group" aria-label="鼓垫上的八个鼓区，点按即可敲击"></div>
           </figure>
           <ul class="pg-tips"></ul>
@@ -88,14 +89,14 @@
     root.addEventListener('click', (event) => {
       const b = event.target.closest('[data-pg]');
       if (b) { action(b.dataset.pg); return; }
-      const zone = event.target.closest('[data-pg-pad]');
-      if (zone && event.detail === 0) strike(zone.dataset.pgPad, G.opts.velocity, performance.now());   // Enter / Space on a zone
+      const zone = event.target.closest('[data-pg-pad],[data-pg-kit]');
+      if (zone && event.detail === 0) strike(padOf(zone), G.opts.velocity, performance.now());   // Enter / Space on a zone
     });
     root.addEventListener('pointerdown', (event) => {
-      const zone = event.target.closest('[data-pg-pad]');
+      const zone = event.target.closest('[data-pg-pad],[data-pg-kit]');
       if (!zone) return;
       event.preventDefault();
-      strike(zone.dataset.pgPad, event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : G.opts.velocity, event.timeStamp);
+      strike(padOf(zone), event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : G.opts.velocity, event.timeStamp);
     });
   }
 
@@ -131,7 +132,7 @@
         `音符顺着轨道滑下来，落到白线的那一刻敲它的鼓区，早了晚了都会提示。先用${snare.name}试几下：敲鼓垫${where(snare)}，按键盘 ${snare.key}，或点亮着的鼓区。`,
         '下一步 · 认清鼓区'],
       2: ['STEP 2 / 3 · 认清鼓区', '八条轨道，就是鼓垫上的八个区。',
-        '轨道从左到右，依次对应鼓垫上排、中排、下排从左到右的八个区。音符会停在线上等你：敲它所在的鼓区，把八个都找一遍。',
+        '轨道从左到右，依次对应鼓垫上排、中排、下排从左到右的八个区；旁边的鼓组图上标着每个鼓的名字，点它也能敲。音符会停在线上等你：敲它所在的鼓区，把八个都找一遍。',
         '下一步 · 开始之前'],
       3: ['STEP 3 / 3 · 开始之前', review ? '看完了，回到演奏。' : '准备好了，就开始吧。',
         review ? `${song} 已暂停，回去后点「继续演奏」接着来。` : `即将演奏 ${song}。`,
@@ -169,6 +170,36 @@
     return tips.map(([i, t, d]) => `<li><span class="pg-tip-icon">${ico(i)}</span><b>${t}</b><p>${d}</p></li>`).join('');
   }
 
+  // The free page's own kit (guide.js → window.BeatFreeKit): the real 3D drums, each with a label that names it
+  // and strikes it, so a learner sees what a 「嗵鼓」 or 「踩镲」 actually is. It lies over the printed mat and
+  // takes its place once the scene is up; without WebGL the mat (and its eight zones) stays, as before.
+  function mountKit() {
+    const host = $('.pg-kit');
+    if (!host) return;
+    if (!host.querySelector('button')) {
+      host.innerHTML = G.pads.map((p) => `<button type="button" class="pg-kit-pad" data-pad="${esc(p.id)}" data-pg-kit="${esc(p.id)}" style="--c:${esc(p.color)}" aria-label="${esc(p.name)}，键盘 ${esc(p.key)}">${esc(p.short)}</button>`).join('');
+    }
+    G.kit = host;
+    if (!window.BeatFreeKit) return;
+    // guide.js marks the host .has3d when the scene is ready; the card follows so the mat steps back only then.
+    if (!G.kitObserver) {
+      G.kitObserver = new MutationObserver(() => {
+        const on = !!(G.kit && G.kit.classList.contains('has3d'));
+        const card = G.kit && G.kit.closest('.pg-card');
+        if (card) card.classList.toggle('kit-ready', on);
+      });
+      G.kitObserver.observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+    window.BeatFreeKit.mount(host, (pad, event) => {
+      if (G.open) strike(pad, event && event.pressure > 0 ? event.pressure : G.opts.velocity, performance.now());
+    });
+  }
+
+  // A hit lights its drum on the 3D kit as it lights its lane (silent: the sound is already playing).
+  function kitShow(pad, velocity) {
+    if (G.kit && window.BeatFreeKit) window.BeatFreeKit.show(pad.id, Number.isFinite(velocity) ? velocity : 0.75);
+  }
+
   // The zones of the printed mat: each one can be struck; the one to strike glows in its pad's colour.
   function buildZones() {
     $('.pg-zones').innerHTML = G.pads.map((p, i) => {
@@ -182,23 +213,30 @@
     if (G.step === 2) return ORDER[G.t2.index];
     return '';
   }
+  // The pad of a control: a zone of the printed mat (data-pg-pad) or a name label over the 3D kit (data-pg-kit).
+  const padOf = (el) => el.dataset.pgPad || el.dataset.pgKit;
+  const padControls = () => G.root.querySelectorAll('[data-pg-pad],[data-pg-kit]');
   function paintZones() {
     const t = target();
-    G.root.querySelectorAll('.pg-zone').forEach((b) => {
-      const id = b.dataset.pgPad;
+    padControls().forEach((b) => {
+      const id = padOf(b);
       b.classList.toggle('target', id === t);
       b.classList.toggle('dim', G.step === 1 && id !== t);
       b.classList.toggle('found', G.step === 2 && G.t2.found.has(id) && id !== t);
     });
   }
   function flashZone(id, cls) {
-    const b = G.root.querySelector(`.pg-zone[data-pg-pad="${id}"]`);
-    if (!b) return;
-    b.classList.remove('lit', 'miss');
-    void b.offsetWidth;
-    b.classList.add(cls);
+    padControls().forEach((b) => {
+      if (padOf(b) !== id) return;
+      b.classList.remove('lit', 'miss');
+      void b.offsetWidth;
+      b.classList.add(cls);
+    });
     clearTimeout(G.timers[id]);
-    G.timers[id] = setTimeout(() => b.classList.remove(cls), cls === 'miss' ? 360 : 200);
+    G.timers[id] = setTimeout(() => {
+      if (!G.root) return;
+      padControls().forEach((b) => { if (padOf(b) === id) b.classList.remove(cls); });
+    }, cls === 'miss' ? 360 : 200);
   }
 
   function status() {
@@ -239,6 +277,7 @@
     if (!silent) G.opts.sound?.(id, Number.isFinite(velocity) ? velocity : 0.75);
     const ms = performance.now();
     G.flashes[id] = ms;
+    kitShow(pad, velocity);
     const t = (Number.isFinite(at) && at <= ms + 5 && ms - at < 1000 ? at : ms) / 1000;
     if (G.step === 1) judgeTiming(pad, t);
     else judgeZone(pad);
@@ -336,7 +375,7 @@
       if (!n.done && n.time <= t) {
         n.done = true;
         const pad = padById(n.pad);
-        if (pad) { G.flashes[pad.id] = performance.now(); burst(pad, false); }
+        if (pad) { G.flashes[pad.id] = performance.now(); burst(pad, false); kitShow(pad, 0.8); }
       }
     }
     D.notes = D.notes.filter((n) => n.time > t - 1);
@@ -449,6 +488,7 @@
     G.opts = Object.assign({ mode: 'start', velocity: 0.75, matRows: [opts.pads.map((_, i) => i)] }, opts);
     G.pads = G.opts.pads;
     buildZones();
+    mountKit();
     document.body.classList.add('play-guide-open');
     G.root.hidden = false;
     G.root.scrollTop = 0;
@@ -472,6 +512,8 @@
     G.timers = {};
     G.root.classList.remove('shown');
     document.body.classList.remove('play-guide-open');
+    if (window.BeatFreeKit) window.BeatFreeKit.unmount();   // the 3D scene goes back with the overlay frozen behind it
+    G.kit = null;
     const root = G.root;
     setTimeout(() => { if (!G.open) root.hidden = true; }, 320);
     const done = G.opts.onClose;

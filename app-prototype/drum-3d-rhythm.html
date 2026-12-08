@@ -1,0 +1,2635 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JQTempo · 3D 节奏提示</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff825f'/%3E%3Cpath d='M16 38V25m10 22V17m11 27V20m11 18V25' stroke='%23111315' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<!--
+  节奏提示 (rhythm cues, 2026-12-07): a copy of drum-3d-demo.html (as it stood that day, with the drummer-pose work
+  in progress) with one addition, the 节奏提示 panel at the lower left. A short pattern from BeatEngine.createChart
+  (engine.js, the same patterns as the main page's short tracks) is shown in one of three styles (提示, saved with
+  the other settings):
+    落球 (the default): every piece has a red ball of its own that only goes up and down over it and lands on
+      it at the moment of each strike (it keeps bouncing there for close strikes, drops in from above after a
+      rest); a dotted line under it points at the piece, the head gets a ring, the piece glows and its key
+      lights up in the bar; the room dims during a run. One ball hopping between pieces was tried first and was
+      hard to follow when it crossed back and forth.
+    鼓轨 + 鼓位, as the 曲库 play-along: the notes come down a road to a white line over the bar of
+      keys (its eight lanes end on the eight keys), and on the kit the next piece to strike glows in its note's
+      colour with a ring; the room dims during a run. The road says when, the kit says where.
+    红点长满鼓面: a small red dot appears on the drum head or cymbal a few beats before the hit and grows to fill the
+      whole head, with a thin outline marking the full size; full = strike now.
+  Strikes from the sensor drum, the
+  keys or a click are judged by BeatEngine.createJudge (完美 / 好 / 错鼓 / 漏). A bar of metronome clicks counts in.
+  自动示范 lets the drummer play the pattern by itself. Everything below the rhythm cues is unchanged from
+  drum-3d-demo.html; changes made there later do not reach this page.
+
+  A demo page with nothing but a 3D drum kit and the sensor drum's serial port.
+
+  Open it through serve.py (python serve.py, then http://127.0.0.1:8765/drum-3d-demo.html) in Chrome or Edge.
+  The bytes go through the same BeatSensor pipeline as the main page (drum-sensor.js) and the sounds come from
+  BeatAudio (audio.js); this page only draws the hits in 3D.
+
+  Model: put a GLB at models/drum-kit.glb, or the unzipped glTF download at models/drum-kit/scene.gltf.
+  Without one, a built-in stand-in kit is drawn. A .glb can also be dropped onto the page.
+  "Drum Kit" by art.katja (https://sketchfab.com/3d-models/drum-kit-898f2f4ba1704abe9c784066e2b0f751),
+  CC BY 4.0: the credit in the corner of the page must stay wherever that model is shown.
+
+  The drummer on the stool is you: a man in a suit (models/man.glb) or a woman in an evening dress
+  (models/woman.glb), after the account's gender (the account has no such field yet: ?gender=male|female or the
+  choice on the page stand in). Opening: the drummer straightens the tie or the hair and gives an OK sign; "开始"
+  flies the camera into the drummer's eyes, and from then on every hit is struck by the drummer's sticks or kick
+  foot. CC0 models by Quaternius (models/CREDITS.md). Without them the page starts at the drummer's view.
+
+  three.js is read from cdn.jsdelivr.net, so the page needs internet access.
+-->
+<style>
+  :root { color-scheme: dark; --bg: #0a0c12; --panel: rgba(16, 19, 28, .8); --line: rgba(255, 255, 255, .09); --text: #e9ecf3; --muted: #8a93a6; --accent: #ff8968; --ok: #7fe0b2; --err: #ff8a8a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(12px); padding: 12px 14px; }
+  #serial-panel { top: 14px; left: 14px; width: 300px; }
+  #model-panel { top: 14px; right: 14px; width: 272px; }
+  h1 { font-size: 14px; margin: 0 0 8px; letter-spacing: .02em; }
+  h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+  .row > label, .row > .label { width: 52px; color: var(--muted); flex: none; }
+  .row[hidden] { display: none; }
+  select, button { font: inherit; color: var(--text); background: #1b2030; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+  select { flex: 1; min-width: 0; }
+  button { cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: rgba(255, 255, 255, .28); }
+  button:disabled, select:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #1a0d08; border-color: transparent; font-weight: 600; }
+  button.on { background: #2b3350; border-color: #6c7cff; }
+  #pose-link { color: #ffd3be; text-decoration: none; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  #pose-link:hover { border-color: var(--accent); }
+  html.pose-preview .panel, html.pose-preview #pads, html.pose-preview #intro,
+  html.pose-preview #drop, html.pose-preview #bubble, html.pose-preview .float { display: none; }
+  .grow { flex: 1; }
+  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  output { width: 30px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #555c6e; flex: none; }
+  .dot.connected { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.connecting, .dot.closing { background: #e7cf90; }
+  .dot.error { background: var(--err); }
+  .meta { color: var(--muted); font-size: 12px; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+  .meta:empty, .msg:empty { display: none; }
+  .msg { margin-top: 6px; color: var(--err); font-size: 12px; }
+  .msg.note { color: #e7cf90; }
+  .bind-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .bind-box[hidden] { display: none; }
+  .check { display: flex; gap: 6px; align-items: center; color: var(--muted); margin: 6px 0; }
+  #pads { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px; }
+  .pad { --c: #fff; position: relative; width: 70px; padding: 7px 0 6px; text-align: center; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); transition: transform .08s, background .3s, box-shadow .3s; user-select: none; }
+  .pad b { display: block; font-size: 16px; color: var(--c); }
+  .pad span { font-size: 12px; color: var(--muted); }
+  .pad.hit { background: color-mix(in srgb, var(--c) 38%, #10131c); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 60%, transparent); transform: translateY(-2px); transition: none; }
+  .binding .pad.selected { outline: 2px solid var(--c); outline-offset: 2px; }
+  .binding .pad::before { content: ""; position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--c); }
+  .binding .pad.bound::before { background: var(--c); }
+  .float { position: fixed; pointer-events: none; font-weight: 700; font-size: 14px; text-shadow: 0 2px 8px rgba(0, 0, 0, .7); transform: translate(-50%, -100%); animation: rise .75s ease-out forwards; z-index: 2; }
+  @keyframes rise { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -38px; } }
+  #credit { position: fixed; right: 14px; bottom: 12px; font-size: 11px; color: var(--muted); max-width: 40vw; text-align: right; }
+  #credit a { color: inherit; }
+  #drop { position: fixed; inset: 0; display: none; place-items: center; background: rgba(10, 12, 18, .78); border: 2px dashed var(--accent); font-size: 18px; z-index: 5; }
+  body.dragging #drop { display: grid; }
+  #boot { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); }
+  /* Opening: only the scene, the bubble and the start button. */
+  body.intro .panel, body.intro #pads { opacity: 0; pointer-events: none; visibility: hidden; }
+  .panel, #pads { transition: opacity .6s, visibility .6s; }
+  #intro { position: fixed; inset: 0; pointer-events: none; display: none; }
+  body.intro #intro { display: block; }
+  #intro .brand { position: absolute; left: 22px; top: 18px; font-weight: 800; letter-spacing: .14em; font-size: 15px; }
+  #intro .brand small { display: block; font-weight: 400; letter-spacing: .04em; color: var(--muted); font-size: 12px; margin-top: 3px; }
+  #skip { position: absolute; right: 18px; top: 16px; pointer-events: auto; background: transparent; color: var(--muted); }
+  #start { position: absolute; left: 50%; bottom: 11vh; transform: translate(-50%, 12px); pointer-events: none; opacity: 0;
+    font-size: 18px; font-weight: 700; padding: 14px 44px; border-radius: 999px; background: var(--accent); color: #1a0d08; border: 0;
+    box-shadow: 0 10px 34px rgba(255, 137, 104, .35); transition: opacity .4s, transform .4s; }
+  #start.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; animation: breathe 2.2s ease-in-out .5s infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 10px 44px rgba(255, 137, 104, .7); } }
+  #bubble { position: fixed; left: 0; top: 0; pointer-events: none; padding: 8px 14px; border-radius: 14px; background: #fff; color: #14161d;
+    font-weight: 700; font-size: 15px; white-space: nowrap; transform: translate(-50%, -100%) scale(.6); opacity: 0; transition: opacity .25s, transform .25s; z-index: 3; }
+  #bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: #fff; }
+  #bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  /* 节奏提示: the panel at the lower left, the count and the judgement at the top. */
+  #rhythm-panel { left: 14px; bottom: 84px; width: 268px; }
+  .cue-legend { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; color: var(--muted); font-size: 12px; }
+  .cue-legend i { position: relative; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255, 59, 74, .6); flex: none; }
+  .cue-legend i::after { content: ""; position: absolute; inset: 0; margin: auto; width: calc(100% * var(--s)); height: calc(100% * var(--s)); border-radius: 50%; background: #ff3b4a; }
+  .cue-legend b { color: #ff6b76; white-space: nowrap; }
+  .cue-legend svg { flex: none; }
+  /* 鼓轨: the road of the 曲库's play-along, over the bar of keys; its eight lanes end on the eight keys. */
+  #rh-road { position: fixed; pointer-events: none; z-index: 1; }
+  #rh-road[hidden], body.intro #rh-road { display: none; }
+  .cue-legend[hidden] { display: none; }
+  /* 落球: the pads the ball is heading for light up in the bar too (the kick is low in the first view). */
+  .pad.next { border-color: var(--c); box-shadow: 0 0 16px color-mix(in srgb, var(--c) 55%, transparent); }
+  /* While a run is on, only the title and 停止 stay, down in the corner: in the first view the snare and the
+     hi-hat fill the lower left. */
+  #rhythm-panel.running { bottom: 14px; width: auto; }
+  #rhythm-panel.running .rh-setup, #rhythm-panel.running .cue-legend, #rhythm-panel.running h1 small { display: none; }
+  #rhythm-hud { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 2; min-width: 220px; }
+  #rhythm-hud[hidden], body.intro #rhythm-hud { display: none; }
+  #rh-big { font-size: 30px; font-weight: 800; letter-spacing: .06em; line-height: 1.2; text-shadow: 0 2px 14px rgba(0, 0, 0, .8); min-height: 36px; }
+  #rh-big.pop { animation: judge .32s ease-out; }
+  @keyframes judge { from { transform: scale(1.35); } to { transform: scale(1); } }
+  #rh-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }
+  @media (max-width: 900px) {
+    #model-panel { top: auto; bottom: 84px; }
+    #rhythm-panel { width: 220px; bottom: 84px; }
+    #pads { gap: 4px; }
+    .pad { width: 44px; }
+    .pad span { display: none; }
+  }
+</style>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+</script>
+</head>
+<body class="intro">
+<canvas id="stage"></canvas>
+<div id="boot">正在加载 3D 场景…</div>
+
+<section class="panel" id="serial-panel">
+  <h1>JQTempo 3D 鼓组<small>串口示例</small></h1>
+  <div class="row"><label for="transport">连接方式</label><select id="transport"></select></div>
+  <div class="row" id="port-row"><label for="port">端口</label><select id="port"></select><button type="button" id="refresh" title="重新查找串口">刷新</button></div>
+  <div class="row"><label for="baud">波特率</label><select id="baud"></select></div>
+  <div class="row"><label for="sensitivity">灵敏度</label><input type="range" id="sensitivity" min="0" max="1" step="0.05"><output id="sensitivity-out"></output></div>
+  <div class="row"><button type="button" class="primary grow" id="connect">连接鼓</button></div>
+  <div class="status"><i class="dot" id="dot"></i><span id="status-text">未连接</span></div>
+  <p class="meta" id="stats"></p>
+  <div class="msg" id="message"></div>
+</section>
+
+<section class="panel" id="model-panel">
+  <div class="row"><span class="label">模型</span><span class="grow" id="model-name">加载中…</span></div>
+  <div class="row"><button type="button" class="grow" id="load-model">载入 .glb</button><button type="button" id="rotate" title="模型朝向不对时，转 90°">转 90°</button></div>
+  <input type="file" id="model-file" accept=".glb" hidden>
+  <div class="row"><span class="label">视角</span><button type="button" data-view="first">第一视角</button><button type="button" data-view="player">身后</button><button type="button" data-view="side">斜侧</button><button type="button" data-view="front">观众</button></div>
+  <div class="row"><span class="label">形象</span><button type="button" data-gender="male">西装男</button><button type="button" data-gender="female">礼服女</button><button type="button" class="grow" id="replay">重看开场</button></div>
+  <div class="row"><button type="button" class="grow" id="bind">绑定鼓位</button><a id="pose-link" href="drummer-pose.html">调节鼓手姿势 ↗</a></div>
+  <div class="bind-box" id="bind-box" hidden>
+    <p class="meta">① 点下方要绑定的鼓 ② 在模型上点它的鼓面或镲片。实心点 = 已绑定，空心点 = 估计位置。</p>
+    <label class="check"><input type="checkbox" id="bind-mesh" checked>点到的部件跟着闪光</label>
+    <div class="row"><button type="button" id="bind-clear">清除这个鼓</button><button type="button" id="bind-reset">全部重置</button><button type="button" id="bind-copy">复制 JSON</button></div>
+  </div>
+  <p class="meta" id="model-hint"></p>
+</section>
+
+<section class="panel" id="rhythm-panel">
+  <h1>节奏提示<small>跟着红球敲</small></h1>
+  <div class="cue-legend" data-style="road" aria-hidden="true"><svg width="62" height="26" viewBox="0 0 62 26"><path d="M22 1 L40 1 L60 22 L2 22 Z" fill="rgba(22,17,48,.9)" stroke="rgba(139,92,246,.6)"/><path d="M28 1 L21 22 M34 1 L41 22" stroke="rgba(255,255,255,.12)"/><rect x="23" y="9" width="16" height="4" rx="2" fill="#a5dbca"/><line x1="2" y1="22" x2="60" y2="22" stroke="#fff" stroke-width="2"/></svg><span>音符落到白线时，敲 3D 鼓组上<b>亮起的那个鼓</b></span></div>
+  <div class="cue-legend" data-style="ball" aria-hidden="true"><svg width="62" height="26" viewBox="0 0 62 26"><ellipse cx="16" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><path d="M16 6 V17" stroke="rgba(255,59,74,.6)" stroke-dasharray="1.5 2.5"/><circle cx="16" cy="4.5" r="3.8" fill="#ff3b4a"/><ellipse cx="46" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><circle cx="46" cy="16.5" r="3.8" fill="#ff3b4a"/></svg><span>每个鼓上方有自己的红球，<b>落到鼓面那一刻</b>敲这个鼓</span></div>
+  <div class="cue-legend" data-style="disc" aria-hidden="true"><i style="--s:.16"></i><i style="--s:.55"></i><i style="--s:1"></i><span>红点长满鼓面 = <b>现在敲</b></span></div>
+  <div class="rh-setup">
+  <div class="row"><label for="rh-style">提示</label><select id="rh-style"><option value="ball">落球 · 每个鼓一个球（推荐）</option><option value="road">鼓轨 + 鼓位（同曲库跟练）</option><option value="disc">红点长满鼓面</option></select></div>
+  <div class="row"><label for="rh-pattern">节奏型</label><select id="rh-pattern"></select></div>
+  <div class="row"><label for="rh-level">难度</label><select id="rh-level"><option value="easy">简单 · 一次一个鼓</option><option value="normal">标准 · 加上镲</option></select></div>
+  <div class="row"><label for="rh-bpm">速度</label><input type="range" id="rh-bpm" min="50" max="140" step="5"><output id="rh-bpm-out"></output></div>
+  <div class="row" id="rh-lead-row"><label for="rh-lead">提前</label><input type="range" id="rh-lead" min="1" max="4" step="1" title="红点提前几拍出现"><output id="rh-lead-out"></output></div>
+  <label class="check"><input type="checkbox" id="rh-click" checked>节拍器（先数一小节）</label>
+  <label class="check"><input type="checkbox" id="rh-demo">自动示范：鼓手自己打一遍</label>
+  </div>
+  <div class="row"><button type="button" class="primary grow" id="rh-start">开始练习</button></div>
+  <p class="meta" id="rh-result"></p>
+</section>
+<div id="rhythm-hud" hidden><div id="rh-big"></div><div id="rh-sub"></div></div>
+<canvas id="rh-road" hidden aria-hidden="true"></canvas>
+
+<div id="pads"></div>
+<div id="credit"></div>
+<div id="intro">
+  <div class="brand">JQTempo<small>排练室 · 3D 鼓组</small></div>
+  <button type="button" id="skip">跳过开场</button>
+  <button type="button" id="start">开始</button>
+</div>
+<div id="bubble"></div>
+<div id="drop">松开即可载入 .glb 模型</div>
+
+<script src="drum-sensor.js"></script>
+<script src="drum-local-serial.js"></script>
+<script src="audio.js"></script>
+<script src="engine.js"></script>
+<script src="drummer-pose-settings.js"></script>
+<script>
+  if (new URLSearchParams(location.search).get('posePreview') === '1') document.documentElement.classList.add('pose-preview');
+  // The module below needs three.js from the CDN; say so if it never starts.
+  setTimeout(function () {
+    if (!window.__drum3d) document.getElementById('boot').textContent = '3D 场景没有加载成功：本页需要联网读取 cdn.jsdelivr.net 上的 three.js。';
+  }, 10000);
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { collectThumbSkin, clearThumb } from './drummer-grip.js';
+
+window.__drum3d = true;
+document.getElementById('boot').remove();
+
+const $ = (selector) => document.querySelector(selector);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const vec = (array) => new THREE.Vector3().fromArray(array);
+const UP = new THREE.Vector3(0, 1, 0);
+const sensor = window.BeatSensor;
+const audio = window.BeatAudio ? new window.BeatAudio() : null;
+const posePreview = document.documentElement.classList.contains('pose-preview');
+const poseProfiles = { male: DrumPose.load('male'), female: DrumPose.load('female') };
+let previewPhase = 'ready';
+let previewError = '';
+if (!posePreview) window.addEventListener('storage', (event) => {
+  for (const gender of Object.keys(poseProfiles)) {
+    if (event.key === null || event.key === DrumPose.storageKey(gender)) poseProfiles[gender] = DrumPose.load(gender);
+  }
+});
+
+// ==================== pads ====================
+
+// Same drums and keys as the main page, in the order of the mat as the player sees it.
+const PADS = [
+  { id: 'hat', name: '踩镲', short: '踩镲', key: 'A', color: '#e7cf90' },
+  { id: 'crash', name: '碎音镲', short: '碎镲', key: 'S', color: '#e8ebf0' },
+  { id: 'ride', name: '叮叮镲', short: '叮镲', key: 'D', color: '#86cdea' },
+  { id: 'tomHi', name: '高音通鼓', short: '高通', key: 'F', color: '#f0a8cf' },
+  { id: 'tomMid', name: '中音通鼓', short: '中通', key: 'H', color: '#bdacf0' },
+  { id: 'snare', name: '军鼓', short: '军鼓', key: 'J', color: '#a5dbca' },
+  { id: 'kick', name: '底鼓', short: '底鼓', key: 'K', color: '#ff8968' },
+  { id: 'tomLo', name: '低音通鼓', short: '低通', key: 'L', color: '#8fa4ee' },
+];
+const PAD_BY_KEY = Object.fromEntries(PADS.map((pad) => [pad.key.toLowerCase(), pad.id]));
+
+// Where each piece of a right-handed kit sits, in metres. The drummer sits at +z looking towards -z, so
+// the drummer's left is -x. pos is the centre of the playing surface, normal points away from it.
+// The built-in kit is drawn from this; for a loaded model it is the first guess until a pad is bound.
+const LAYOUT = {
+  kick: { pos: [0, 0.29, 0.09], normal: [0, 0, 1], radius: 0.28, depth: 0.40 },
+  snare: { pos: [-0.31, 0.64, 0.17], normal: [0.06, 1, 0.1], radius: 0.18, depth: 0.14 },
+  hat: { pos: [-0.64, 0.94, 0.08], normal: [0.05, 1, 0.04], radius: 0.18 },
+  tomHi: { pos: [-0.16, 0.87, -0.05], normal: [-0.12, 1, 0.42], radius: 0.13, depth: 0.18 },
+  tomMid: { pos: [0.18, 0.87, -0.05], normal: [0.12, 1, 0.42], radius: 0.15, depth: 0.20 },
+  tomLo: { pos: [0.52, 0.56, 0.18], normal: [0, 1, 0.04], radius: 0.20, depth: 0.38 },
+  crash: { pos: [-0.50, 1.28, -0.28], normal: [0.22, 1, 0.32], radius: 0.23 },
+  ride: { pos: [0.74, 1.12, -0.14], normal: [-0.28, 1, 0.28], radius: 0.28 },
+};
+
+// Per pad: where the hit is drawn and what lights up.
+const pads = {};
+for (const pad of PADS) {
+  pads[pad.id] = {
+    ...pad, color3: new THREE.Color(pad.color),
+    anchor: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), radius: 0.15,
+    meshes: [], flash: [], flashing: false, motion: null, bound: false,
+    hitAt: -1e9, velocity: 0,
+  };
+}
+
+// ==================== scene ====================
+
+const canvas = $('#stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0c12);
+scene.fog = new THREE.Fog(0x0a0c12, 5, 12);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 50);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.minDistance = posePreview ? 0.25 : 0.8;
+controls.maxDistance = 6;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new THREE.HemisphereLight(0x8090b0, 0x0a0c12, 0.7));
+const key = new THREE.DirectionalLight(0xfff1e0, 2.2);
+key.position.set(1.4, 4, 2.6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+// Wide enough for the two people standing in front of the kit.
+Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 0.5, far: 10 });
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.02;
+key.shadow.camera.updateProjectionMatrix();
+scene.add(key);
+// From the audience side: in the opening the two people face this way, and the key light is behind them.
+const fill = new THREE.DirectionalLight(0xffe6d2, 0.9);
+fill.position.set(0.8, 2.4, -3.4);
+fill.target.position.set(0, 1, -1);
+scene.add(fill, fill.target);
+for (const [color, x] of [[0x6c7cff, -2.6], [0xff6a8a, 2.6]]) {
+  const rim = new THREE.SpotLight(color, 16, 9, 0.75, 0.85, 1.5);
+  rim.position.set(x, 2.6, -2.6);
+  rim.target.position.set(0, 0.7, 0);
+  scene.add(rim, rim.target);
+}
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshStandardMaterial({ color: 0x0f1219, roughness: 0.95 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const rug = new THREE.Mesh(new THREE.CircleGeometry(1.35, 72), new THREE.MeshStandardMaterial({ color: 0x1a1f2e, roughness: 1 }));
+rug.rotation.x = -Math.PI / 2;
+rug.position.y = 0.002;
+rug.receiveShadow = true;
+scene.add(rug);
+const stageRing = new THREE.Mesh(new THREE.RingGeometry(1.38, 1.42, 128),
+  new THREE.MeshBasicMaterial({ color: 0xff8968, transparent: true, opacity: 0.3, depthWrite: false }));
+stageRing.rotation.x = -Math.PI / 2;
+stageRing.position.y = 0.004;
+scene.add(stageRing);
+
+// kitRoot carries the kit and the hit effects, so turning the model turns its pads with it.
+const kitRoot = new THREE.Group();
+const fx = new THREE.Group();
+let kitContent = new THREE.Group();
+kitRoot.add(kitContent, fx);
+scene.add(kitRoot);
+
+// ==================== hit effects ====================
+
+const RING_MS = 480;
+const ringGeometry = new THREE.RingGeometry(0.88, 1, 64);
+const rings = Array.from({ length: 16 }, () => {
+  const mesh = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  mesh.visible = false;
+  fx.add(mesh);
+  return { mesh, start: -1e9, radius: 0.1, strength: 0 };
+});
+// A fixed number of lights: adding or removing lights would rebuild every shader in the middle of playing.
+const flashes = Array.from({ length: 3 }, () => {
+  const light = new THREE.PointLight(0xffffff, 0, 1.4, 2);
+  fx.add(light);
+  return { light, start: -1e9, peak: 0 };
+});
+const Z = new THREE.Vector3(0, 0, 1);
+
+function spawnRing(pad, velocity, now) {
+  const ring = rings.reduce((oldest, item) => (item.start < oldest.start ? item : oldest));
+  ring.start = now;
+  ring.radius = pad.radius;
+  ring.strength = 0.35 + 0.65 * velocity;
+  ring.mesh.material.color.copy(pad.color3);
+  ring.mesh.position.copy(pad.anchor).addScaledVector(pad.normal, 0.008);
+  ring.mesh.quaternion.setFromUnitVectors(Z, pad.normal);
+  ring.mesh.visible = true;
+}
+
+function flashLight(pad, velocity, now) {
+  const flash = flashes.reduce((oldest, item) => (item.start < oldest.start ? item : oldest));
+  flash.start = now;
+  flash.peak = 0.05 + 0.3 * velocity;
+  flash.light.color.copy(pad.color3);
+  flash.light.position.copy(pad.anchor).addScaledVector(pad.normal, 0.22);
+}
+
+const projected = new THREE.Vector3();
+function floatText(pad, text, color) {
+  projected.copy(pad.anchor).addScaledVector(pad.normal, 0.05);
+  kitRoot.localToWorld(projected).project(camera);
+  if (projected.z > 1) return;
+  const label = document.createElement('div');
+  label.className = 'float';
+  label.style.color = color;
+  label.style.left = ((projected.x + 1) / 2 * window.innerWidth) + 'px';
+  label.style.top = ((1 - projected.y) / 2 * window.innerHeight) + 'px';
+  label.textContent = text;
+  label.addEventListener('animationend', () => label.remove());
+  document.body.appendChild(label);
+}
+function floatLabel(pad, velocity) { floatText(pad, pad.short + ' ' + Math.round(velocity * 100), pad.color); }
+
+const chipTimers = {};
+function chipFlash(id) {
+  const chip = document.querySelector(`.pad[data-pad="${id}"]`);
+  if (!chip) return;
+  chip.classList.add('hit');
+  clearTimeout(chipTimers[id]);
+  chipTimers[id] = setTimeout(() => chip.classList.remove('hit'), 110);
+}
+
+let hitTotal = 0;
+// options.auto: a strike of 自动示范 (the drummer has already been moved); options.silent: its sound is already scheduled.
+function triggerPad(id, velocity, handSide, options = {}) {
+  const pad = pads[id];
+  if (!pad) return;
+  const now = performance.now();
+  velocity = clamp(Number.isFinite(velocity) ? velocity : 0.8, 0.05, 1);
+  pad.hitAt = now;
+  pad.velocity = velocity;
+  hitTotal += 1;
+  spawnRing(pad, velocity, now);
+  flashLight(pad, velocity, now);
+  // While a rhythm run is on, the label over the pad is its judgement instead of the strength.
+  if (!rhythmOnHit(id, !!options.auto)) floatLabel(pad, velocity);
+  chipFlash(id);
+  if (!options.auto) avatarOnHit(id, velocity, handSide);
+  if (!audio || options.silent) return;
+  if (audio.ready) audio.hit(id, velocity);
+  else audio.unlock().then(() => audio.hit(id, velocity)).catch(() => { /* no gesture yet: stays silent */ });
+}
+
+function updateEffects(now) {
+  for (const ring of rings) {
+    if (!ring.mesh.visible) continue;
+    const t = (now - ring.start) / RING_MS;
+    if (t >= 1) { ring.mesh.visible = false; continue; }
+    const grow = 1 - Math.pow(1 - t, 3);
+    ring.mesh.scale.setScalar(ring.radius * (0.45 + 1.0 * grow));
+    ring.mesh.material.opacity = Math.pow(1 - t, 1.5) * ring.strength;
+  }
+  for (const flash of flashes) {
+    const e = now - flash.start;
+    flash.light.intensity = e < 600 ? flash.peak * Math.exp(-e / 110) : 0;
+  }
+  const kick = pads.kick, sinceKick = now - kick.hitAt;
+  stageRing.material.opacity = 0.3 + (sinceKick < 900 ? 0.6 * kick.velocity * Math.exp(-sinceKick / 160) : 0);
+
+  for (const pad of Object.values(pads)) {
+    const e = now - pad.hitAt;
+    const glow = e < 1200 ? pad.velocity * Math.exp(-e / 110) : 0;
+    if (glow > 0.004) {
+      for (const item of pad.flash) { item.mat.emissive.copy(pad.color3); item.mat.emissiveIntensity = glow * 1.4; }
+      pad.flashing = true;
+    } else if (pad.flashing) {
+      for (const item of pad.flash) { item.mat.emissive.copy(item.emissive); item.mat.emissiveIntensity = item.intensity; }
+      pad.flashing = false;
+    }
+    const motion = pad.motion;
+    if (!motion) continue;
+    if (e > 2500) {
+      if (motion.moved) { motion.group.position.copy(motion.restPos); motion.group.quaternion.copy(motion.restQuat); motion.moved = false; }
+      continue;
+    }
+    motion.moved = true;
+    const v = pad.velocity;
+    if (motion.kind === 'cymbal') {
+      const angle = motion.swing * v * Math.exp(-e / 420) * Math.sin(e * 0.022);
+      motion.group.quaternion.copy(motion.restQuat).multiply(new THREE.Quaternion().setFromAxisAngle(motion.axis, angle));
+    } else {
+      const dip = motion.travel * v * Math.exp(-e / 70) * Math.cos(e * 0.07);
+      motion.group.position.copy(motion.restPos).addScaledVector(pad.normal, -dip);
+    }
+  }
+}
+
+// What lights up on a hit: the materials of the pad's meshes. A mesh gets its own copy of its material
+// first, so that a material shared with the rest of the model does not light up the whole kit.
+function ownMaterial(mesh) {
+  if (mesh.userData.ownMaterial) return;
+  mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
+  mesh.userData.ownMaterial = true;
+}
+function refreshFlash(pad) {
+  for (const item of pad.flash) { item.mat.emissive.copy(item.emissive); item.mat.emissiveIntensity = item.intensity; }
+  const seen = new Set();
+  pad.flash = [];
+  for (const mesh of pad.meshes) {
+    for (const mat of [].concat(mesh.material)) {
+      if (!mat || !mat.emissive || seen.has(mat)) continue;
+      seen.add(mat);
+      pad.flash.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity });
+    }
+  }
+  pad.flashing = false;
+}
+
+// ==================== the built-in kit ====================
+
+function rod(from, to, radius, material) {
+  const length = from.distanceTo(to);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 10), material);
+  mesh.position.copy(from).add(to).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize());
+  return mesh;
+}
+function tripod(group, x, z, top, spread, material) {
+  for (let i = 0; i < 3; i += 1) {
+    const angle = i * Math.PI * 2 / 3 + 0.5;
+    group.add(rod(new THREE.Vector3(x, top, z), new THREE.Vector3(x + Math.cos(angle) * spread, 0.01, z + Math.sin(angle) * spread), 0.007, material));
+  }
+}
+function logoTexture() {
+  const size = 512, paint = document.createElement('canvas');
+  paint.width = paint.height = size;
+  const g = paint.getContext('2d');
+  g.fillStyle = '#121419'; g.fillRect(0, 0, size, size);
+  g.strokeStyle = '#ff8968'; g.lineWidth = 14;
+  g.beginPath(); g.arc(size / 2, size / 2, size * 0.36, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#ffffff'; g.font = '700 74px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('JQTempo', size / 2, size / 2);
+  const texture = new THREE.CanvasTexture(paint);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+function drum(radius, depth, chrome, outerHead) {
+  const group = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, depth, 56, 1, true),
+    new THREE.MeshPhysicalMaterial({ color: 0x24355f, metalness: 0.35, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }));
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xece8df, roughness: 0.6 });
+  const headGeo = new THREE.CircleGeometry(radius * 0.985, 56);
+  const top = new THREE.Mesh(headGeo, headMat);
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = depth / 2;
+  const bottom = new THREE.Mesh(headGeo, outerHead || headMat);
+  bottom.rotation.x = Math.PI / 2;
+  bottom.position.y = -depth / 2;
+  group.add(shell, top, bottom);
+  const hoop = new THREE.TorusGeometry(radius * 1.01, 0.008, 8, 56);
+  for (const y of [depth / 2, -depth / 2]) {
+    const ring = new THREE.Mesh(hoop, chrome);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    group.add(ring);
+  }
+  const lugs = Math.max(6, Math.round(radius * 40));
+  const lug = new THREE.BoxGeometry(0.014, Math.min(0.06, depth * 0.45), 0.018);
+  for (let i = 0; i < lugs; i += 1) {
+    const angle = i / lugs * Math.PI * 2;
+    const box = new THREE.Mesh(lug, chrome);
+    box.position.set(Math.cos(angle) * (radius + 0.008), 0, Math.sin(angle) * (radius + 0.008));
+    box.rotation.y = -angle;
+    group.add(box);
+  }
+  return { group, flash: [shell, top] };
+}
+function cymbal(radius) {
+  const points = [[0.006, 0.022], [0.028, 0.02], [0.05, 0.012], [0.07, 0.006], [radius * 0.6, 0], [radius, -0.014]];
+  return new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 72),
+    new THREE.MeshStandardMaterial({ color: 0xc8a052, metalness: 1, roughness: 0.4, side: THREE.DoubleSide }));
+}
+
+function buildBuiltInKit(content) {
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 1, roughness: 0.2 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.55, metalness: 0.2 });
+  const parts = {};
+
+  for (const id of ['kick', 'snare', 'tomHi', 'tomMid', 'tomLo']) {
+    const L = LAYOUT[id], normal = vec(L.normal).normalize(), anchor = vec(L.pos);
+    const outer = id === 'kick' ? new THREE.MeshStandardMaterial({ map: logoTexture(), roughness: 0.5 }) : null;
+    const built = drum(L.radius, L.depth, chrome, outer);
+    built.group.position.copy(anchor).addScaledVector(normal, -L.depth / 2);
+    built.group.quaternion.setFromUnitVectors(UP, normal);
+    content.add(built.group);
+    parts[id] = { group: built.group, flash: built.flash, kind: 'drum', travel: id === 'kick' ? 0.006 : 0.01 };
+  }
+  // The resonant head of the kick faces the audience; turn the logo upright.
+  parts.kick.group.children[2].rotation.z = Math.PI;
+
+  for (const id of ['crash', 'ride', 'hat']) {
+    const L = LAYOUT[id], normal = vec(L.normal).normalize(), anchor = vec(L.pos);
+    const group = new THREE.Group();
+    const top = cymbal(L.radius);
+    group.add(top);
+    group.position.copy(anchor);
+    group.quaternion.setFromUnitVectors(UP, normal);
+    content.add(group);
+    if (id === 'hat') {
+      const lower = cymbal(L.radius);
+      lower.position.copy(anchor).addScaledVector(normal, -0.02);
+      lower.quaternion.copy(group.quaternion);
+      lower.scale.y = -1;
+      content.add(lower);
+    }
+    content.add(rod(new THREE.Vector3(anchor.x, 0.05, anchor.z), anchor.clone().addScaledVector(normal, -0.025), 0.009, chrome));
+    tripod(content, anchor.x, anchor.z, 0.34, 0.28, chrome);
+    parts[id] = id === 'hat'
+      ? { group, flash: [top], kind: 'drum', travel: 0.006 }
+      : { group, flash: [top], kind: 'cymbal', swing: id === 'crash' ? 0.14 : 0.08 };
+  }
+
+  // Stands and mounts.
+  const snare = parts.snare.group.position;
+  content.add(rod(new THREE.Vector3(snare.x, 0.32, snare.z), snare.clone().setY(snare.y - 0.07), 0.009, chrome));
+  tripod(content, snare.x, snare.z, 0.32, 0.25, chrome);
+  for (const id of ['tomHi', 'tomMid']) {
+    const L = LAYOUT[id], bottom = vec(L.pos).addScaledVector(vec(L.normal).normalize(), -L.depth - 0.01);
+    content.add(rod(new THREE.Vector3(L.pos[0] * 0.4, LAYOUT.kick.pos[1] + 0.27, -0.12), bottom, 0.011, chrome));
+  }
+  const floorTom = parts.tomLo.group.position, floorRadius = LAYOUT.tomLo.radius;
+  for (let i = 0; i < 3; i += 1) {
+    const angle = i * Math.PI * 2 / 3 + 0.3;
+    const side = new THREE.Vector3(floorTom.x + Math.cos(angle) * (floorRadius + 0.02), floorTom.y, floorTom.z + Math.sin(angle) * (floorRadius + 0.02));
+    content.add(rod(side, new THREE.Vector3(floorTom.x + Math.cos(angle) * (floorRadius + 0.07), 0.01, floorTom.z + Math.sin(angle) * (floorRadius + 0.07)), 0.007, chrome));
+  }
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.08, 40), dark);
+  seat.position.set(0, 0.5, 0.66);
+  content.add(seat, rod(new THREE.Vector3(0, 0.3, 0.66), new THREE.Vector3(0, 0.46, 0.66), 0.014, chrome));
+  tripod(content, 0, 0.66, 0.3, 0.26, chrome);
+
+  content.traverse((object) => { if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; } });
+  for (const pad of Object.values(pads)) {
+    const L = LAYOUT[pad.id], part = parts[pad.id];
+    pad.anchor.copy(vec(L.pos));
+    pad.normal.copy(vec(L.normal).normalize());
+    pad.radius = L.radius;
+    pad.meshes = part.flash;
+    pad.bound = true;
+    part.group.traverse((object) => { if (object.isMesh) object.userData.pad = pad.id; });
+    refreshFlash(pad);
+    pad.motion = {
+      group: part.group, kind: part.kind, travel: part.travel, swing: part.swing,
+      restPos: part.group.position.clone(), restQuat: part.group.quaternion.clone(), axis: new THREE.Vector3(1, 0, 0.4).normalize(), moved: false,
+    };
+  }
+}
+
+// ==================== a loaded model ====================
+
+const MODEL_URLS = ['models/drum-kit.glb', 'models/drum-kit/scene.gltf'];
+const BIND_STORE = 'beatlab-3d-bindings';
+const KIT_WIDTH = 1.6;              // a loaded model is scaled to this width, in metres
+const MERGED = 0.9;                 // a mesh wider than this holds more than one piece: it is not lit as one pad
+// Names a modeller is likely to give the pieces. The whole chain of names from the mesh up is searched.
+const NAME_RULES = [
+  ['hat', /hi[\s_.-]?hat|hihat|(^|[^a-z])hh([^a-z]|$)/i],
+  ['crash', /crash/i],
+  ['ride', /ride/i],
+  ['kick', /kick|bass[\s_.-]?drum|(^|[^a-z])bd([^a-z]|$)/i],
+  ['snare', /snare/i],
+  ['tomLo', /floor|(^|[^a-z])ft([^a-z]|$)/i],
+  ['tomHi', /(tom|rack)[\s_.-]?(1|01|hi|high|small)(?![0-9])/i],
+  ['tomMid', /(tom|rack)[\s_.-]?(2|02|mid|medium)(?![0-9])/i],
+];
+
+let model = null;                   // { root, key, label, credit, turns } while a model is shown
+let modelMeshes = [];
+const loader = new GLTFLoader();
+
+function readBindings() { try { return JSON.parse(localStorage.getItem(BIND_STORE) || '{}') || {}; } catch (_) { return {}; } }
+function writeBindings(all) { try { localStorage.setItem(BIND_STORE, JSON.stringify(all)); } catch (_) { /* storage full or blocked */ } }
+function savedEntry() { return (model && readBindings()[model.key]) || { turns: 0, pads: {} }; }
+function saveEntry(entry) { const all = readBindings(); all[model.key] = entry; writeBindings(all); }
+
+function meshPath(mesh) {
+  const steps = [];
+  for (let node = mesh; node && node !== model.root; node = node.parent) steps.unshift(node.parent.children.indexOf(node));
+  return steps.join('/');
+}
+function meshAt(path) {
+  let node = model.root;
+  for (const step of path.split('/')) { node = node && node.children[Number(step)]; }
+  return node && node.isMesh ? node : null;
+}
+function boxInKit(meshes) {
+  kitRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3(), inverse = kitRoot.matrixWorld.clone().invert();
+  for (const mesh of meshes) box.union(new THREE.Box3().setFromObject(mesh).applyMatrix4(inverse));
+  return box;
+}
+
+// keep: a model that is shown again (after its bindings changed) and must not be thrown away.
+function disposeContent(keep) {
+  if (keep && keep.parent) keep.parent.remove(keep);
+  kitRoot.remove(kitContent);
+  kitContent.traverse((object) => {
+    if (!object.isMesh) return;
+    object.geometry.dispose();
+    for (const mat of [].concat(object.material)) { if (mat.map) mat.map.dispose(); mat.dispose(); }
+  });
+  kitContent = new THREE.Group();
+  kitRoot.add(kitContent);
+  for (const pad of Object.values(pads)) { pad.meshes = []; refreshFlash(pad); pad.motion = null; pad.bound = false; }
+  clearMarkers();
+}
+
+function useBuiltIn(reason) {
+  disposeContent();
+  model = null;
+  modelMeshes = [];
+  buildBuiltInKit(kitContent);
+  $('#model-name').textContent = '内置示意鼓组';
+  $('#model-hint').textContent = reason || '';
+  $('#credit').textContent = '';
+  setBinding(false);
+  renderModelPanel();
+}
+
+// reuse: the same model again, after its bindings changed; the camera stays where it is.
+function useModel(root, label, credit, reuse) {
+  disposeContent(root);
+  if (!reuse) setBinding(false);
+  // turner turns the model about its own centre ("转 90°"); the pads, the layout and the views stay put.
+  const turner = new THREE.Group(), holder = new THREE.Group();
+  root.position.set(0, 0, 0);
+  root.rotation.set(0, 0, 0);
+  root.scale.set(1, 1, 1);
+  holder.add(root);
+  turner.add(holder);
+  kitContent.add(turner);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const scale = KIT_WIDTH / Math.max(size.x, size.z, 1e-6);
+  holder.scale.setScalar(scale);
+  holder.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
+
+  let triangles = 0;
+  modelMeshes = [];
+  root.traverse((object) => {
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+    object.userData.pad = undefined;
+    modelMeshes.push(object);
+    const geometry = object.geometry;
+    triangles += (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
+  });
+  model = { root, label, credit, key: label + '|' + Math.round(triangles) };
+  const entry = savedEntry();
+  turner.rotation.y = (entry.turns || 0) * Math.PI / 2;
+  kitRoot.updateMatrixWorld(true);
+
+  // 1. Bindings saved for this model. 2. Pieces recognised by their names. 3. The standard layout.
+  const found = {}, recognised = [], guessed = [];
+  for (const mesh of modelMeshes) {
+    // The name closest to the mesh wins: a group called "Drums" must not claim every piece in it.
+    let rule = null;
+    for (let node = mesh; node && !rule && node !== root.parent; node = node.parent) {
+      if (node.name) rule = NAME_RULES.find(([, pattern]) => pattern.test(node.name)) || null;
+    }
+    if (!rule) continue;
+    const box = boxInKit([mesh]), width = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    if (width > MERGED) continue;
+    (found[rule[0]] || (found[rule[0]] = [])).push(mesh);
+  }
+  for (const pad of Object.values(pads)) {
+    const saved = entry.pads[pad.id];
+    if (saved) {
+      pad.anchor.fromArray(saved.pos);
+      pad.normal.fromArray(saved.normal).normalize();
+      pad.radius = saved.radius;
+      pad.meshes = (saved.meshes || []).map(meshAt).filter(Boolean);
+      pad.bound = true;
+    } else if (found[pad.id]) {
+      const box = boxInKit(found[pad.id]), centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+      pad.anchor.set(centre.x, box.max.y, centre.z);
+      pad.normal.set(0, 1, 0);
+      pad.radius = clamp(Math.max(size.x, size.z) / 2, 0.08, 0.4);
+      pad.meshes = found[pad.id];
+      pad.bound = false;
+      recognised.push(pad.short);
+    } else {
+      const L = LAYOUT[pad.id];
+      pad.anchor.copy(vec(L.pos));
+      pad.normal.copy(vec(L.normal).normalize());
+      pad.radius = L.radius;
+      pad.meshes = [];
+      pad.bound = false;
+      guessed.push(pad.short);
+    }
+    pad.meshes.forEach(ownMaterial);
+    pad.meshes.forEach((mesh) => { mesh.userData.pad = pad.id; });
+    refreshFlash(pad);
+  }
+
+  const notes = [];
+  if (recognised.length) notes.push('按部件名识别：' + recognised.join('、') + '。');
+  if (guessed.length) notes.push('位置是估计的：' + guessed.join('、') + '。点「绑定鼓位」把它们点到模型上。');
+  $('#model-name').textContent = label;
+  $('#model-hint').textContent = notes.join(' ');
+  $('#credit').innerHTML = credit
+    ? '模型 <a href="https://sketchfab.com/3d-models/drum-kit-898f2f4ba1704abe9c784066e2b0f751" target="_blank" rel="noopener">“Drum Kit”</a> by <a href="https://sketchfab.com/art.katja" target="_blank" rel="noopener">art.katja</a>，<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>'
+    : '';
+  renderModelPanel();
+  if (!reuse && stage === 'play') setView(currentView, true);
+}
+
+async function loadDefaultModel() {
+  if (location.protocol === 'file:') { useBuiltIn('直接双击打开的页面读不了模型文件，请用 serve.py 打开。'); return; }
+  for (const url of MODEL_URLS) {
+    try {
+      const gltf = await loader.loadAsync(url);
+      useModel(gltf.scene, url, true);
+      return;
+    } catch (_) { /* not there: try the next place */ }
+  }
+  useBuiltIn('没找到 models/drum-kit.glb，先用内置示意鼓组。下载模型后放到这个位置并刷新页面，或者把 .glb 拖进来。');
+}
+
+async function loadModelFile(file) {
+  if (!file) return;
+  if (!/\.glb$/i.test(file.name)) { $('#model-hint').textContent = '只能直接载入 .glb 文件；.gltf 请放到 models/drum-kit/ 下再刷新。'; return; }
+  $('#model-name').textContent = '读取中…';
+  try {
+    const gltf = await loader.parseAsync(await file.arrayBuffer(), '');
+    useModel(gltf.scene, file.name, /drum[\s_-]?kit/i.test(file.name));
+  } catch (error) {
+    $('#model-name').textContent = model ? model.label : '内置示意鼓组';
+    $('#model-hint').textContent = '这个文件读不了：' + (error && error.message ? error.message : error);
+  }
+}
+
+// ==================== binding pads to the model ====================
+
+let binding = false;
+let selectedPad = 'ride';
+const markerGeometry = new THREE.SphereGeometry(0.022, 16, 12);
+let markers = [];
+
+function clearMarkers() {
+  for (const marker of markers) { fx.remove(marker); marker.material.dispose(); }
+  markers = [];
+}
+function drawMarkers() {
+  clearMarkers();
+  if (!binding) return;
+  for (const pad of Object.values(pads)) {
+    const marker = new THREE.Mesh(markerGeometry, new THREE.MeshBasicMaterial({
+      color: pad.color3, depthTest: false, transparent: true, opacity: pad.bound ? 1 : 0.45,
+    }));
+    marker.renderOrder = 10;
+    marker.position.copy(pad.anchor);
+    fx.add(marker);
+    markers.push(marker);
+  }
+}
+function setBinding(on) {
+  binding = !!on && !!model;
+  document.body.classList.toggle('binding', binding);
+  $('#bind').classList.toggle('on', binding);
+  $('#bind').textContent = binding ? '完成绑定' : '绑定鼓位';
+  $('#bind-box').hidden = !binding;
+  renderChips();
+  drawMarkers();
+}
+function persistPad(pad) {
+  const entry = savedEntry();
+  entry.pads[pad.id] = {
+    pos: pad.anchor.toArray().map((n) => +n.toFixed(4)), normal: pad.normal.toArray().map((n) => +n.toFixed(4)),
+    radius: +pad.radius.toFixed(3), meshes: pad.meshes.map(meshPath),
+  };
+  saveEntry(entry);
+}
+function bindAt(hit) {
+  const pad = pads[selectedPad];
+  pad.anchor.copy(kitRoot.worldToLocal(hit.point.clone()));
+  const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : UP.clone();
+  normal.applyQuaternion(kitRoot.quaternion.clone().invert());
+  if (normal.dot(camera.getWorldDirection(new THREE.Vector3()).applyQuaternion(kitRoot.quaternion.clone().invert())) > 0) normal.negate();
+  pad.normal.copy(normal.normalize());
+  if ($('#bind-mesh').checked) {
+    const mesh = hit.object;
+    for (const other of Object.values(pads)) {
+      if (other === pad || !other.meshes.includes(mesh)) continue;
+      other.meshes = other.meshes.filter((item) => item !== mesh);
+      refreshFlash(other);
+      if (other.bound) persistPad(other);
+    }
+    if (!pad.meshes.includes(mesh)) pad.meshes = pad.meshes.concat(mesh);
+    ownMaterial(mesh);
+    mesh.userData.pad = pad.id;
+    const box = boxInKit([mesh]);
+    pad.radius = clamp(Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2, 0.08, 0.4);
+  }
+  pad.bound = true;
+  refreshFlash(pad);
+  persistPad(pad);
+  drawMarkers();
+  renderChips();
+  triggerPad(pad.id, 0.8);
+  // Go on to the next pad that is still a guess.
+  const next = PADS.find((item) => !pads[item.id].bound);
+  if (next) { selectedPad = next.id; renderChips(); }
+}
+
+// ==================== camera ====================
+
+// first: the drummer's own eyes (taken from the drummer's head when there is one). intro: the opening shot, from the
+// audience side.
+const VIEWS = {
+  first: { pos: [0, 1.34, 0.95], target: [0, 0.78, -0.55], fov: 62 },
+  player: { pos: [0.35, 1.85, 1.8], target: [0, 0.85, -0.1], fov: 42 },
+  side: { pos: [1.8, 1.6, 2.0], target: [0, 0.66, -0.05], fov: 42 },
+  front: { pos: [0.35, 1.25, -2.75], target: [0, 0.72, 0], fov: 42 },
+  intro: { pos: [0.2, 1.72, -1.85], target: [0, 1.1, 0.62], fov: 40 },
+};
+let currentView = 'side';
+let cameraMove = null;
+// On a narrow screen the camera steps back, so that what the view is about still fits from side to side.
+function viewPlace(name) {
+  const view = VIEWS[name], own = name === 'first' && eyes();
+  if (own) return { pos: own.pos, target: own.target, fov: 70 };
+  const target = vec(view.target), pos = vec(view.pos);
+  const narrow = camera.aspect < 1.2 ? Math.pow(1.2 / camera.aspect, 0.7) : 1;
+  return { pos: pos.sub(target).multiplyScalar(narrow).add(target), target, fov: view.fov };
+}
+// ms: length of the move; via: a point the camera curves towards on the way; done: called at the end.
+function setView(name, instant, options = {}) {
+  currentView = name;
+  const place = viewPlace(name);
+  if (instant) {
+    camera.position.copy(place.pos);
+    controls.target.copy(place.target);
+    camera.fov = place.fov;
+    camera.updateProjectionMatrix();
+    cameraMove = null;
+    if (options.done) options.done();
+    return;
+  }
+  cameraMove = {
+    start: performance.now(), ms: options.ms || 700, via: options.via ? vec(options.via) : null, done: options.done,
+    fromPos: camera.position.clone(), fromTarget: controls.target.clone(), fromFov: camera.fov, ...place,
+  };
+}
+function updateCamera(now) {
+  if (!cameraMove) return;
+  const move = cameraMove;
+  const t = clamp((now - move.start) / move.ms, 0, 1), k = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  if (move.via) {
+    const a = (1 - k) * (1 - k), b = 2 * (1 - k) * k, c = k * k;
+    camera.position.copy(move.fromPos).multiplyScalar(a).addScaledVector(move.via, b).addScaledVector(move.pos, c);
+  } else {
+    camera.position.lerpVectors(move.fromPos, move.pos, k);
+  }
+  controls.target.lerpVectors(move.fromTarget, move.target, k);
+  camera.fov = move.fromFov + (move.fov - move.fromFov) * k;
+  camera.updateProjectionMatrix();
+  if (t >= 1) { cameraMove = null; if (move.done) move.done(); }
+}
+// Dragging the view stops a move; a flight that has to arrive (the opening) turns the controls off instead.
+controls.addEventListener('start', () => { if (cameraMove && !cameraMove.done) cameraMove = null; });
+
+// ==================== pointer and keys ====================
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let down = null;
+canvas.addEventListener('pointerdown', (event) => { down = { x: event.clientX, y: event.clientY, at: performance.now() }; });
+canvas.addEventListener('pointerup', (event) => {
+  if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5 || performance.now() - down.at > 500 || stage !== 'play') { down = null; return; }
+  down = null;
+  pointer.set(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObject(kitContent, true).find((item) => item.object.isMesh && item.object.visible);
+  if (!hit) return;
+  if (binding) { bindAt(hit); return; }
+  if (hit.object.userData.pad) { triggerPad(hit.object.userData.pad, 0.8); return; }
+  // A part that belongs to no pad: the pad whose centre is closest, if it is close enough.
+  const local = kitRoot.worldToLocal(hit.point.clone());
+  let best = null, bestDistance = 0.35;
+  for (const pad of Object.values(pads)) {
+    const distance = pad.anchor.distanceTo(local);
+    if (distance < bestDistance) { best = pad; bestDistance = distance; }
+  }
+  if (best) triggerPad(best.id, 0.8);
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && (stage === 'intro' || stage === 'flying')) { skipIntro(); return; }
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || stage !== 'play') return;
+  if (event.target.closest && event.target.closest('select, textarea, input[type=text]')) return;
+  const id = PAD_BY_KEY[event.key.toLowerCase()];
+  if (!id) return;
+  event.preventDefault();
+  triggerPad(id, 0.8);
+});
+window.addEventListener('pointerdown', () => { if (audio && !audio.ready) audio.unlock().catch(() => {}); }, { capture: true });
+
+// Dropping a .glb onto the page.
+let dragDepth = 0;
+window.addEventListener('dragenter', (event) => { event.preventDefault(); dragDepth += 1; document.body.classList.add('dragging'); });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
+window.addEventListener('dragover', (event) => event.preventDefault());
+window.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  loadModelFile(event.dataTransfer && event.dataTransfer.files[0]);
+});
+
+// ==================== model panel ====================
+
+function renderChips() {
+  const box = $('#pads');
+  if (!box.children.length) {
+    box.innerHTML = PADS.map((pad) => `<button type="button" class="pad" data-pad="${pad.id}" style="--c:${pad.color}" title="${esc(pad.name)}（${pad.key}）"><b>${pad.key}</b><span>${esc(pad.short)}</span></button>`).join('');
+  }
+  for (const chip of box.children) {
+    chip.classList.toggle('selected', chip.dataset.pad === selectedPad);
+    chip.classList.toggle('bound', pads[chip.dataset.pad].bound);
+  }
+}
+function renderModelPanel() {
+  $('#bind').disabled = !model;
+  $('#rotate').disabled = !model;
+  $('#bind').title = model ? '' : '内置鼓组不需要绑定';
+}
+$('#pads').addEventListener('click', (event) => {
+  const chip = event.target.closest('.pad');
+  if (!chip) return;
+  if (binding) { selectedPad = chip.dataset.pad; renderChips(); return; }
+  triggerPad(chip.dataset.pad, 0.8);
+});
+$('#load-model').addEventListener('click', () => $('#model-file').click());
+$('#model-file').addEventListener('change', (event) => { loadModelFile(event.target.files[0]); event.target.value = ''; });
+$('#rotate').addEventListener('click', () => {
+  if (!model) return;
+  const entry = savedEntry();
+  entry.turns = ((entry.turns || 0) + 1) % 4;
+  // Pads already bound were picked on the model: they turn with it.
+  const quarter = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2);
+  for (const saved of Object.values(entry.pads)) {
+    saved.pos = vec(saved.pos).applyQuaternion(quarter).toArray().map((n) => +n.toFixed(4));
+    saved.normal = vec(saved.normal).applyQuaternion(quarter).toArray().map((n) => +n.toFixed(4));
+  }
+  saveEntry(entry);
+  const wasBinding = binding;
+  useModel(model.root, model.label, model.credit, true);
+  if (wasBinding) setBinding(true);
+});
+$('#bind').addEventListener('click', () => setBinding(!binding));
+for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => setView(button.dataset.view));
+$('#bind-clear').addEventListener('click', () => {
+  if (!model) return;
+  const entry = savedEntry();
+  delete entry.pads[selectedPad];
+  saveEntry(entry);
+  useModel(model.root, model.label, model.credit, true);
+  setBinding(true);
+});
+$('#bind-reset').addEventListener('click', () => {
+  if (!model || !window.confirm('清除这个模型的全部鼓位绑定和朝向？')) return;
+  const all = readBindings();
+  delete all[model.key];
+  writeBindings(all);
+  useModel(model.root, model.label, model.credit, true);
+  setBinding(true);
+});
+$('#bind-copy').addEventListener('click', async () => {
+  if (!model) return;
+  const text = JSON.stringify({ model: model.key, ...savedEntry() }, null, 2);
+  try { await navigator.clipboard.writeText(text); $('#model-hint').textContent = '已复制这个模型的绑定 JSON。'; }
+  catch (_) { window.prompt('复制下面的绑定 JSON：', text); }
+});
+
+// ==================== serial ====================
+
+const BAUD_RATES = [1000000, 921600, 460800, 230400, 115200];
+const STORE = 'beatlab-3d-demo';
+const BUFFER_BYTES = 1 << 16;
+// Stream errors after which the port goes on with a new stream; anything else means the drum is gone.
+const RECOVERABLE = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'];
+const localSerial = window.BeatLocalSerial && window.BeatLocalSerial.supported ? window.BeatLocalSerial : null;
+const browserSerial = navigator.serial && typeof navigator.serial.requestPort === 'function' ? navigator.serial : null;
+const readJSON = (key) => { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } };
+
+// Starts from what was tuned on the main page (its 'beatlab-sensor' entry, which is only read here),
+// then from what was changed on this page.
+function loadSettings() {
+  const out = Object.assign({}, sensor ? sensor.DEFAULTS : {}, { baudRate: 1000000, transport: localSerial ? 'local' : 'browser' });
+  for (const saved of [readJSON('beatlab-sensor'), readJSON(STORE)]) {
+    if (typeof saved.strict === 'boolean') out.strict = saved.strict;
+    if (Number.isFinite(saved.noiseFloor)) out.noiseFloor = clamp(Math.round(saved.noiseFloor), 0, 255);
+    if (Number.isFinite(saved.sensitivity)) out.sensitivity = clamp(saved.sensitivity, 0, 1);
+    if (Number.isFinite(saved.retriggerMs)) out.retriggerMs = clamp(saved.retriggerMs, 30, 150);
+    if (BAUD_RATES.includes(saved.baudRate)) out.baudRate = saved.baudRate;
+    if ((saved.transport === 'local' && localSerial) || (saved.transport === 'browser' && browserSerial)) out.transport = saved.transport;
+  }
+  return out;
+}
+const settings = loadSettings();
+const saveSettings = () => {
+  try { localStorage.setItem(STORE, JSON.stringify({ transport: settings.transport, baudRate: settings.baudRate, sensitivity: settings.sensitivity })); }
+  catch (_) { /* storage full or blocked */ }
+};
+const msPerByte = () => 10000 / settings.baudRate;      // ten bits on the wire for every byte
+
+const pipeline = sensor ? sensor.createPipeline(Object.assign({}, settings, { msPerByte: msPerByte(), onHit: (hit) => triggerPad(hit.pad, hit.velocity) })) : null;
+
+let status = 'idle';          // idle | connecting | connected | closing | error
+let message = '';
+let port = null;              // the open port, kept when closing it failed
+let reader = null;
+let reading = null;           // the read loop, as a promise
+let closing = null;
+let overruns = 0;
+const rate = { at: 0, frames: 0, fps: 0, silentSince: 0 };
+
+function setStatus(next, text = '') {
+  status = next;
+  message = text;
+  renderSerial();
+}
+
+async function connect() {
+  const serial = settings.transport === 'local' ? localSerial : browserSerial;
+  if (!serial || !pipeline || port || closing || status === 'connecting') return;
+  if (audio) audio.unlock().catch(() => {});        // this click counts as the gesture that allows sound
+  setStatus('connecting');
+  let target = null, choosing = true;
+  try {
+    // The browser's port list has to be asked for before anything is awaited, while the click still counts.
+    target = await (settings.transport === 'local' ? serial.requestPort({ path: $('#port').value || undefined }) : serial.requestPort());
+    choosing = false;
+    await target.open({ baudRate: settings.baudRate, bufferSize: BUFFER_BYTES });
+  } catch (error) {
+    if (settings.transport === 'local') setStatus('error', (error && error.message) || '本机串口连接失败。');
+    else if (choosing && error && error.name === 'NotFoundError') setStatus('idle');
+    else setStatus('error', choosing
+      ? '浏览器没有弹出串口列表。请直接点“连接鼓”；如果还是没有，检查浏览器是否禁止了本页面使用串口。'
+      : '打不开这个串口。它可能正被别的程序或别的标签页（比如 JQTempo 主页面）占用，关掉它们再试。');
+    return;
+  }
+  port = target;
+  overruns = 0;
+  pipeline.reset();
+  pipeline.configure({ msPerByte: msPerByte() });
+  Object.assign(rate, { at: performance.now(), frames: 0, fps: 0, silentSince: performance.now() });
+  setStatus('connected');
+  reading = readLoop(target);
+}
+
+async function readLoop(target) {
+  let stop = false;
+  while (!stop && port === target && target.readable) {
+    let current = null;
+    try {
+      current = target.readable.getReader();
+      reader = current;
+      for (;;) {
+        const { value, done } = await current.read();
+        if (done) { stop = true; break; }
+        if (value && value.length) pipeline.push(value, performance.now());
+      }
+    } catch (error) {
+      if (error && RECOVERABLE.includes(error.name)) overruns += 1;
+      else stop = true;
+    } finally {
+      if (reader === current) reader = null;
+      try { if (current) current.releaseLock(); } catch (_) { /* already released */ }
+    }
+  }
+  if (port === target) await disconnect('鼓的连接断了。检查 USB 线，再点“连接鼓”。', true);
+}
+
+// fromLoop: called by the read loop itself, which must not wait for its own end.
+function disconnect(text = '', fromLoop = false) {
+  if (closing) return closing;
+  const target = port;
+  if (!target) { setStatus(text ? 'error' : 'idle', text); return Promise.resolve(); }
+  port = null;
+  setStatus('closing');
+  closing = (async () => {
+    try { if (reader) await reader.cancel(); } catch (_) { /* the loop ends either way */ }
+    if (!fromLoop) { try { await reading; } catch (_) { /* the reader has let go */ } }
+    try {
+      await target.close();
+      setStatus(text ? 'error' : 'idle', text);
+    } catch (error) {
+      port = target;
+      setStatus('error', '串口还没有关上（' + ((error && error.message) || error) + '）。点“重试断开”。');
+    }
+  })().finally(() => { closing = null; renderSerial(); });
+  return closing;
+}
+
+async function refreshPorts() {
+  const select = $('#port');
+  if (!localSerial) return;
+  select.innerHTML = '<option value="">查找中…</option>';
+  select.disabled = true;
+  try {
+    const list = await localSerial.listPorts();
+    let remembered = '';
+    try { remembered = localStorage.getItem('beatlab-local-port') || ''; } catch (_) { /* blocked */ }
+    select.innerHTML = list.length
+      ? list.map((item) => `<option value="${esc(item.path)}">${esc(item.label === item.path ? item.path : item.label + ' · ' + item.path)}</option>`).join('')
+      : '<option value="">没有找到串口</option>';
+    if (list.some((item) => item.path === remembered)) select.value = remembered;
+    if (status !== 'connected') setStatus(status === 'error' ? 'idle' : status, list.length ? '' : '没有检测到串口：插上鼓的 USB 线，再点“刷新”。');
+  } catch (error) {
+    select.innerHTML = '<option value="">不可用</option>';
+    if (status !== 'connected') setStatus('error', (error && error.message) || '本机串口服务不可用。');
+  } finally {
+    renderSerial();
+  }
+}
+
+const STATUS_TEXT = { idle: '未连接', connecting: '正在连接…', connected: '已连接，敲一下试试', closing: '正在断开…', error: '没有连上' };
+function renderSerial() {
+  const busy = status === 'connecting' || status === 'closing';
+  const live = !!port;
+  const transport = $('#transport');
+  transport.disabled = busy || live;
+  $('#port-row').hidden = settings.transport !== 'local';
+  $('#port').disabled = busy || live || !localSerial;
+  $('#refresh').disabled = busy || live;
+  $('#baud').disabled = busy || live;
+  const button = $('#connect');
+  const usable = settings.transport === 'local' ? !!localSerial : !!browserSerial;
+  button.disabled = busy || !pipeline || (!live && !usable);
+  button.textContent = live ? (status === 'error' ? '重试断开' : '断开') : '连接鼓';
+  $('#dot').className = 'dot ' + status;
+  $('#status-text').textContent = STATUS_TEXT[status] || status;
+  const box = $('#message');
+  let text = message, note = false;
+  if (!pipeline) text = 'drum-sensor.js 没有加载，连不了鼓。';
+  else if (!localSerial && !browserSerial) text = '这里连不了串口：请运行 python serve.py，再用 Chrome 或 Edge 打开 http://127.0.0.1:8765/drum-3d-demo.html。可以先用键盘 A S D F H J K L 试。';
+  else if (!text && settings.transport === 'browser' && !live) { text = '注意：这台电脑上用浏览器直连 CH341 串口出现过蓝屏，优先用“本机串口”。'; note = true; }
+  box.textContent = text;
+  box.classList.toggle('note', note);
+  if (!live) $('#stats').textContent = '';
+}
+
+// Frames per second and counters, twice a second while connected.
+setInterval(() => {
+  if (!pipeline || !port || status !== 'connected') return;
+  const now = performance.now(), stats = pipeline.stats;
+  rate.fps = Math.round((stats.frames - rate.frames) * 1000 / Math.max(1, now - rate.at));
+  rate.frames = stats.frames;
+  rate.at = now;
+  if (rate.fps > 0) rate.silentSince = now;
+  let text = `${rate.fps} 帧/秒 · 坏帧 ${stats.bad} · 击打 ${stats.hits}`;
+  if (overruns) text += ` · 丢数据 ${overruns}`;
+  if (now - rate.silentSince > 2000) text += stats.bytes ? ' · 收到数据但没有完整的帧：检查波特率' : ' · 还没有收到数据';
+  $('#stats').textContent = text;
+}, 500);
+
+(function initSerialPanel() {
+  if (posePreview) return;
+  const transport = $('#transport');
+  const options = [];
+  if (localSerial) options.push(['local', '本机串口（推荐）']);
+  if (browserSerial) options.push(['browser', '浏览器直连 Web Serial']);
+  if (!options.length) options.push(['', '不可用']);
+  transport.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  transport.value = settings.transport;
+  transport.addEventListener('change', () => {
+    settings.transport = transport.value;
+    saveSettings();
+    setStatus('idle');
+    if (settings.transport === 'local') refreshPorts();
+  });
+  const baud = $('#baud');
+  baud.innerHTML = BAUD_RATES.map((value) => `<option value="${value}">${value}</option>`).join('');
+  baud.value = String(settings.baudRate);
+  baud.addEventListener('change', () => { settings.baudRate = Number(baud.value); saveSettings(); });
+  const slider = $('#sensitivity'), out = $('#sensitivity-out');
+  slider.value = String(settings.sensitivity);
+  out.textContent = Math.round(settings.sensitivity * 100);
+  slider.addEventListener('input', () => {
+    settings.sensitivity = Number(slider.value);
+    out.textContent = Math.round(settings.sensitivity * 100);
+    if (pipeline) pipeline.configure({ sensitivity: settings.sensitivity });
+    saveSettings();
+  });
+  $('#refresh').addEventListener('click', refreshPorts);
+  $('#connect').addEventListener('click', () => { if (port) disconnect(); else connect(); });
+  window.addEventListener('pagehide', () => { if (port) disconnect(); });
+  renderSerial();
+  if (localSerial && settings.transport === 'local') refreshPorts();
+})();
+
+// ==================== the drummer ====================
+
+// You, on the stool: a man in a suit or a woman in an evening dress, after the account's gender. CC0 models by
+// Quaternius (models/CREDITS.md), one skeleton with finger bones. Of their clips only Idle is used: sitting,
+// straightening the tie or the hair, the OK sign and every stroke are posed here, each frame, by turning bones
+// towards points around the body and the kit.
+const AVATARS = {
+  male: { url: 'models/man.glb', height: 1.8, colors: { Tie: 0xc8473a }, prep: 'tie', label: '西装男' },
+  female: { url: 'models/woman.glb', height: 1.68, colors: { LimeGreen: 0x6e1430, Gold: 0xd9b25f }, satin: ['LimeGreen'], prep: 'hair', label: '礼服女' },
+};
+const AVATAR_STORE = 'beatlab-3d-avatar';
+const SEAT = new THREE.Vector3(0, 0.58, 0.66);        // the hips, on the stool (top 0.54), facing the kit (-z)
+const SEAT_YAW = Math.PI;
+// Ankles: right foot on the kick pedal, left foot on the hi-hat pedal.
+const PEDALS = { R: new THREE.Vector3(0.14, 0.1, 0.3), L: new THREE.Vector3(-0.34, 0.1, 0.3) };
+// Where each hand waits, and which hand plays a pad: the left side of the kit is the left hand's.
+const REST_PAD = { L: 'snare', R: 'tomLo' };
+const STICK = 0.41;
+const STICK_RADIUS = 0.0085;
+const ARM_GRIP_OFFSET = 0.1;
+const ARM_REFERENCE_GRIP = 0.11; // The IK reach is independent of the shaft's position in the hand.
+const radians = THREE.MathUtils.degToRad;
+
+const V3 = () => new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+// The account has no gender field yet. Until it has, ?gender=male|female or the choice made on this page decide.
+function chosenGender() {
+  const asked = (new URLSearchParams(location.search).get('gender') || '').toLowerCase();
+  if (['male', 'm', 'man', '男'].includes(asked)) return 'male';
+  if (['female', 'f', 'woman', '女'].includes(asked)) return 'female';
+  const account = window.BeatAccount && window.BeatAccount.user && window.BeatAccount.user.gender;
+  if (account === 'male' || account === 'female') return account;
+  try { const saved = localStorage.getItem(AVATAR_STORE); if (saved === 'male' || saved === 'female') return saved; } catch (_) { /* blocked */ }
+  return 'male';
+}
+
+// ---- turning bones in world space ----
+// A bone's own +Y runs along it, towards its child: that is how this rig (and Blender's) is built.
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _id = new THREE.Quaternion();
+function turnBone(bone, delta, weight) {
+  if (weight <= 0) return;
+  bone.getWorldQuaternion(_qa);
+  _qb.copy(_id).slerp(delta, Math.min(1, weight)).multiply(_qa);
+  bone.parent.getWorldQuaternion(_qc);
+  bone.quaternion.copy(_qc.invert().multiply(_qb));
+  bone.updateMatrixWorld(true);
+}
+function aimBone(bone, direction, weight) {
+  bone.getWorldQuaternion(_qa);
+  const along = new THREE.Vector3(0, 1, 0).applyQuaternion(_qa);
+  turnBone(bone, new THREE.Quaternion().setFromUnitVectors(along, direction.clone().normalize()), weight);
+}
+const at = (bone) => bone.getWorldPosition(V3());
+const spin = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
+
+// Two-bone IK. An offset extends the lower segment when aiming a grip beyond the wrist.
+function twoBone(upper, lower, end, target, pole, weight, endOffset = 0) {
+  if (weight <= 0.001) return;
+  const S = at(upper), E = at(lower), W = at(end);
+  const l1 = S.distanceTo(E), l2 = E.distanceTo(W) + endOffset;
+  const toward = target.clone().sub(S);
+  const d = clamp(toward.length(), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
+  const u = toward.normalize();
+  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const p = pole.clone().addScaledVector(u, -pole.dot(u)).normalize();
+  aimBone(upper, S.clone().addScaledVector(u, a).addScaledVector(p, h).sub(S), weight);
+  aimBone(lower, S.clone().addScaledVector(u, d).sub(at(lower)), weight);
+}
+const reach = (actor, side, target, pole, weight) =>
+  twoBone(actor.bones['UpperArm' + side], actor.bones['LowerArm' + side], actor.bones['Wrist' + side], target, pole, weight);
+// The hand as it is now: f along the fingers, n out of the palm.
+function handFrame(actor, side) {
+  const b = actor.bones, W = at(b['Wrist' + side]);
+  const f = at(b['Middle2' + side]).sub(W).normalize();
+  const across = at(b['Index2' + side]).sub(at(b['Pinky2' + side]));
+  const n = side === 'R' ? V3().crossVectors(across, f) : V3().crossVectors(f, across);
+  n.addScaledVector(f, -n.dot(f)).normalize();
+  return { f, n };
+}
+function orientHand(actor, side, fingers, palm, weight) {
+  if (weight <= 0.001) return;
+  const now = handFrame(actor, side);
+  const f = fingers.clone().normalize(), n = palm.clone().addScaledVector(f, -palm.dot(f)).normalize();
+  const from = new THREE.Matrix4().makeBasis(now.f, now.n, V3().crossVectors(now.f, now.n));
+  const to = new THREE.Matrix4().makeBasis(f, n, V3().crossVectors(f, n));
+  turnBone(actor.bones['Wrist' + side], new THREE.Quaternion().setFromRotationMatrix(to.multiply(from.transpose())), weight);
+}
+// Bends the three outer joints of each finger towards the palm, by the given angles in radians.
+function curl(actor, side, amounts, weight) {
+  if (weight <= 0.001) return;
+  const { f, n } = handFrame(actor, side), axis = V3().crossVectors(f, n).normalize();
+  for (const [finger, angles] of Object.entries(amounts)) {
+    angles.forEach((angle, j) => turnBone(actor.bones[finger + (j + 2) + side], spin(axis, angle), weight));
+  }
+}
+function thumbTo(actor, side, point, weight) {
+  if (weight <= 0.001) return;
+  for (const j of [2, 3]) { const bone = actor.bones['Thumb' + j + side]; aimBone(bone, point.clone().sub(at(bone)), weight); }
+}
+const FIST = { Index: [1.3, 1.4, 1.0], Middle: [1.35, 1.4, 1.0], Ring: [1.35, 1.4, 1.0], Pinky: [1.35, 1.4, 1.0] };
+// The pose editor's 手指弯曲 scales every joint of the fist; 100% is FIST itself (the default is 80%).
+function scaledFist(percent) {
+  const k = percent / 100;
+  if (k === 1) return FIST;
+  const out = {};
+  for (const [finger, angles] of Object.entries(FIST)) out[finger] = angles.map((angle) => angle * k);
+  return out;
+}
+
+// ---- the model ----
+const gltfCache = {};
+function createAvatar(gltf, gender) {
+  const spec = AVATARS[gender];
+  const root = gltf.scene, fit = new THREE.Group(), group = new THREE.Group();
+  fit.add(root);
+  group.add(fit);
+  const bones = {}, rest = [], heads = [];
+  root.traverse((object) => {
+    if (object.name) bones[object.name.replace(/\./g, '')] = object;      // three.js drops the dots: UpperArm.R -> UpperArmR
+    if (object.isBone) rest.push([object, object.quaternion.clone(), object.position.clone()]);
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+    object.frustumCulled = false;                    // the bounds of a skinned mesh do not follow its pose
+    if (/head/i.test(object.name)) heads.push(object);
+    for (const mat of [].concat(object.material)) {
+      if (spec.colors[mat.name] !== undefined) mat.color.setHex(spec.colors[mat.name]);
+      if (spec.satin && spec.satin.includes(mat.name)) { mat.roughness = 0.38; mat.metalness = 0.15; }
+    }
+  });
+  const mixer = new THREE.AnimationMixer(root);
+  const idle = gltf.animations.find((clip) => /(^|\|)Idle$/.test(clip.name));
+  if (!idle) throw new Error('no Idle clip');
+  // The fingers are posed here, through the sticks: their Idle tracks would keep wiggling underneath.
+  idle.tracks = idle.tracks.filter((track) => !/(Index|Middle|Ring|Pinky|Thumb)/.test(track.name));
+  mixer.clipAction(idle).play();
+
+  // Size and facing, measured in the first frame of Idle: as tall as spec.height and facing +z.
+  mixer.update(0);
+  if (posePreview) {
+    // The adjustment view uses one idle frame so small edits can be compared at rest.
+    for (const [bone, rotation, position] of rest) {
+      rotation.copy(bone.quaternion);
+      position.copy(bone.position);
+    }
+  }
+  group.updateMatrixWorld(true);
+  root.traverse((object) => { if (object.isSkinnedMesh) object.skeleton.update(); });
+  const box = new THREE.Box3().setFromObject(root, true);
+  const right = at(bones.UpperArmR).sub(at(bones.UpperArmL)).setY(0).normalize();
+  const front = V3().crossVectors(UP, right);
+  const scale = spec.height / Math.max(1e-6, box.max.y - box.min.y);
+  fit.rotation.y = -Math.atan2(front.x, front.z);
+  fit.scale.setScalar(scale);
+  group.rotation.y = SEAT_YAW;
+  group.updateMatrixWorld(true);
+  // Each foot bone hangs off the root, not off its leg: remember where it sits against the ankle.
+  const footOffset = {}, thumbSkin = {}, strikeBones = {};
+  for (const side of ['L', 'R']) {
+    footOffset[side] = at(bones['Foot' + side]).sub(at(bones['LowerLeg' + side + '_end']));
+    thumbSkin[side] = collectThumbSkin(root, [bones['Thumb1' + side], bones['Thumb2' + side], bones['Thumb3' + side]]);
+    // Every bone the strike pose turns, with its rest rotation: a second pass of the solve has to
+    // start where the first one did, or the elbow and the fingers would turn twice.
+    strikeBones[side] = ['UpperArm', 'LowerArm', 'Wrist', 'Thumb2', 'Thumb3',
+      'Index2', 'Index3', 'Index4', 'Middle2', 'Middle3', 'Middle4',
+      'Ring2', 'Ring3', 'Ring4', 'Pinky2', 'Pinky3', 'Pinky4']
+      .map((name) => bones[name + side]).filter(Boolean)
+      .map((bone) => [bone, bone.quaternion.clone()]);
+  }
+
+  return {
+    gender, spec, group, root, bones, rest, heads, mixer, footOffset, thumbSkin, strikeBones,
+    weight: { prep: 0, ok: 0, look: 0, drum: 0 }, want: { prep: 0, ok: 0, look: 0, drum: 0 },
+    lookAt: V3(), okUntil: 0, kickAt: -1e9, kickV: 0,
+    hands: {
+      L: { pad: REST_PAD.L, at: -1e9, v: 0, tip: null, startLift: 1 },
+      R: { pad: REST_PAD.R, at: -1e9, v: 0, tip: null, startLift: 1 },
+    },
+  };
+}
+
+function makeStick() {
+  const group = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xdcb68a, roughness: 0.55 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, STICK_RADIUS, STICK, 10), wood);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(STICK_RADIUS, 10, 8), wood);
+  tip.position.y = STICK / 2;
+  group.add(body, tip);
+  group.traverse((object) => { if (object.isMesh) object.castShadow = true; });
+  group.visible = false;
+  scene.add(group);
+  return group;
+}
+const sticks = { L: makeStick(), R: makeStick() };
+function placeStick(stick, butt, tip) {
+  stick.position.copy(butt).add(tip).multiplyScalar(0.5);
+  stick.quaternion.setFromUnitVectors(UP, tip.clone().sub(butt).normalize());
+}
+
+// Fraction of the wrist stroke: a 45 ms downstroke, then a quicker rebound for harder hits.
+function lift(hand, now) {
+  const e = now - hand.at;
+  if (e < 45) return hand.startLift * (1 - e / 45);
+  return Math.min(1, (e - 45) / (205 - 40 * hand.v));
+}
+
+function strokeLift(hand, now) {
+  if (!posePreview) return lift(hand, now);
+  const elapsed = now - hand.at;
+  if (previewPhase === 'ready') return lift(hand, now);
+  // From the low point, lift first and land back in the same pose.
+  if (elapsed >= 240) return 0;
+  return elapsed < 160 ? elapsed / 160 : (240 - elapsed) / 80;
+}
+
+function pose(actor, now, dt) {
+  const b = actor.bones, w = actor.weight;
+  const profile = poseProfiles[actor.gender];
+  const F = new THREE.Vector3(Math.sin(actor.group.rotation.y), 0, Math.cos(actor.group.rotation.y)), R = V3().crossVectors(F, UP);
+
+  // Sitting: the hips onto the stool, the body leaning in a little, thighs forward, feet on the pedals.
+  const seat = SEAT.clone().addScaledVector(UP, profile.body.seatHeight * 0.01 * w.drum);
+  actor.group.position.add(seat.sub(at(b.Hips)));
+  actor.group.updateMatrixWorld(true);
+  turnBone(b.Abdomen, spin(R, -0.1 - radians(profile.body.lean) * w.drum), 1);
+  const kick = now - actor.kickAt, press = kick < 60 ? kick / 60 : kick < 200 ? 1 - (kick - 60) / 140 : 0;
+  for (const side of ['L', 'R']) {
+    const pedal = PEDALS[side].clone();
+    const pressing = side === 'R' ? press * (0.5 + 0.5 * actor.kickV) : 0;
+    pedal.y += 0.035 * pressing;
+    const out = side === 'R' ? R : R.clone().negate();
+    twoBone(b['UpperLeg' + side], b['LowerLeg' + side], b['LowerLeg' + side + '_end'], pedal, V3().addScaledVector(F, 1).addScaledVector(UP, 0.5).addScaledVector(out, 0.35), 1);
+    const foot = b['Foot' + side];
+    foot.position.copy(foot.parent.worldToLocal(at(b['LowerLeg' + side + '_end']).add(actor.footOffset[side])));
+    foot.updateMatrixWorld(true);
+    // The bind pose has the toes turned out; on the pedals both shoes point at the kit.
+    aimBone(foot, F.clone().addScaledVector(DOWN, 0.06), 1);
+    foot.updateMatrixWorld(true);
+    if (pressing) turnBone(foot, spin(R, -0.35 * pressing), 1);
+  }
+
+  // Hands resting on the thighs.
+  for (const side of ['L', 'R']) {
+    const out = side === 'R' ? R : R.clone().negate();
+    const knee = at(b['LowerLeg' + side]), hip = at(b['UpperLeg' + side]);
+    const target = hip.lerp(knee, 0.72).addScaledVector(UP, 0.07).addScaledVector(out, 0.02);
+    reach(actor, side, target, V3().addScaledVector(out, 1).addScaledVector(F, -0.5).addScaledVector(DOWN, 0.4), 1);
+    orientHand(actor, side, V3().addScaledVector(F, 1).addScaledVector(DOWN, 0.3), DOWN, 1);
+    curl(actor, side, { Index: [0.25, 0.3, 0.2], Middle: [0.3, 0.35, 0.2], Ring: [0.35, 0.35, 0.25], Pinky: [0.4, 0.4, 0.3] }, 1);
+  }
+
+  const neck = at(b.Neck);
+  if (w.prep > 0.001 && actor.spec.prep === 'tie') {
+    // Right hand pinches the knot and pushes it up in two small tugs, left hand holds the tie below; chin up.
+    const tug = Math.max(0, Math.sin(now * 0.0052)) * 0.018;
+    const knot = neck.clone().addScaledVector(F, 0.1).addScaledVector(UP, -0.1 + tug);
+    const rightFingers = V3().addScaledVector(UP, 0.75).addScaledVector(R, -0.55).addScaledVector(F, 0.15);
+    reach(actor, 'R', knot.clone().addScaledVector(rightFingers.clone().normalize(), -0.075), V3().addScaledVector(R, 1).addScaledVector(DOWN, 0.8).addScaledVector(F, -0.15), w.prep);
+    orientHand(actor, 'R', rightFingers, F.clone().negate(), w.prep);
+    curl(actor, 'R', { Index: [0.5, 0.6, 0.4], Middle: [1.1, 1.2, 0.9], Ring: [1.2, 1.2, 0.9], Pinky: [1.2, 1.2, 0.9] }, w.prep);
+    thumbTo(actor, 'R', at(b.Index4R), w.prep);
+    const blade = neck.clone().addScaledVector(F, 0.12).addScaledVector(UP, -0.27 + tug * 0.4);
+    const leftFingers = V3().addScaledVector(R, 0.9).addScaledVector(UP, 0.25);
+    reach(actor, 'L', blade.clone().addScaledVector(leftFingers.clone().normalize(), -0.07), V3().addScaledVector(R, -1).addScaledVector(DOWN, 0.9).addScaledVector(F, -0.1), w.prep);
+    orientHand(actor, 'L', leftFingers, F.clone().negate(), w.prep);
+    curl(actor, 'L', { Index: [0.9, 1.0, 0.7], Middle: [1.0, 1.1, 0.8], Ring: [1.0, 1.1, 0.8], Pinky: [1.0, 1.1, 0.8] }, w.prep);
+    turnBone(b.Head, spin(R, 0.2 + 0.05 * Math.sin(now * 0.0052)), w.prep);
+  } else if (w.prep > 0.001) {
+    // Right hand sweeps the hair behind the right ear, twice; the head leans the other way.
+    const sweep = (Math.sin(now * 0.0045) + 1) / 2;
+    const head = at(b.Head);
+    const fingers = V3().addScaledVector(UP, 0.85).addScaledVector(F, -0.45);
+    const palm = head.addScaledVector(R, 0.085).addScaledVector(UP, 0.07).addScaledVector(F, 0.05 - 0.08 * sweep);
+    reach(actor, 'R', palm.addScaledVector(fingers.clone().normalize(), -0.07), V3().addScaledVector(R, 1).addScaledVector(DOWN, 0.4).addScaledVector(F, 0.2), w.prep);
+    orientHand(actor, 'R', fingers, R.clone().negate(), w.prep);
+    curl(actor, 'R', { Index: [0.15, 0.2, 0.1], Middle: [0.15, 0.2, 0.1], Ring: [0.2, 0.25, 0.15], Pinky: [0.25, 0.3, 0.2] }, w.prep);
+    turnBone(b.Head, spin(F, -0.12), w.prep);
+  }
+
+  if (w.ok > 0.001) {
+    // Right hand up beside the face, palm to whoever is in front, index and thumb in a ring, the others straight.
+    const fingers = V3().addScaledVector(UP, 1).addScaledVector(R, 0.12);
+    const palmCentre = at(b.UpperArmR).addScaledVector(UP, 0.06).addScaledVector(F, 0.26).addScaledVector(R, 0.04);
+    reach(actor, 'R', palmCentre.addScaledVector(fingers.clone().normalize(), -0.065), V3().addScaledVector(DOWN, 1).addScaledVector(R, 0.6).addScaledVector(F, -0.3), w.ok);
+    orientHand(actor, 'R', fingers, F, w.ok);
+    curl(actor, 'R', { Index: [0.75, 0.95, 0.75], Middle: [0.08, 0.1, 0.08], Ring: [0.14, 0.16, 0.12], Pinky: [0.2, 0.22, 0.18] }, w.ok);
+    thumbTo(actor, 'R', at(b.Index4R), w.ok);
+    turnBone(b.Head, spin(F, -0.08), w.ok);
+  }
+
+  // The sticks are only out once he plays: the greeting (straightening the tie, the OK sign) is done bare-handed.
+  // Playing, the tip of each goes to the pad that hand struck last and the hand grips the stick across the fist.
+  for (const side of ['L', 'R']) {
+    const hand = actor.hands[side], stick = sticks[side];
+    if (w.drum <= 0.001) {
+      hand.tip = null;
+      stick.visible = false;
+      continue;
+    }
+    stick.visible = true;
+    const pad = pads[hand.pad];
+    const shoulder = at(b['UpperArm' + side]);
+    // Solve the contact pose first. The arm's reach limits distant targets.
+    const goal = pad.anchor.clone().addScaledVector(pad.normal, 0.012);
+    const toGoal = goal.clone().sub(shoulder);
+    if (toGoal.length() > 0.66) goal.copy(shoulder).addScaledVector(toGoal.normalize(), 0.66);
+    if (!hand.tip) hand.tip = goal.clone();
+    else hand.tip.lerp(goal, 1 - Math.exp(-dt * 38));
+    const adjustment = profile[side], mirror = side === 'L' ? 1 : -1;
+    const stroke = strokeLift(hand, now);
+    const buttToGrip = adjustment.grip * 0.01, shaftLength = STICK - buttToGrip;
+    // The four places of one hand frame: the point of the held shaft the fist closes on, and the
+    // two ends of the shaft. A hit is the same hand, so keeping these from the resting pose and
+    // turning them with the hand keeps the stick in the grip wherever the hand goes.
+    const basis = (frame) => new THREE.Matrix4().makeBasis(frame.f, frame.n, V3().crossVectors(frame.f, frame.n));
+    const carry = (from, to) =>
+      new THREE.Quaternion().setFromRotationMatrix(basis(to).multiply(basis(from).transpose()));
+    // One solve of one arm: the reach, the pose editor's adjustments, the hand, the shaft in it.
+    // `aim` is the point the knuckles are pointed at; `reach` is how far the wrist may travel,
+    // which is the editor's own limit while the arm rests and longer while it strikes.
+    const solve = (aim, reach) => {
+      const dir = aim.clone().sub(shoulder);
+      const dist = dir.length();
+      dir.divideScalar(dist || 1);
+      const gripDist = clamp(dist - (STICK - ARM_REFERENCE_GRIP), 0.18, reach);
+      const grip = shoulder.clone().addScaledVector(dir, gripDist);
+      const elbow = b['LowerArm' + side], wrist = b['Wrist' + side];
+      // The wrist hinge runs horizontally across the knuckles. Set the elbow below
+      // the line of aim so both the forearm and the stick lie in the strike plane.
+      const liftAxis = dir.clone().cross(UP);
+      if (liftAxis.lengthSq() < 1e-8) liftAxis.copy(R);
+      liftAxis.normalize();
+      if (adjustment.elbow) liftAxis.applyAxisAngle(dir, mirror * radians(adjustment.elbow) * w.drum);
+      const pole = dir.clone().cross(liftAxis);
+      twoBone(b['UpperArm' + side], elbow, wrist, grip, pole, w.drum, ARM_GRIP_OFFSET);
+      // The pose editor's upper arm and forearm: after the reach, the arm turns about the shoulder and
+      // the forearm about the elbow. Hand and stick go with them, so the aim and the hinge turn too.
+      const upper = b['UpperArm' + side];
+      const carry = (bone, axis, angle) => {
+        if (!angle) return;
+        const q = spin(axis, angle * w.drum);
+        turnBone(bone, q, 1);
+        dir.applyQuaternion(q);
+        liftAxis.applyQuaternion(q);
+      };
+      carry(upper, R, radians(adjustment.upperRaise));
+      carry(upper, F, mirror * radians(adjustment.upperOut));
+      // The forearm swings in by turning the upper arm about its own length: the elbow stays a hinge.
+      const upperDir = at(elbow).sub(at(upper)).normalize();
+      carry(upper, upperDir.y > 0 ? upperDir.clone().negate() : upperDir, mirror * radians(adjustment.foreIn));
+      const hinge = upperDir.clone().cross(at(wrist).sub(at(elbow)));
+      carry(elbow, hinge.lengthSq() > 1e-10 ? hinge.normalize() : liftAxis.clone(), radians(adjustment.foreLift));
+      const fingers = at(wrist).sub(at(elbow)).normalize();
+      const palm = fingers.clone().cross(liftAxis);
+      orientHand(actor, side, fingers, palm, w.drum);
+      curl(actor, side, scaledFist(adjustment.curl ?? 80), w.drum);
+      const wristAngle = THREE.MathUtils.lerp(adjustment.wristLow, adjustment.wrist, stroke);
+      const swing = spin(liftAxis, radians(wristAngle) * w.drum);
+      turnBone(wrist, swing, 1);
+      dir.applyQuaternion(swing);
+      let frame = handFrame(actor, side);
+      if (adjustment.roll) {
+        const roll = spin(frame.f, mirror * radians(adjustment.roll) * w.drum);
+        turnBone(wrist, roll, 1);
+        dir.applyQuaternion(roll);
+        frame = handFrame(actor, side);
+      }
+      if (adjustment.wristSide) {
+        // Sideways in the plane of the palm; positive towards the thumb, which is the index side of the knuckles.
+        const radial = at(b['Index2' + side]).sub(at(b['Pinky2' + side]));
+        const toThumb = frame.n.clone().cross(frame.f).dot(radial) >= 0 ? 1 : -1;
+        const bend = spin(frame.n, toThumb * radians(adjustment.wristSide) * w.drum);
+        turnBone(wrist, bend, 1);
+        dir.applyQuaternion(bend);
+        frame = handFrame(actor, side);
+      }
+      // Oppose the thumb to the curled index finger in the hand's frame.
+      const palmLength = at(b['Middle2' + side]).distanceTo(at(wrist));
+      const thumbPad = at(b['Index4' + side]).addScaledVector(frame.n, 0.05 * palmLength);
+      twoBone(b['Thumb2' + side], b['Thumb3' + side], b['Thumb3' + side + '_end'], thumbPad, frame.n, w.drum);
+      const across = frame.f.clone().cross(frame.n).multiplyScalar(-mirror);
+      const fist = at(wrist).addScaledVector(frame.f, 0.80 * palmLength)
+        .addScaledVector(frame.n, 0.23 * palmLength).addScaledVector(across, -0.05 * palmLength);
+      // Only the shaft turns across the palm. Its orientation must not feed back into the arm IK.
+      dir.applyAxisAngle(frame.n, mirror * radians(adjustment.stickYaw));
+      if (adjustment.stickPitch) {
+        const pitchAxis = dir.clone().cross(UP);
+        if (pitchAxis.lengthSq() < 1e-8) pitchAxis.copy(liftAxis);
+        dir.applyAxisAngle(pitchAxis.normalize(), radians(adjustment.stickPitch));
+      }
+      return { fist, line: dir };
+    };
+    // The pose the editor tuned is the resting one. A hit takes the same hand with the same grip and
+    // carries it to the head: the arm reaches, the wrist turns the hand and the shaft together, and
+    // both come back the way they went.
+    const rest = solve(hand.tip, 0.36);
+    const tuned = actor.strikeBones[side].map(([bone]) => bone.quaternion.clone());
+    const frame = handFrame(actor, side), wristReady = at(b['Wrist' + side]);
+    const fromFist = rest.fist.clone(), fromLine = rest.line.clone();
+    clearThumb(fromFist, fromLine, STICK_RADIUS, actor.thumbSkin[side]);
+    const fromButt = fromFist.clone().addScaledVector(fromLine, -buttToGrip);
+    const fromTip = fromFist.clone().addScaledVector(fromLine, shaftLength);
+    if (stroke > 0.999) {
+      placeStick(stick, fromButt, fromTip);
+      continue;
+    }
+    const touch = pad.anchor.clone().addScaledVector(pad.normal, STICK_RADIUS);
+    const upper = b['UpperArm' + side], elbow = b['LowerArm' + side], wrist = b['Wrist' + side];
+    const gripHold = fromFist.clone().sub(wristReady), buttHold = fromButt.clone().sub(wristReady);
+    const tipHold = fromTip.clone().sub(wristReady);
+    const reachArm = at(upper).distanceTo(at(elbow)) + at(elbow).distanceTo(wristReady);
+    // The wrist travels as far as the arm allows towards the head; the shaft covers the rest of the
+    // way, so the wrist sits on the circle that leaves exactly one shaft between it and the head.
+    const toHead = touch.clone().sub(shoulder);
+    const span = toHead.length(), held = tipHold.length();
+    const unit = toHead.clone().divideScalar(span || 1);
+    const axis = V3().crossVectors(unit, UP);
+    if (axis.lengthSq() < 1e-8) axis.copy(R);
+    axis.normalize();
+    const alpha = Math.acos(clamp((span * span + reachArm * reachArm - held * held) / (2 * span * reachArm), -1, 1));
+    const low = unit.clone().applyAxisAngle(axis, alpha), high = unit.clone().applyAxisAngle(axis, -alpha);
+    const wristGoal = shoulder.clone().addScaledVector(low.y >= high.y ? low : high, reachArm * 0.999);
+    let target = wristGoal.clone().addScaledVector(unit, ARM_GRIP_OFFSET);
+    for (let i = 0; i < 3; i += 1) {
+      const dir = target.clone().sub(shoulder).normalize();
+      const hinge = V3().crossVectors(dir, UP);
+      if (hinge.lengthSq() < 1e-8) hinge.copy(R);
+      hinge.normalize();
+      if (adjustment.elbow) hinge.applyAxisAngle(dir, mirror * radians(adjustment.elbow) * w.drum);
+      twoBone(upper, elbow, wrist, target, V3().crossVectors(dir, hinge), w.drum, ARM_GRIP_OFFSET);
+      // The hand goes with the forearm, as it does at rest: fingers down the forearm, palm across.
+      const fingers = at(wrist).sub(at(elbow)).normalize();
+      orientHand(actor, side, fingers, V3().crossVectors(fingers, hinge), w.drum);
+      actor.group.updateMatrixWorld(true);
+      const miss = wristGoal.clone().sub(at(wrist));
+      if (miss.length() < 0.002) break;
+      target.add(miss);
+    }
+    const wristNow = at(wrist);
+    // What the arm alone already did to the held shaft, then the turn that puts its tip on the head.
+    const carried = tipHold.clone().applyQuaternion(carry(frame, handFrame(actor, side)));
+    let bend = new THREE.Quaternion().setFromUnitVectors(carried.normalize(), touch.clone().sub(wristNow).normalize());
+    const bendAngle = 2 * Math.acos(Math.min(1, Math.abs(bend.w)));
+    if (bendAngle > radians(75)) bend = new THREE.Quaternion().slerp(bend, radians(75) / bendAngle);
+    turnBone(wrist, bend, 1);
+    actor.group.updateMatrixWorld(true);
+    // Halfway through the stroke the arm is halfway between the two poses, in step with the hand.
+    const landing = actor.strikeBones[side].map(([bone]) => bone.quaternion.clone());
+    for (let i = 0; i < landing.length; i += 1) {
+      actor.strikeBones[side][i][0].quaternion.copy(tuned[i]).slerp(landing[i], 1 - stroke);
+    }
+    actor.group.updateMatrixWorld(true);
+    // The stick hangs off the hand, so it is placed from the hand as it now is, never on its own.
+    const heldTurn = carry(frame, handFrame(actor, side));
+    const ride = (offset) => offset.clone().applyQuaternion(heldTurn).add(at(wrist));
+    const fist = ride(gripHold), line = ride(tipHold).sub(ride(buttHold)).normalize();
+    clearThumb(fist, line, STICK_RADIUS, actor.thumbSkin[side]);
+    placeStick(stick, fist.clone().addScaledVector(line, -buttToGrip), fist.clone().addScaledVector(line, shaftLength));
+  }
+
+  if (w.look > 0.001) {
+    const to = actor.lookAt.clone().sub(at(b.Head));
+    const turn = clamp(Math.atan2(-to.dot(R), to.dot(F)), -0.6, 0.6);
+    const tilt = clamp(Math.atan2(to.y, Math.hypot(to.dot(R), to.dot(F))), -0.35, 0.3);
+    turnBone(b.Head, spin(UP, turn).multiply(spin(R, tilt)), w.look * 0.8);
+  }
+}
+
+let avatar = null;
+function updateAvatar(dt, now) {
+  if (!avatar) return;
+  for (const [bone, quaternion, position] of avatar.rest) { bone.quaternion.copy(quaternion); bone.position.copy(position); }
+  if (!posePreview) avatar.mixer.update(dt);
+  avatar.want.ok = now < avatar.okUntil ? 1 : 0;
+  for (const key of Object.keys(avatar.weight)) avatar.weight[key] += (avatar.want[key] - avatar.weight[key]) * (1 - Math.exp(-dt * 7));
+  avatar.group.updateMatrixWorld(true);
+  pose(avatar, now, dt);
+  // Seen from inside the head, the head would fill the view: it is hidden while the camera is there.
+  const inside = camera.position.distanceTo(at(avatar.bones.Head)) < 0.35;
+  for (const mesh of avatar.heads) mesh.visible = !inside;
+}
+
+async function loadAvatar(gender) {
+  if (location.protocol === 'file:') return null;
+  try {
+    const gltf = gltfCache[gender] || (gltfCache[gender] = await loader.loadAsync(AVATARS[gender].url));
+    return createAvatar(gltf, gender);
+  } catch (error) {
+    delete gltfCache[gender];
+    console.warn('the drummer was not loaded:', error);
+    return null;
+  }
+}
+function showAvatar(next) {
+  if (avatar) scene.remove(avatar.group);
+  avatar = next;
+  if (avatar) scene.add(avatar.group);
+  if (avatar) $('#pose-link').href = 'drummer-pose.html?gender=' + avatar.gender;
+  for (const button of document.querySelectorAll('[data-gender]')) button.classList.toggle('on', !!avatar && button.dataset.gender === avatar.gender);
+}
+
+// While you play: the stroke for every hit. Pads on the left are the left hand's; a hand that has just struck
+// leaves a quick second hit to the other one, as in a roll.
+function avatarOnHit(id, velocity, handSide) {
+  if (!avatar || stage !== 'play') return;
+  const now = performance.now();
+  if (id === 'kick') { avatar.kickAt = now; avatar.kickV = velocity; return; }
+  let side = pads[id].anchor.x < 0 ? 'L' : 'R';
+  const other = side === 'L' ? 'R' : 'L', hands = avatar.hands;
+  if (handSide === 'L' || handSide === 'R') side = handSide;
+  else if (now - hands[side].at < 110 && now - hands[other].at >= 110) side = other;
+  const hand = hands[side];
+  Object.assign(hand, { pad: id, startLift: lift(hand, now), at: now, v: velocity });
+}
+
+// ==================== the opening ====================
+
+// loading -> intro (tie or hair, then the OK sign and the start button) -> flying (into the drummer's eyes) -> play
+let stage = 'loading';
+const intro = { start: 0, ready: false, nextOk: 0 };
+const bubble = { el: $('#bubble'), until: 0 };
+
+// The drummer's eyes, and a point in front of them down on the kit.
+function eyes() {
+  if (!avatar) return null;
+  const F = new THREE.Vector3(Math.sin(avatar.group.rotation.y), 0, Math.cos(avatar.group.rotation.y));
+  const pos = at(avatar.bones.Head).addScaledVector(UP, 0.1).addScaledVector(F, 0.09);
+  return { pos, target: pos.clone().addScaledVector(F, 0.9).addScaledVector(DOWN, 0.78) };
+}
+
+function say(text, ms) {
+  bubble.el.textContent = text;
+  bubble.until = performance.now() + ms;
+}
+function updateBubble(now) {
+  const show = avatar && now < bubble.until;
+  bubble.el.classList.toggle('show', !!show);
+  if (!show) return;
+  const head = at(avatar.bones.Head).add(new THREE.Vector3(0, 0.36, 0)).project(camera);
+  bubble.el.style.left = ((head.x + 1) / 2 * window.innerWidth) + 'px';
+  bubble.el.style.top = ((1 - head.y) / 2 * window.innerHeight) + 'px';
+}
+function okSign(ms, text) {
+  avatar.okUntil = performance.now() + ms;
+  if (text) say(text, ms);
+}
+
+function beginIntro() {
+  if (!avatar) { enterPlay(); return; }
+  stage = 'intro';
+  document.body.classList.add('intro');
+  setBinding(false);
+  controls.enabled = false;
+  setView('intro', true);
+  Object.assign(avatar.want, { prep: 0, ok: 0, look: 1, drum: 0 });
+  Object.assign(avatar.weight, { prep: 0, ok: 0, look: 1, drum: 0 });
+  avatar.okUntil = 0;
+  avatar.lookAt.copy(camera.position);
+  Object.assign(intro, { start: performance.now(), ready: false, nextOk: Infinity });
+  bubble.until = 0;
+  $('#start').classList.remove('show');
+}
+function updateIntro(now) {
+  const t = (now - intro.start) / 1000;
+  avatar.want.prep = t > 0.5 && t < 4.1 ? 1 : 0;
+  if (!intro.ready && t >= 4.4) {
+    intro.ready = true;
+    okSign(2800, 'OK！准备好了就开始吧');
+    intro.nextOk = now + 9000;
+    $('#start').classList.add('show');
+    $('#start').focus({ preventScroll: true });
+  } else if (intro.ready && now >= intro.nextOk) {
+    okSign(1800, 'OK！');
+    intro.nextOk = now + 8000;
+  }
+}
+
+// From the opening shot up over the kit and into the drummer's head; the hands take up the sticks on the way.
+function startPlay() {
+  if (stage !== 'intro') return;
+  if (audio) audio.unlock().catch(() => {});
+  stage = 'flying';
+  $('#start').classList.remove('show');
+  bubble.until = 0;
+  Object.assign(avatar.want, { prep: 0, look: 0, drum: 1 });
+  avatar.okUntil = 0;
+  setView('first', false, { ms: 2400, via: [0, 2.6, -0.7], done: () => enterPlay() });
+}
+function enterPlay() {
+  if (stage !== 'flying') setView('first', true);
+  stage = 'play';
+  bubble.until = 0;
+  if (avatar) { Object.assign(avatar.want, { prep: 0, ok: 0, look: 0, drum: 1 }); avatar.okUntil = 0; }
+  document.body.classList.remove('intro');
+  $('#start').classList.remove('show');
+  controls.enabled = true;
+}
+function skipIntro() {
+  if (stage !== 'intro' && stage !== 'flying') return;
+  cameraMove = null;
+  stage = 'skipping';
+  if (avatar) Object.assign(avatar.weight, { prep: 0, ok: 0, look: 0, drum: 1 });
+  enterPlay();
+}
+
+async function switchAvatar(gender) {
+  if (avatar && avatar.gender === gender) return;
+  try { localStorage.setItem(AVATAR_STORE, gender); } catch (_) { /* blocked */ }
+  const next = await loadAvatar(gender);
+  if (!next) { $('#model-hint').textContent = '没能读取 ' + AVATARS[gender].url + '。'; return; }
+  showAvatar(next);
+  beginIntro();
+}
+
+$('#start').addEventListener('click', startPlay);
+$('#skip').addEventListener('click', skipIntro);
+$('#replay').addEventListener('click', beginIntro);
+for (const button of document.querySelectorAll('[data-gender]')) button.addEventListener('click', () => switchAvatar(button.dataset.gender));
+
+function previewView(view, side) {
+  if (!avatar) return;
+  const left = at(avatar.bones.WristL), right = at(avatar.bones.WristR);
+  const hands = left.clone().lerp(right, 0.5);
+  const target = hands.clone().lerp(at(avatar.bones.Head), 0.32);
+  const offset = V3();
+  if (view === 'hand') {
+    const single = side === 'L' || side === 'R';
+    if (single) target.copy(side === 'L' ? left : right).lerp(sticks[side].position, 0.45);
+    else target.copy(hands);
+    offset.set(single ? (side === 'L' ? -0.32 : 0.32) : 0.08, single ? 0.48 : 0.84, single ? -0.39 : -0.66);
+  } else if (view === 'side') {
+    offset.set(1.75, 0.79, 0.16);
+  } else {
+    offset.set(0.09, 0.83, -1.98);
+  }
+  // Allow room for both sticks when a narrow viewport constrains the horizontal field of view.
+  offset.multiplyScalar(Math.max(1, 1.2 / camera.aspect));
+  cameraMove = null;
+  camera.position.copy(target).add(offset);
+  controls.target.copy(target);
+  camera.fov = 39;
+  camera.updateProjectionMatrix();
+  controls.update();
+}
+
+const poseEditor = {
+  get ready() { return !!avatar && stage === 'play'; },
+  get error() { return previewError; },
+  setPose(profile) {
+    if (avatar) poseProfiles[avatar.gender] = DrumPose.sanitize(profile);
+  },
+  setPhase(phase) {
+    previewPhase = phase === 'contact' ? 'contact' : 'ready';
+    if (avatar) for (const hand of Object.values(avatar.hands)) hand.at = -1e9;
+  },
+  setView: previewView,
+  // Where one arm is in the last frame, in metres, with the drummer's forward and right: for checks.
+  joints(side) {
+    if (!avatar || (side !== 'L' && side !== 'R')) return null;
+    const b = avatar.bones, stick = sticks[side], yaw = avatar.group.rotation.y;
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const list = (v) => v.toArray();
+    return {
+      shoulder: list(at(b['UpperArm' + side])), elbow: list(at(b['LowerArm' + side])), wrist: list(at(b['Wrist' + side])),
+      knuckle: list(at(b['Middle2' + side])), index: list(at(b['Index2' + side])), pinky: list(at(b['Pinky2' + side])),
+      fingertip: list(at(b['Middle4' + side])),
+      stickTip: list(stick.position.clone().addScaledVector(UP.clone().applyQuaternion(stick.quaternion), STICK / 2)),
+      forward: list(forward), right: list(V3().crossVectors(forward, UP)),
+    };
+  },
+  hit(side) {
+    if (!this.ready) return;
+    for (const hand of ['L', 'R']) {
+      if (side === hand || side === 'both') triggerPad(REST_PAD[hand], 0.8, hand);
+    }
+  },
+};
+
+// ==================== 节奏提示 (rhythm cues) ====================
+
+// A red dot on the head of the piece to strike grows until it covers the whole head: full = strike now. A thin
+// outline marks the full size while a cue is on its way. The cues are drawn over everything (no depth test), so
+// a stick, an arm or a hoop in front of a head never hides one; they live in fx, so they turn with the model.
+const RHYTHM_STORE = 'beatlab-3d-rhythm';
+const RHYTHM_BARS = 8;
+// The patterns of the main page's short tracks (app.js) and four of its first lessons, at their usual speed.
+const RHYTHM_PATTERNS = [
+  { id: 'pulse', name: '入门 · 只踩底鼓', lesson: 'pulse', bpm: 70 },
+  { id: 'alternating', name: '入门 · 底鼓和军鼓交替', lesson: 'alternating', bpm: 75 },
+  { id: 'twohands', name: '入门 · 底鼓配踩镲', lesson: 'twohands', bpm: 75 },
+  { id: 'fill', name: '入门 · 军鼓滚到通鼓', lesson: 'fill', bpm: 70 },
+  { id: 'pop', name: '日落慢拍 · 流行', pattern: 'pop', bpm: 90 },
+  { id: 'lofi', name: '月光电台 · 轻松', pattern: 'lofi', bpm: 75 },
+  { id: 'jazz', name: '蓝调午后 · 爵士', pattern: 'jazz', bpm: 85 },
+  { id: 'funk', name: '城市律动 · 放克', pattern: 'funk', bpm: 100 },
+  { id: 'electro', name: '霓虹漫游 · 电子', pattern: 'electro', bpm: 110 },
+  { id: 'rock', name: '心跳引力 · 摇滚', pattern: 'rock', bpm: 120 },
+];
+const JUDGE_LOOK = {
+  perfect: { text: '完美', color: '#ffd36b' },
+  good: { text: '好', color: '#7fe0b2' },
+  wrong: { text: '错鼓', color: '#ffb36b' },
+  miss: { text: '漏', color: '#ff8a8a' },
+  extra: { text: '多敲', color: '#8a93a6' },
+};
+const JUDGE_WINDOW = 0.15;   // createJudge's default 好 window, in seconds
+const CUE_DOT = 0.14;        // the dot's radius, as a share of the head's, when it appears
+const CUE_FADE = 0.3;        // seconds a judged cue stays on to show how it went
+const CUE_HEAT = 0.09;       // in its last moment the dot turns white-hot
+const AVATAR_LEAD = 0.045;   // the drummer's stick lands this long after its stroke begins (lift() above)
+const CUE_RED = new THREE.Color('#ff3b4a');
+const CUE_HOT = new THREE.Color('#fff1f1');
+const CUE_DIM = new THREE.Color('#5d6375');
+const CUE_WHITE = new THREE.Color('#ffffff');
+const CUE_JUDGED = { perfect: new THREE.Color(JUDGE_LOOK.perfect.color), good: new THREE.Color(JUDGE_LOOK.good.color) };
+const sec = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+
+const cueDisc = new THREE.CircleGeometry(1, 48);
+const cueEdge = new THREE.RingGeometry(0.86, 1, 48);
+const cueFull = new THREE.RingGeometry(0.955, 1, 64);
+function cueMesh(geometry) {
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: CUE_RED, transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    toneMapped: false,   // the scene's tone mapping would wash the red out to pink
+  }));
+  mesh.visible = false;
+  fx.add(mesh);
+  return mesh;
+}
+// A fixed pool, as with the rings: a disc and its brighter edge, so that a later (smaller) dot stays visible
+// inside an earlier one on the same head. One outline per pad.
+const cuePool = Array.from({ length: 48 }, () => ({ disc: cueMesh(cueDisc), edge: cueMesh(cueEdge) }));
+const cueOutline = Object.fromEntries(PADS.map((pad) => [pad.id, cueMesh(cueFull)]));
+const cueColor = new THREE.Color(), edgeColor = new THREE.Color();
+
+function placeCue(mesh, pad, radius, opacity, color, order) { placeFlat(mesh, pad.anchor, pad.normal, radius, opacity, color, order); }
+function placeFlat(mesh, center, normal, radius, opacity, color, order) {
+  mesh.position.copy(center).addScaledVector(normal, 0.012);
+  mesh.quaternion.setFromUnitVectors(Z, normal);
+  mesh.scale.setScalar(Math.max(radius, 1e-4));
+  mesh.material.opacity = clamp(opacity, 0, 1);
+  mesh.material.color.copy(color);
+  mesh.renderOrder = order;
+  mesh.visible = opacity > 0.003;
+}
+function hideCues() {
+  for (const cue of cuePool) { cue.disc.visible = false; cue.edge.visible = false; }
+  for (const mesh of Object.values(cueOutline)) mesh.visible = false;
+  hideBalls();
+  lightPads({});
+  markChips(new Set());
+}
+
+// 落球 + 聚光: every piece has a red ball of its own, which only ever goes up and down over that piece and lands
+// on it at the moment of each strike: no ball crosses the kit, so the eye never has to follow one from piece to
+// piece. Strikes of a piece that come close together keep its ball bouncing there; after a longer rest it goes,
+// and drops in again from above before the next strike. A dotted line under each ball points down at its piece,
+// a ring marks the head, the piece glows and its key lights up in the bar; the room dims while it runs.
+// (One ball hopping from piece to piece, tried first, was hard to follow when it crossed back and forth.)
+const BALL_R = 0.038;
+const DROP_HEIGHT = 0.45;   // metres above its piece a ball appears at before a fresh drop
+const ballGeometry = new THREE.SphereGeometry(1, 24, 16);
+const TRAIL_DOTS = 6;
+const balls = Object.fromEntries(PADS.map((pad) => {
+  const solid = new THREE.Mesh(ballGeometry, new THREE.MeshStandardMaterial({ color: CUE_RED, emissive: CUE_RED, emissiveIntensity: 0.6, roughness: 0.35 }));
+  solid.castShadow = true;
+  // The same ball, faint, over everything: where a cymbal or an arm hides the ball, it still shows through.
+  const ghost = new THREE.Mesh(ballGeometry, new THREE.MeshBasicMaterial({
+    color: CUE_RED, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, toneMapped: false,
+  }));
+  ghost.renderOrder = 40;
+  solid.visible = ghost.visible = false;
+  fx.add(solid, ghost);
+  // The dotted line from the ball down to where it lands.
+  const trailMaterial = new THREE.MeshBasicMaterial({ color: CUE_RED, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, toneMapped: false });
+  const trail = Array.from({ length: TRAIL_DOTS }, () => {
+    const dot = new THREE.Mesh(ballGeometry, trailMaterial);
+    dot.renderOrder = 39;
+    dot.scale.setScalar(BALL_R * 0.22);
+    dot.visible = false;
+    fx.add(dot);
+    return dot;
+  });
+  return [pad.id, { solid, ghost, trail }];
+}));
+const ballLand = new THREE.Vector3(), ballAt = new THREE.Vector3();
+
+// Where the ball lands on a piece: the middle of its head, or for the bass drum, whose head faces the drummer,
+// the top of its shell just behind the head.
+function landing(id, out) {
+  const pad = pads[id];
+  if (id === 'kick') return out.copy(pad.anchor).addScaledVector(UP, pad.radius * 0.92 + BALL_R).addScaledVector(pad.normal, -0.07);
+  return out.copy(pad.anchor).addScaledVector(pad.normal, BALL_R + 0.004);
+}
+// The flat mark under a landing: the head itself, or on the bass drum a small ring on top of the shell.
+const spotCenter = new THREE.Vector3();
+function markSpot(mesh, id, share, opacity, order) {
+  const pad = pads[id];
+  if (id !== 'kick') { placeCue(mesh, pad, pad.radius * 0.96 * share, opacity, CUE_RED, order); return; }
+  landing(id, spotCenter).addScaledVector(UP, -BALL_R);
+  placeFlat(mesh, spotCenter, UP, 0.08 * share, opacity, CUE_RED, order);
+}
+// The times each piece is struck at, piece by piece.
+function chainsOf(notes) {
+  const chains = {};
+  for (const note of notes) (chains[note.pad] = chains[note.pad] || []).push(note.time);
+  return chains;
+}
+
+function drawBallCues(r, t) {
+  const glow = {}, ring = {}, upcoming = new Set();
+  for (const pad of PADS) {
+    const id = pad.id, ball = balls[id], times = r.chains[id] || [];
+    let i = r.chainAt[id] || 0;
+    while (i < times.length && times[i] < t) i += 1;
+    r.chainAt[id] = i;
+    const next = times[i], prev = times[i - 1];
+    hideBall(ball);
+    const land = landing(id, ballLand);
+    // Just struck and nothing close behind: the ball rests on the piece a moment and goes.
+    const rest = () => { if (prev !== undefined && t - prev < 0.35) placeBall(ball, land, 1 - (t - prev) / 0.35, land); };
+    if (next === undefined) { rest(); continue; }
+    let u, height;
+    if (prev !== undefined && next - prev <= r.lead) {
+      // Close behind the last strike: it bounces up from the piece and comes down on it again.
+      const gap = next - prev;
+      u = (t - prev) / gap;
+      height = 4 * clamp(0.05 + 0.2 * gap, 0.07, 0.28) * u * (1 - u);
+      placeBall(ball, ballAt.copy(land).addScaledVector(UP, height), 1, land);
+    } else {
+      // A fresh drop: it appears above the piece 提前 before the strike and falls from rest.
+      const start = next - r.lead;
+      if (t < start) { rest(); continue; }
+      u = (t - start) / r.lead;
+      placeBall(ball, ballAt.copy(land).addScaledVector(UP, DROP_HEIGHT * (1 - u * u)), clamp((t - start) / 0.2, 0, 1), land);
+    }
+    glow[id] = 0.12 + 0.55 * u * u;
+    ring[id] = 0.3 + 0.6 * u;
+    if (next - t <= Math.max(r.beat, 0.4)) upcoming.add(id);
+  }
+  for (const [id, mesh] of Object.entries(cueOutline)) {
+    if (ring[id]) markSpot(mesh, id, 1, ring[id], 10);
+    else mesh.visible = false;
+  }
+  for (const cue of cuePool) { cue.disc.visible = false; cue.edge.visible = false; }
+  lightPads(glow);
+  markChips(upcoming);
+}
+function hideBall(ball) {
+  ball.solid.visible = ball.ghost.visible = false;
+  for (const dot of ball.trail) dot.visible = false;
+}
+function hideBalls() { for (const ball of Object.values(balls)) hideBall(ball); }
+// Shows a ball at pos, and the dotted line down to where it lands while it is above it.
+function placeBall(ball, pos, size, land) {
+  const scale = BALL_R * clamp(size, 0.05, 1);
+  for (const mesh of [ball.solid, ball.ghost]) {
+    mesh.position.copy(pos);
+    mesh.scale.setScalar(mesh === ball.ghost ? scale * 0.92 : scale);
+    mesh.visible = true;
+  }
+  const above = pos.distanceTo(land);
+  ball.trail.forEach((dot, i) => {
+    dot.visible = above > 0.06;
+    if (dot.visible) dot.position.copy(land).lerp(pos, (i + 0.5) / TRAIL_DOTS);
+  });
+}
+
+// 鼓轨 + 鼓位, as the 曲库 play-along (app.js drawChart): the notes come down a road in perspective to a white
+// line, its eight lanes ending on the eight keys of the bar (the order of the mat), each note in its piece's
+// colour; on the kit the next piece to strike glows in the same colour with a ring, more as its note nears the
+// line. The road says when, the kit says where.
+const ROAD_TRAVEL = 2.2, ROAD_FAR = 1.45;   // seconds of road on screen and its perspective, as in the 曲库
+const roadCanvas = $('#rh-road');
+const road = { w: 0, h: 0, dpr: 1, centers: [], edges: [] };
+// The road sits on the bar of keys, as wide as it; its lanes are measured from the keys themselves.
+function layoutRoad() {
+  const bar = $('#pads').getBoundingClientRect(), chips = [...$('#pads').children];
+  if (!bar.width || chips.length !== PADS.length) return;
+  const h = Math.round(clamp(window.innerHeight * 0.34, 150, 300)), dpr = Math.min(2, window.devicePixelRatio || 1);
+  Object.assign(roadCanvas.style, { left: bar.left + 'px', top: (bar.top - h) + 'px', width: bar.width + 'px', height: h + 'px' });
+  roadCanvas.width = Math.round(bar.width * dpr);
+  roadCanvas.height = Math.round(h * dpr);
+  const boxes = chips.map((chip) => chip.getBoundingClientRect());
+  road.centers = boxes.map((box) => box.left + box.width / 2 - bar.left);
+  road.edges = [0, ...boxes.slice(1).map((box, i) => (boxes[i].right + box.left) / 2 - bar.left), bar.width];
+  Object.assign(road, { w: bar.width, h, dpr });
+}
+window.addEventListener('resize', () => { if (run && run.cue === 'road') layoutRoad(); });
+
+// The notes in groups of the same moment.
+function momentsOf(notes) {
+  const groups = [];
+  for (const note of notes) {
+    const last = groups[groups.length - 1];
+    if (last && Math.abs(last.time - note.time) < 1e-6) last.notes.push(note);
+    else groups.push({ time: note.time, notes: [note] });
+  }
+  return groups;
+}
+
+function drawRoadCues(r, t) {
+  hideBalls();
+  for (const cue of cuePool) { cue.disc.visible = false; cue.edge.visible = false; }
+  // The next moment to strike: every piece in it glows and gets its ring, brighter over its last two beats.
+  const path = r.moments, glow = {}, ring = {}, upcoming = new Set();
+  let gi = r.momentAt;
+  while (gi < path.length && path[gi].time < t - 0.05) gi += 1;
+  r.momentAt = gi;
+  const next = path[gi];
+  if (next && next.time - t <= ROAD_TRAVEL) {
+    const u = clamp(1 - (next.time - t) / Math.max(0.5, 2 * r.beat), 0, 1);
+    for (const note of next.notes) {
+      glow[note.pad] = 0.12 + 0.55 * u * u;
+      ring[note.pad] = 0.3 + 0.6 * u;
+      upcoming.add(note.pad);
+    }
+  }
+  for (const [id, mesh] of Object.entries(cueOutline)) {
+    if (ring[id]) markSpot(mesh, id, 1, ring[id], 10);
+    else mesh.visible = false;
+  }
+  lightPads(glow);
+  markChips(upcoming);
+  drawRoad(r, t);
+}
+
+function drawRoad(r, t) {
+  const { w, h, dpr, centers, edges } = road;
+  if (!w) return;
+  const ctx = roadCanvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const hitY = h - 5, mid = w / 2, n = PADS.length;
+  const squeeze = (u) => 1 / (1 + u * ROAD_FAR);
+  const xAt = (x, u) => mid + (x - mid) * squeeze(u);
+  const yAt = (u) => hitY - hitY * (1 - squeeze(u)) / (1 - squeeze(1));
+  const lane = (i) => {
+    ctx.beginPath();
+    ctx.moveTo(xAt(edges[i], 0), hitY); ctx.lineTo(xAt(edges[i], 1), 0);
+    ctx.lineTo(xAt(edges[i + 1], 1), 0); ctx.lineTo(xAt(edges[i + 1], 0), hitY);
+    ctx.closePath();
+  };
+  // the road, fading into the kit at its far end
+  ctx.beginPath();
+  ctx.moveTo(xAt(0, 0), hitY); ctx.lineTo(xAt(0, 1), 0); ctx.lineTo(xAt(w, 1), 0); ctx.lineTo(xAt(w, 0), hitY); ctx.closePath();
+  const fill = ctx.createLinearGradient(0, 0, 0, hitY);
+  fill.addColorStop(0, 'rgba(22,17,48,0)'); fill.addColorStop(0.3, 'rgba(22,17,48,.62)'); fill.addColorStop(1, 'rgba(12,10,28,.9)');
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.strokeStyle = 'rgba(139,92,246,.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.lineWidth = 1;
+  for (let i = 1; i < n; i += 1) {
+    ctx.strokeStyle = 'rgba(255,255,255,.08)';
+    ctx.beginPath(); ctx.moveTo(xAt(edges[i], 0), hitY); ctx.lineTo(xAt(edges[i], 1), 0); ctx.stroke();
+  }
+  // a hit lights its lane for a moment
+  const now = performance.now();
+  PADS.forEach((pad, i) => {
+    const f = 1 - (now - pads[pad.id].hitAt) / 320;
+    if (f <= 0) return;
+    const g = ctx.createLinearGradient(0, hitY, 0, yAt(0.55));
+    g.addColorStop(0, pad.color + Math.round(f * 168).toString(16).padStart(2, '0')); g.addColorStop(1, pad.color + '00');
+    ctx.fillStyle = g; lane(i); ctx.fill();
+  });
+  // beat lines, a bar's first beat brighter
+  for (let b = Math.max(0, Math.floor(t / r.beat)); b * r.beat <= t + ROAD_TRAVEL; b += 1) {
+    const u = (b * r.beat - t) / ROAD_TRAVEL;
+    if (u < 0) continue;
+    const y = yAt(u), first = b % 4 === 0;
+    ctx.strokeStyle = first ? 'rgba(167,139,250,.4)' : 'rgba(255,255,255,.08)'; ctx.lineWidth = first ? 1.5 : 1;
+    ctx.beginPath(); ctx.moveTo(xAt(0, u), y); ctx.lineTo(xAt(w, u), y); ctx.stroke();
+  }
+  // the notes, far ones first, each with a soft bloom; a judged note is gone
+  const list = [];
+  for (const note of r.notes) {
+    if (r.done.has(note.id) || note.time < t - 0.25 || note.time > t + ROAD_TRAVEL * 1.05) continue;
+    const i = PADS.findIndex((pad) => pad.id === note.pad);
+    if (i >= 0) list.push([(note.time - t) / ROAD_TRAVEL, i]);
+  }
+  list.sort((a, b) => b[0] - a[0]);
+  for (const [u, i] of list) {
+    const x = xAt(centers[i], u), y = yAt(u), lw = (edges[i + 1] - edges[i]) * squeeze(Math.max(u, 0));
+    const bw = lw * 0.72, bh = clamp(lw * 0.2, 5, 16), color = PADS[i].color;
+    ctx.globalAlpha = 0.3; ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(x - bw / 2 - bh * 0.8, y - bh * 0.85, bw + bh * 1.6, bh * 1.7, bh); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, Math.min(bh / 2, bw * 0.22)); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.62)';
+    ctx.beginPath(); ctx.roundRect(x - bw / 2 + bh * 0.5, y - bh / 2 + bh * 0.2, Math.max(0, bw - bh), Math.max(1, bh * 0.24), bh * 0.12); ctx.fill();
+  }
+  // the judging line, right over the keys
+  ctx.fillStyle = 'rgba(255,94,156,.2)'; ctx.fillRect(0, hitY - 4, w, 8);
+  ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(0, hitY); ctx.lineTo(w, hitY); ctx.stroke();
+}
+
+// 聚光: the pieces the ball is heading for glow in their own colour, more as it comes down. A hit's flash
+// (updateEffects) uses the same materials; the brighter of the two wins, and the glow hands them back after.
+function lightPads(glow) {
+  for (const pad of Object.values(pads)) {
+    const g = glow[pad.id] || 0;
+    if (g > 0.004) {
+      for (const item of pad.flash) {
+        item.mat.emissive.copy(pad.color3);
+        item.mat.emissiveIntensity = Math.max(pad.flashing ? item.mat.emissiveIntensity : 0, g);
+      }
+      pad.cueLit = true;
+    } else if (pad.cueLit) {
+      if (!pad.flashing) for (const item of pad.flash) { item.mat.emissive.copy(item.emissive); item.mat.emissiveIntensity = item.intensity; }
+      pad.cueLit = false;
+    }
+  }
+}
+let chipKey = '';
+function markChips(ids) {
+  const key = [...ids].sort().join();
+  if (key === chipKey) return;
+  chipKey = key;
+  for (const chip of $('#pads').children) chip.classList.toggle('next', ids.has(chip.dataset.pad));
+}
+// The room's own lights (not the hit flashes in fx), dimmed while a 落球 run is on and brought back after.
+const roomLights = [];
+scene.traverse((object) => { if (object.isLight && object.parent !== fx) roomLights.push({ light: object, base: object.intensity }); });
+const ROOM_ENVIRONMENT = scene.environmentIntensity, ROOM_DIM = 0.55;
+let roomLevel = 1, roomFrame = performance.now();
+function dimRoom(target) {
+  const now = performance.now(), dt = Math.min(0.1, (now - roomFrame) / 1000);
+  roomFrame = now;
+  if (roomLevel === target) return;
+  roomLevel = Math.abs(target - roomLevel) < 0.004 ? target : roomLevel + (target - roomLevel) * Math.min(1, dt * 3);
+  for (const item of roomLights) item.light.intensity = item.base * roomLevel;
+  scene.environmentIntensity = ROOM_ENVIRONMENT * roomLevel;
+}
+
+const rhythmSettings = (() => {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(RHYTHM_STORE) || '{}') || {}; } catch (_) { /* blocked or broken */ }
+  const preset = RHYTHM_PATTERNS.find((item) => item.id === saved.pattern) || RHYTHM_PATTERNS[0];
+  return {
+    pattern: preset.id,
+    level: saved.level === 'normal' ? 'normal' : 'easy',
+    bpm: clamp(Math.round((Number(saved.bpm) || preset.bpm) / 5) * 5, 50, 140),
+    lead: clamp(Math.round(Number(saved.lead) || 2), 1, 4),
+    click: saved.click !== false,
+    demo: saved.demo === true,
+    // Only a style picked in the menu (cuePicked) is remembered; otherwise the default, 落球.
+    cue: saved.cuePicked && ['road', 'ball', 'disc'].includes(saved.cue) ? saved.cue : 'ball',
+    cuePicked: !!saved.cuePicked,
+  };
+})();
+function saveRhythmSettings() { try { localStorage.setItem(RHYTHM_STORE, JSON.stringify(rhythmSettings)); } catch (_) { /* storage blocked */ } }
+
+// The run being played, or null. Its times are seconds from the first beat of the pattern (the chart's own
+// times): on the audio clock when there is sound, so the clicks scheduled on it and the cues agree, and on
+// performance.now() otherwise.
+let run = null;
+let hudTimer = 0;
+function rhythmClock(r) { return r.audioClock ? audio.now : performance.now() / 1000; }
+// Where the pattern is as heard: what the speakers play now, not what the audio clock has handed them.
+function songTime(r) { return rhythmClock(r) - r.t0 - r.latency; }
+
+async function startRhythm() {
+  if (run) { stopRhythm(false); return; }
+  if (stage === 'intro' || stage === 'flying') skipIntro();
+  if (stage !== 'play') return;
+  if (audio && !audio.ready) { try { await audio.unlock(); } catch (_) { /* no sound: the cues still run */ } }
+  if (run) return;
+  const s = rhythmSettings;
+  const preset = RHYTHM_PATTERNS.find((item) => item.id === s.pattern) || RHYTHM_PATTERNS[0];
+  const chart = BeatEngine.createChart({ bpm: s.bpm, bars: RHYTHM_BARS, difficulty: s.level, pattern: preset.pattern || 'pop', lesson: preset.lesson || null });
+  const beat = 60 / s.bpm, notes = chart.notes;
+  const audioClock = !!(audio && audio.ready), context = audioClock ? audio.context : null;
+  const last = notes.length ? notes[notes.length - 1].time : 0;
+  const r = {
+    preset, notes, beat, bpm: s.bpm, demo: s.demo, click: s.click && audioClock, cue: s.cue,
+    chains: chainsOf(notes), chainAt: {}, moments: momentsOf(notes), momentAt: 0,
+    lead: s.lead * beat, judge: BeatEngine.createJudge(notes), audioClock,
+    latency: audioClock ? sec(context.baseLatency) + sec(context.outputLatency) + sec(audio.outputDelay) : 0,
+    t0: 0, nextTick: -4, ticks: Math.round(chart.duration / beat), nextSound: 0, nextMove: 0, nextAuto: 0, from: 0,
+    done: new Map(), end: Math.max(last + JUDGE_WINDOW + CUE_FADE, chart.duration - beat) + 0.2,
+    judged: null, judgedAt: -1e9, pop: false, shown: '',
+  };
+  // One bar to count in; the first notes' dots start growing in it.
+  r.t0 = rhythmClock(r) + 0.12 + 4 * beat;
+  run = r;
+  if (r.cue === 'road') layoutRoad();
+  clearTimeout(hudTimer);
+  $('#rh-result').textContent = '';
+  renderRhythmPanel();
+}
+
+function stopRhythm(finished) {
+  if (!run) return;
+  const r = run;
+  run = null;
+  hideCues();
+  const stats = r.judge.stats();
+  clearTimeout(hudTimer);
+  if (!finished) {
+    $('#rh-result').textContent = '已停止。';
+    $('#rhythm-hud').hidden = true;
+  } else if (r.demo) {
+    $('#rh-result').textContent = '示范完了。关掉「自动示范」再开始，换你来敲。';
+    $('#rhythm-hud').hidden = true;
+  } else {
+    $('#rh-result').textContent = `命中 ${stats.accuracy}% · 完美 ${stats.perfect} · 好 ${stats.good} · 漏 ${stats.miss} · 错鼓 ${stats.wrong} · 多敲 ${stats.extra} · 最高连击 ${stats.maxCombo}`;
+    setHud('完成 ' + stats.accuracy + '%', JUDGE_LOOK.perfect.color, `完美 ${stats.perfect} · 好 ${stats.good} · 漏 ${stats.miss}`, true);
+    hudTimer = setTimeout(() => { if (!run) $('#rhythm-hud').hidden = true; }, 2600);
+  }
+  renderRhythmPanel();
+}
+
+// A strike while a run is on is judged against the pattern; false leaves the usual strength label. In
+// 自动示范 only the drummer's own strikes are judged, and the player's are left alone.
+function rhythmOnHit(id, auto) {
+  if (!run || auto !== run.demo) return false;
+  const t = songTime(run);
+  if (t < -0.3) return false;   // tapping along with the count-in
+  settle(run.judge.hit(id, t), id, t);
+  return true;
+}
+function settle(result, padId, t) {
+  const look = JUDGE_LOOK[result.rating];
+  if (!look) return;
+  if (result.note) run.done.set(result.note.id, { state: result.rating, at: t });
+  floatText(pads[padId], look.text, look.color);
+  run.judged = look;
+  run.judgedAt = t;
+  run.pop = true;
+}
+
+function updateRhythm() {
+  dimRoom(run && run.cue !== 'disc' ? ROOM_DIM : 1);
+  roadCanvas.hidden = !(run && run.cue === 'road');
+  if (!run) return;
+  if (stage !== 'play') { stopRhythm(false); return; }
+  const r = run, notes = r.notes;
+  // Sounds are scheduled a little ahead on the audio clock: the clicks and, in 自动示范, the drums.
+  if (r.audioClock) {
+    const now = audio.now, horizon = now + 0.12;
+    for (; r.nextTick < r.ticks && r.t0 + r.nextTick * r.beat < horizon; r.nextTick += 1) {
+      const when = r.t0 + r.nextTick * r.beat;
+      if (r.click && when > now - 0.03) audio.tick(when, ((r.nextTick % 4) + 4) % 4 === 0);
+    }
+    for (; r.demo && r.nextSound < notes.length && r.t0 + notes[r.nextSound].time < horizon; r.nextSound += 1) {
+      const note = notes[r.nextSound], when = r.t0 + note.time;
+      if (when > now - 0.03) audio.hit(note.pad, note.velocity, when);
+    }
+  }
+  const t = songTime(r);
+  if (r.demo) {
+    for (; r.nextMove < notes.length && notes[r.nextMove].time - AVATAR_LEAD <= t; r.nextMove += 1) {
+      avatarOnHit(notes[r.nextMove].pad, notes[r.nextMove].velocity);
+    }
+    for (; r.nextAuto < notes.length && notes[r.nextAuto].time <= t; r.nextAuto += 1) {
+      triggerPad(notes[r.nextAuto].pad, notes[r.nextAuto].velocity, undefined, { auto: true, silent: r.audioClock });
+    }
+  }
+  for (const miss of r.judge.update(t)) settle(miss, miss.note.pad, t);
+  if (r.cue === 'road') drawRoadCues(r, t);
+  else if (r.cue === 'ball') drawBallCues(r, t);
+  else drawDiscCues(r, t);
+  updateHud(r, t);
+  if (t > r.end) stopRhythm(true);
+}
+
+function drawDiscCues(r, t) {
+  const notes = r.notes, outline = {};
+  while (r.from < notes.length && notes[r.from].time < t - 1) r.from += 1;
+  let used = 0;
+  for (let i = r.from; i < notes.length && used < cuePool.length; i += 1) {
+    const note = notes[i], ahead = note.time - t;
+    if (ahead > r.lead) break;
+    const pad = pads[note.pad], full = pad.radius * 0.96, done = r.done.get(note.id);
+    let radius, fill, edge;
+    if (!done) {
+      // 0 when the dot appears, 1 when it covers the head; a note not yet struck stays full until it is judged.
+      const p = clamp(1 - ahead / r.lead, 0, 1);
+      radius = full * (CUE_DOT + (1 - CUE_DOT) * p);
+      fill = 0.55 + 0.35 * p;
+      edge = 0.85 + 0.15 * p;
+      cueColor.copy(CUE_RED);
+      if (ahead < CUE_HEAT) cueColor.lerp(CUE_HOT, clamp(1 - ahead / CUE_HEAT, 0, 1) * 0.85);
+      outline[pad.id] = Math.max(outline[pad.id] || 0, 0.3 + 0.45 * p);
+    } else {
+      const k = (t - done.at) / CUE_FADE;
+      if (k >= 1) continue;
+      const struck = done.state === 'perfect' || done.state === 'good';
+      // A struck head flashes in the judgement's colour and clears; a missed one goes grey and shrinks.
+      radius = full * (struck ? 1 + 0.08 * k : 1 - 0.25 * k);
+      fill = (struck ? 0.7 : 0.5) * (1 - k) * (1 - k);
+      edge = (struck ? 1 : 0.6) * (1 - k);
+      cueColor.copy(struck ? CUE_JUDGED[done.state] : CUE_DIM);
+    }
+    edgeColor.copy(cueColor).lerp(CUE_WHITE, 0.35);
+    const cue = cuePool[used];
+    // Earlier (larger) cues first, so that a later dot is drawn over them.
+    placeCue(cue.disc, pad, radius, fill, cueColor, 20 + used * 2);
+    placeCue(cue.edge, pad, radius, edge, edgeColor, 21 + used * 2);
+    used += 1;
+  }
+  for (let i = used; i < cuePool.length; i += 1) { cuePool[i].disc.visible = false; cuePool[i].edge.visible = false; }
+  for (const [id, mesh] of Object.entries(cueOutline)) {
+    if (outline[id]) placeCue(mesh, pads[id], pads[id].radius * 0.96, outline[id], CUE_RED, 10);
+    else mesh.visible = false;
+  }
+}
+
+const hudBig = $('#rh-big'), hudSub = $('#rh-sub');
+function setHud(big, color, sub, pop) {
+  $('#rhythm-hud').hidden = false;
+  if (hudBig.textContent !== big) hudBig.textContent = big;
+  if (hudBig.style.color !== color) hudBig.style.color = color;
+  if (hudSub.textContent !== sub) hudSub.textContent = sub;
+  if (pop && big) { hudBig.classList.remove('pop'); void hudBig.offsetWidth; hudBig.classList.add('pop'); }
+}
+function updateHud(r, t) {
+  let big = '', color = '#e9ecf3', sub;
+  if (t < 0) {
+    // The count-in, four to one, with the clicks.
+    const count = -Math.floor(t / r.beat);
+    if (count >= 1 && count <= 4) big = String(count);
+    sub = `${r.preset.name} · ${r.bpm} BPM · 预备`;
+  } else {
+    const bar = clamp(Math.floor(t / (4 * r.beat)) + 1, 1, RHYTHM_BARS);
+    if (r.judged && t - r.judgedAt < 0.7) { big = r.judged.text; color = r.judged.color; }
+    sub = `第 ${bar} / ${RHYTHM_BARS} 小节 · 连击 ${r.judge.stats().combo}${r.demo ? ' · 示范' : ''}`;
+  }
+  const pop = r.pop || (big !== '' && big !== r.shown);
+  r.pop = false;
+  r.shown = big;
+  setHud(big, color, sub, pop);
+}
+
+function renderRhythmPanel() {
+  const s = rhythmSettings, running = !!run;
+  $('#rh-start').textContent = running ? '停止' : '开始练习';
+  $('#rh-start').classList.toggle('primary', !running);
+  $('#rhythm-panel').classList.toggle('running', running);
+  for (const id of ['#rh-style', '#rh-pattern', '#rh-level', '#rh-bpm', '#rh-lead', '#rh-click', '#rh-demo']) $(id).disabled = running;
+  $('#rh-pattern').value = s.pattern;
+  $('#rh-level').value = s.level;
+  $('#rh-bpm').value = s.bpm;
+  $('#rh-bpm-out').textContent = s.bpm;
+  $('#rh-lead').value = s.lead;
+  $('#rh-lead-out').textContent = s.lead + ' 拍';
+  $('#rh-click').checked = s.click;
+  $('#rh-demo').checked = s.demo;
+  $('#rh-style').value = s.cue;
+  for (const legend of document.querySelectorAll('.cue-legend')) legend.hidden = legend.dataset.style !== s.cue;
+  $('#rhythm-panel h1 small').textContent = { road: '看鼓轨，敲亮起的鼓', ball: '跟着红球敲', disc: '跟着鼓面上的红点敲' }[s.cue];
+  // The road always shows the same 2.2 s, as in the 曲库; 提前 is for the other two.
+  $('#rh-lead-row').hidden = s.cue === 'road';
+  $('#rh-lead').title = s.cue === 'ball' ? '红球提前几拍出现在鼓的上方' : '红点提前几拍出现';
+}
+(function initRhythmPanel() {
+  $('#rh-pattern').innerHTML = RHYTHM_PATTERNS.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join('');
+  const change = (update) => (event) => { update(event.target); saveRhythmSettings(); renderRhythmPanel(); };
+  $('#rh-pattern').addEventListener('change', change((el) => {
+    rhythmSettings.pattern = el.value;
+    // A new pattern starts at its own speed; the slider can still change it.
+    rhythmSettings.bpm = (RHYTHM_PATTERNS.find((item) => item.id === el.value) || RHYTHM_PATTERNS[0]).bpm;
+  }));
+  $('#rh-level').addEventListener('change', change((el) => { rhythmSettings.level = el.value === 'normal' ? 'normal' : 'easy'; }));
+  $('#rh-bpm').addEventListener('input', change((el) => { rhythmSettings.bpm = clamp(Number(el.value) || 90, 50, 140); }));
+  $('#rh-lead').addEventListener('input', change((el) => { rhythmSettings.lead = clamp(Number(el.value) || 2, 1, 4); }));
+  $('#rh-click').addEventListener('change', change((el) => { rhythmSettings.click = el.checked; }));
+  $('#rh-demo').addEventListener('change', change((el) => { rhythmSettings.demo = el.checked; }));
+  $('#rh-style').addEventListener('change', change((el) => { rhythmSettings.cue = ['road', 'ball', 'disc'].includes(el.value) ? el.value : 'ball'; rhythmSettings.cuePicked = true; }));
+  $('#rh-start').addEventListener('click', (event) => { event.currentTarget.blur(); startRhythm(); });
+  renderRhythmPanel();
+})();
+
+// ==================== start ====================
+
+function resize() {
+  const width = window.innerWidth, height = window.innerHeight;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+renderChips();
+renderModelPanel();
+setView('side', true);
+let lastFrame = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
+  lastFrame = now;
+  updateCamera(now);
+  controls.update();
+  updateAvatar(dt, now);
+  if (stage === 'intro' && avatar) updateIntro(now);
+  updateBubble(now);
+  updateEffects(now);
+  updateRhythm();
+  renderer.render(scene, camera);
+});
+
+// ?intro=0 goes straight to the drummer's view; so does a page without the drummer's model.
+(async function boot() {
+  const skipOpening = new URLSearchParams(location.search).get('intro') === '0';
+  const [, drummer] = await Promise.all([loadDefaultModel(), loadAvatar(chosenGender())]);
+  showAvatar(drummer);
+  if (posePreview) {
+    if (!drummer) { previewError = '鼓手模型加载失败，请刷新预览重试。'; return; }
+    enterPlay();
+    Object.assign(drummer.weight, drummer.want);
+    updateAvatar(0, performance.now());
+    previewView('front', 'both');
+    return;
+  }
+  if (drummer) updateAvatar(0, performance.now());
+  if (skipOpening || !drummer) enterPlay(); else beginIntro();
+})();
+
+// For checks from the console or a test: the pads, the opening, and a way to strike one.
+window.Drum3D = {
+  ...(posePreview ? { poseEditor } : {}),
+  pads, triggerPad, start: startPlay, skip: skipIntro, replay: beginIntro,
+  get stage() { return stage; }, get avatar() { return avatar && avatar.gender; }, switchAvatar,
+  get status() { return status; }, get stats() { return pipeline && pipeline.stats; }, get hits() { return hitTotal; },
+  // 节奏提示: start / stop a run with the panel's settings; state is null or where the run is.
+  rhythm: {
+    start: startRhythm, stop: () => stopRhythm(false), settings: rhythmSettings,
+    get state() { return run && { time: songTime(run), notes: run.notes.length, stats: run.judge.stats(), cues: cuePool.filter((cue) => cue.disc.visible).length, balls: Object.values(balls).filter((ball) => ball.solid.visible).length, room: roomLevel }; },
+  },
+};
+</script>
+</body>
+</html>

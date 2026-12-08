@@ -23,17 +23,21 @@ async function check(name, fn) {
 function expect(cond, message) { if (!cond) throw new Error(message); }
 
 const guide = '#play-guide';
-const seenKey = 'beatlab-play-guide-seen';
+const seenKey = 'beatlab-play-guide-seen-2';
 const keyOf = { hat: 'a', crash: 's', ride: 'd', tomHi: 'f', tomMid: 'h', snare: 'j', kick: 'k', tomLo: 'l' };
 const ORDER = ['kick', 'hat', 'snare', 'crash', 'tomHi', 'ride', 'tomMid', 'tomLo'];
 const app = page => page.evaluate(() => BeatLab.getState());
 const guideState = page => page.evaluate(() => ({ open: BeatPlayGuide.isOpen, step: BeatPlayGuide.step }));
 const judge = page => page.locator(guide + ' .pg-judge').innerText();
 const status = page => page.locator(guide + ' .pg-status').innerText();
+// The control of a pad that is on screen: a zone of the printed mat, or the label over the 3D kit that replaces it.
+const padControl = (page, id) => page.locator(`${guide} [data-pg-pad="${id}"]:visible, ${guide} [data-pg-kit="${id}"]:visible`).first();
 
-// The second lesson, through the reminders, up to its 开始演奏.
+// The second lesson, through the reminders, up to its 开始演奏. Lessons open in order (course-data.js): the
+// first counts as passed on this device, so the second is open.
 async function openLesson(page, base, n = 1) {
   await page.goto(base + '/');
+  await page.evaluate(() => localStorage.setItem('beatlab-lessons-passed', JSON.stringify(['pulse'])));
   await page.locator('[data-nav="lessons"]').first().click();
   await page.locator('[data-lesson]').nth(n).click();
   await passPlayPrompts(page);
@@ -114,9 +118,9 @@ async function inView(page, selector, label) {
       await page.locator(guide + ' [data-pg="next"]').click();
       expect((await guideState(page)).step === 2, 'not on step 2');
       // a wrong zone by tap, then the right one by tap
-      await page.locator(guide + ' [data-pg-pad="tomLo"]').dispatchEvent('pointerdown');
+      await padControl(page, 'tomLo').dispatchEvent('pointerdown');
       expect(/这是低音通鼓.*找底鼓/.test(await judge(page)), 'wrong tap: ' + await judge(page));
-      await page.locator(guide + ' [data-pg-pad="kick"]').click();
+      await padControl(page, 'kick').click();
       expect(/已找到 1 \/ 8/.test(await status(page)), 'after the kick: ' + await status(page));
       expect(await page.locator(guide + ' .pg-zone.target').getAttribute('data-pg-pad') === 'hat', 'the second target is not the hi-hat');
       await shot(page, 'desktop-step2.png');
@@ -227,10 +231,11 @@ async function inView(page, selector, label) {
         const tag = viewport.width + 'x' + viewport.height;
         await noOverflow(page, tag + ' step 1');
         await inView(page, guide + ' [data-pg="next"]', tag + ' next');
-        await inView(page, guide + ' [data-pg-pad="snare"]', tag + ' snare zone');
-        const h = await page.locator(guide + ' .pg-zone').first().boundingBox();
-        expect(h.height >= 30 && h.width >= 60, tag + ' zones are too small: ' + JSON.stringify(h));
-        await page.locator(guide + ' [data-pg-pad="snare"]').tap();
+        const snare = `${guide} [data-pg-pad="snare"]:visible, ${guide} [data-pg-kit="snare"]:visible`;
+        await inView(page, snare, tag + ' snare zone');
+        const h = await padControl(page, 'snare').boundingBox();
+        expect(h.height >= 24 && h.width >= 40, tag + ' the snare control is too small: ' + JSON.stringify(h));
+        await padControl(page, 'snare').tap();
         await shot(page, tag + '-step1.png');
         await page.locator(guide + ' [data-pg="next"]').tap();
         await shot(page, tag + '-step2.png');

@@ -459,3 +459,33 @@ node tests/e2e/account.cjs          # 8848 / 8849 端口，需要 ..\account-ser
 - 安卓应用：只在浏览器里模拟了应用环境，没有重新打包，没有在真机上运行。
 - 真实的手机浏览器、Edge 以外的浏览器、读屏软件。
 - 这次没有重跑：`drum-local.cjs`、`drum-bridge.cjs`、`serve-check.py`、鼓声与音乐的对齐测量、`test_drum_bridge`、账号服务的 pytest。它们不经过点开曲目这一步，对应的代码这次也没有改。
+
+## 我的作品与回放验证（2026-12-07）
+
+结算时新增「我的作品」：每次演奏的每一击（时间、鼓区、力度、判定、早晚毫秒）和小节线保存在本机，「我的」页可以打开这一遍的回放——歌曲照常播放，鼓声按记录现场合成，画布画出每一击相对拍点的早晚，按小节给出命中率，再由「软件老师」用三行以内的中文指出整体偏早或偏晚、最需要练的小节与鼓区，或与同一首歌、同一难度和速度的上一遍比较。作品不含歌曲录音，也没有音频导出。改动在 `works.js`、`works.css`、`index.html` 和 `app.js`（`historyHTML`、`workHTML`、`saveResultLocal`、`finishGame`、`hitPad`、`startTake` 等）；`account.js` 只把 `beatlab-works` 加入跟随账号的本机键。以下都是在 Windows 上实际运行的自动化检查；浏览器检查使用无界面、静音的 Microsoft Edge，由 Playwright 驱动。没有人工走查，没有接真实的鼓，也没有在真机上核对回放与音乐的同步。
+
+### 怎样重跑
+
+```powershell
+node --test tests/works.test.cjs
+$env:PLAYWRIGHT_DIR = "<含 node_modules/playwright 的目录>"
+node tests/e2e/works.cjs            # 自己在 8850 起预览服务，不碰 8765
+node --test tests/account.test.cjs  # 作品跟随账号的本机键
+```
+
+### 结果
+
+| 检查 | 结果 |
+| --- | --- |
+| `tests/works.test.cjs` | 9 项通过：作品的编码（每一击五个值）、坏击打被丢弃、变速歌曲按节拍网格算出小节线、从存储读回时逐项重建、整体偏早 / 偏晚与最弱小节 / 最弱鼓区的判断、只有一下击打时的边界、与上一遍的比较、保留 24 个且每首歌至少留最好的一遍、整曲回放从第一次击打所在的小节开始 |
+| `tests/e2e/works.cjs` | 6 项通过。用键盘真实地打完一关「找到第一拍」，选存本地后：`beatlab-works` 里有一个作品，每一击都是五个数，含小节线，不含声音；「我的」页的练习记录和作品卡片指向同一遍；点耳机听回放，回放开始、时间前进、暂停后按钮变成「继续听」；点第 2 小节的按钮从该小节开始，时钟与播放头跟着走；「再练一次」以同样的关卡、难度和速度重新开始；删除作品后本机不再有这一遍的击打，练习记录里的分数仍在 |
+| `tests/account.test.cjs` | 31 项通过。新增一项：登录后作品存到账号自己的键，退出登录后还在，注销账号时删除 |
+| 改动后重跑原有检查 | `node --test tests/*.cjs` 共 132 项，131 项通过。未通过的一项是 `tests/drummer-pose-settings.test.cjs` 的「blocked reads start from defaults while blocked writes report the failure to the editor」，来自工作区里另一项尚未完成的改动（`drummer-pose-settings.js` 和它的测试同时有未提交修改），与本次修改无关，没有改动它 |
+
+### 没有验证的内容
+
+- 整曲（`kind: 'full'`）的回放：单元测试覆盖了小节线和起点，浏览器检查只走了一关短曲；`BeatSyncPlayer` 走的是整曲跟练同一段代码，但没有在浏览器里实际听过。
+- 真实设备与长时间使用：没有接传感器鼓，没有测真实敲击下的回放对齐；浏览器自动化的击打间隔与真人不同。
+- 存储容量：作品按「最近 24 个」保留，没有测长时间使用后 localStorage 接近上限的情况。
+- 云端与跨设备：作品只在本机，没有上传或跨设备同步。
+- 安卓应用、真实的手机浏览器、Edge 以外的浏览器、读屏软件。

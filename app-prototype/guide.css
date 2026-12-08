@@ -8,6 +8,16 @@
 .dg.shown{opacity:1}
 .dg[hidden]{display:none}
 body.guide-open{overflow:hidden}
+/* 开始演奏 hands the kit straight to the free page and its camera flies on to the free shot (guide.js close()).
+   The guide gives up its backdrop at once, since the kit is now drawn behind it, and fades its mat and words; the free
+   stage starts from the guide's backdrop and brings in its own bar, labels and status while the camera moves. */
+.dg.handoff{background:none;pointer-events:none}
+.from-guide .free-kit::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(55% 45% at 30% 0%,#8b5cf62e,transparent 70%),radial-gradient(40% 40% at 100% 22%,#ff5e9c1f,transparent 70%),radial-gradient(50% 42% at 0% 100%,#57c7ff12,transparent 70%),#07060e;
+  animation:dg-handoff-out 1.2s ease forwards}
+.from-guide :is(.free-stage-bar,.free-stage-hit,.free-kit .drum-pad){animation:dg-handoff-in .7s ease .35s both}
+@keyframes dg-handoff-out{to{opacity:0}}
+@keyframes dg-handoff-in{from{opacity:0}}
 .dg-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1s ease;touch-action:none}
 .dg.has3d .dg-canvas{opacity:1}
 .dg-veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#07060e00 46%,#07060ecc 76%,#07060ef2 100%)}

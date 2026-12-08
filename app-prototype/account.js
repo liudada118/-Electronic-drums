@@ -13,6 +13,9 @@
   const SESSION_KEY = 'beatlab-account';
   const FIELDS = { 'beatlab-favs': 'favorites', 'beatlab-history': 'history', 'beatlab-recording': 'recording' };
   const NAMES = Object.values(FIELDS);
+  // 我的作品 (works.js, app.js): kept on this device only, under the account's own key so that one person's
+  // works are not the next person's. Never uploaded; signing out keeps them, deleting the account removes them.
+  const LOCAL = { 'beatlab-works': 'works' };
   const cacheKey = (id, name) => `beatlab-acct-${id}-${name}`;
   const PHONE = /^1[3-9]\d{9}$/;
   const CODE = /^\d{6}$/;
@@ -160,6 +163,7 @@
     function known() { const saved = parse(get(metaKey()), null); return saved && typeof saved === 'object' ? saved : {}; }
     function setKnown(patch) { if (session) set(metaKey(), JSON.stringify(Object.assign(known(), patch))); }
     function forget(id) { NAMES.concat('dirty', 'meta').forEach(name => remove(cacheKey(id, name))); }
+    function forgetLocal(id) { Object.values(LOCAL).forEach(name => remove(cacheKey(id, name))); }
     function forgetOthers(keep) {
       const doomed = [];
       try {
@@ -317,7 +321,12 @@
       get syncState() { return syncState; },
       get pending() { return dirty().length > 0; },
       onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-      storageKey(key) { return session && FIELDS[key] ? cacheKey(session.user.id, FIELDS[key]) : key; },
+      storageKey(key) {
+        if (!session) return key;
+        if (FIELDS[key]) return cacheKey(session.user.id, FIELDS[key]);
+        if (LOCAL[key]) return cacheKey(session.user.id, LOCAL[key]);
+        return key;
+      },
       // app.js has just saved one of the three records under storageKey(key).
       dataChanged(key) {
         const name = FIELDS[key];
@@ -367,7 +376,8 @@
       async deleteAccount(code) {
         const owner = session;
         await call('POST', '/api/account/delete', { code });
-        if (session === owner && owner) { forget(owner.user.id); session = null; remove(SESSION_KEY); clearTimer(pushTimer); pushTimer = null; syncState = 'idle'; emit('session'); }
+        // The account is gone from the service; its works, kept on this device alone, go with it.
+        if (session === owner && owner) { forget(owner.user.id); forgetLocal(owner.user.id); session = null; remove(SESSION_KEY); clearTimer(pushTimer); pushTimer = null; syncState = 'idle'; emit('session'); }
       },
       // ---- scores, leaderboards and circles -------------------------------------------------------------------------
       // A finished play: the service replays its strikes through the same judge before the score counts.

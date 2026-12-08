@@ -38,8 +38,8 @@
       { title: '大臂', note: '以肩为轴转动整条手臂，手和鼓棒跟着走：正值向前抬、向外张。手肘外展则保持手不动，只把手肘往外打开。', keys: ['upperRaise', 'upperOut', 'elbow'] },
       { title: '小臂', note: '以手肘为轴，手和鼓棒跟着走：正值弯肘上抬、向身体中线收。', keys: ['foreLift', 'foreIn'] },
       { title: '手腕', note: '上扬：正值上扬、负值下压，预备和击打低点分别设定。侧偏：正值偏向拇指一侧。', keys: ['wrist', 'wristSide', 'roll'] },
-      { title: '手指', note: '100% 是原来握住鼓棒的力度；调大手指更弯、抓得更紧，调小更松。', keys: ['curl'] },
-      { title: '鼓棒', note: '以握点为轴旋转鼓棒。', keys: ['stickYaw', 'stickPitch', 'grip'] },
+      { title: '手指', note: '调大手指更弯、抓得更紧，调小更松。超过 85% 左右指尖会从手背穿出来。', keys: ['curl'] },
+      { title: '鼓棒', note: '以握点为轴旋转鼓棒。左右两根分开调节。', keys: ['stickYaw', 'stickPitch', 'grip'], perSide: true },
     ],
     body: [{ title: '坐姿', keys: ['lean', 'seatHeight'] }],
   };
@@ -61,6 +61,9 @@
     if (section === 'body') return ['body'];
     return target === 'both' ? ['L', 'R'] : [target];
   }
+  // A row bound to one stick (the 鼓棒 group under 双手) edits only that side.
+  const sidesOf = row => row.dataset.side ? [row.dataset.side] : selectedGroups();
+  const STICKS = { L: '左棒', R: '右棒' };
 
   function markSelection(key, value) {
     for (const button of document.querySelectorAll('button[data-' + key + ']')) {
@@ -120,7 +123,7 @@
     const key = row.dataset.field;
     const descriptor = settings.fields[section][key];
     const value = Math.max(descriptor.min, Math.min(descriptor.max, Math.round(input.valueAsNumber)));
-    for (const group of selectedGroups()) current().pose[group][key] = value;
+    for (const group of sidesOf(row)) current().pose[group][key] = value;
     current().notice = '';
     flash = '';
     clearTimeout(flashTimer);
@@ -132,7 +135,7 @@
   function syncField(row, keepNumber) {
     const key = row.dataset.field;
     const descriptor = settings.fields[section][key];
-    const values = selectedGroups().map(group => current().pose[group][key]);
+    const values = sidesOf(row).map(group => current().pose[group][key]);
     const mixed = values.length === 2 && values[0] !== values[1];
     const value = mixed ? Math.round((values[0] + values[1]) / 2) : values[0];
     const range = row.querySelector('[type=range]');
@@ -143,27 +146,31 @@
     range.setAttribute('aria-valuetext', description);
     row.classList.toggle('is-mixed', mixed);
     number.placeholder = mixed ? '不同' : '';
-    number.title = mixed ? description + '。输入新值可同时设置双手。' : descriptor.label;
+    number.title = mixed ? description + '。输入新值可同时设置双手。' : number.getAttribute('aria-label').replace(/（.*/, '');
     if (number !== keepNumber) number.value = mixed ? '' : value;
   }
 
-  function makeField(key) {
+  function makeField(key, side) {
     const descriptor = settings.fields[section][key];
     const row = document.createElement('div');
     row.className = 'field';
     row.dataset.field = key;
+    if (side) row.dataset.side = side;
+    const suffix = side ? '-' + side : '';
+    const name = (side ? STICKS[side] : '') + descriptor.label;
     const head = document.createElement('div');
     head.className = 'field-head';
     const label = document.createElement('label');
     label.textContent = descriptor.label;
-    label.htmlFor = 'range-' + key;
+    label.htmlFor = 'range-' + key + suffix;
     const range = document.createElement('input');
     const number = document.createElement('input');
     range.type = 'range';
     range.id = label.htmlFor;
+    if (side) range.setAttribute('aria-label', name);
     number.type = 'number';
-    number.id = 'number-' + key;
-    number.setAttribute('aria-label', descriptor.label + '（' + descriptor.unit + '）');
+    number.id = 'number-' + key + suffix;
+    number.setAttribute('aria-label', name + '（' + descriptor.unit + '）');
     for (const input of [range, number]) {
       input.min = descriptor.min;
       input.max = descriptor.max;
@@ -210,9 +217,18 @@
         note.textContent = group.note;
         block.append(note);
       }
-      for (const key of group.keys) {
-        const fieldKey = key === 'wrist' && phase === 'contact' ? 'wristLow' : key;
-        block.append(makeField(fieldKey));
+      const fieldKey = key => key === 'wrist' && phase === 'contact' ? 'wristLow' : key;
+      if (group.perSide && section === 'hand' && target === 'both') {
+        // 双手 still sets each stick on its own: a block for the left stick, then the right.
+        for (const side of ['L', 'R']) {
+          const heading = document.createElement('h4');
+          heading.className = 'side-title';
+          heading.textContent = STICKS[side];
+          block.append(heading);
+          for (const key of group.keys) block.append(makeField(fieldKey(key), side));
+        }
+      } else {
+        for (const key of group.keys) block.append(makeField(fieldKey(key)));
       }
       fields.append(block);
     }

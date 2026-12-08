@@ -141,9 +141,9 @@ withApp(APP, PORT, async ({ browser, base }) => {
       ['foreIn', 20, (b, a) => b.wrist.out - a.wrist.out > 0.04 && moved(a.elbow, b.elbow) < 0.002],
       ['wristSide', 20, (b, a) => moved(a.wrist, b.wrist) < 0.002 && moved(a.tip, b.tip) > 0.03 &&
         a.knuckle.raw.reduce((s, v, i) => s + (v - b.knuckle.raw[i]) * b.radial[i], 0) > 0],
-      // 手指弯曲: more curl pulls the fingertips in towards the wrist, less lets them out.
-      ['curl', 50, (b, a) => Math.hypot(...a.fingertip.raw.map((v, i) => v - a.wrist.raw[i])) <
-        Math.hypot(...b.fingertip.raw.map((v, i) => v - b.wrist.raw[i])) - 0.004],
+      // 手指弯曲: less curl lets the fingertips out, away from the wrist.
+      ['curl', -40, (b, a) => Math.hypot(...a.fingertip.raw.map((v, i) => v - a.wrist.raw[i])) >
+        Math.hypot(...b.fingertip.raw.map((v, i) => v - b.wrist.raw[i])) + 0.01],
     ];
     for (const [field, delta, ok] of checks) {
       const standard = await arm.page.evaluate(f => DrumPose.defaults().L[f], field);
@@ -157,6 +157,27 @@ withApp(APP, PORT, async ({ browser, base }) => {
       // back to the model's own default, which is what the whole check started from
       await edit(arm.page, field, standard);
     }
+    // 鼓棒: under 双手 each stick has its own controls, and editing one leaves the other stick where it was.
+    assert.deepEqual(await arm.page.$$eval('.side-title', titles => titles.map(t => t.textContent)), ['左棒', '右棒']);
+    for (const side of ['L', 'R']) {
+      const otherSide = side === 'L' ? 'R' : 'L';
+      for (const [field, delta] of [['stickYaw', 30], ['stickPitch', -20], ['grip', 6]]) {
+        const box = arm.page.locator('[data-field="' + field + '"][data-side="' + side + '"] input[type="number"]');
+        const standard = await arm.page.evaluate(([s, f]) => DrumPose.defaults()[s][f], [side, field]);
+        await box.fill(String(standard + delta));
+        await box.press('Tab');
+        const after = await measure();
+        assert.ok(moved(after[side].tip, base0[side].tip) > 0.02, side + ' ' + field + ' moves its own stick');
+        assert.ok(moved(after[otherSide].tip, base0[otherSide].tip) < 1e-4, side + ' ' + field + ' leaves the ' + otherSide + ' stick alone');
+        await box.fill(String(standard));
+        await box.press('Tab');
+      }
+    }
+    // One hand selected: only that stick's controls, without the left/right headings.
+    await pick(arm.page, 'hand', 'L');
+    assert.equal(await arm.page.locator('.side-title').count(), 0);
+    assert.equal(await arm.page.locator('[data-field="stickYaw"]').count(), 1);
+    await pick(arm.page, 'hand', 'both');
     // Back at the defaults the arm is where it started, so a day's tuning is exactly what was saved.
     const again = await measure();
     for (const side of ['L', 'R']) {
@@ -181,13 +202,14 @@ withApp(APP, PORT, async ({ browser, base }) => {
     assert.match(text, /^西装男\n/);
     assert.match(text, /双手：大臂前抬 11° /);
     assert.match(text, /手掌翻转 -45°/);
-    assert.match(text, /手指弯曲 100%/);
+    assert.match(text, /手指弯曲 80%/);
     assert.match(text, /握点距棒尾 10cm/);
     assert.match(text, /\n身体：身体前倾 0° · 坐姿高度 0cm/);
     assert.match(await arm.page.textContent('#save-status'), /已复制为文本/);
     // The scene looks for an optional downloaded kit first (models/drum-kit.*); its 404 is expected.
     assert.deepEqual(arm.problems.filter(p => !/models\/drum-kit/.test(p)), []);
     console.log('Upper arm, forearm and wrist-side controls move both arms as labelled and return to the default pose.');
+    console.log('Under 双手 the left and right sticks have their own controls; each moves only its own stick.');
     console.log('复制到另一模型 copies the values into the other model as one undoable, unsaved step; 复制为文本 writes them as text.');
   } finally { await arm.context.close(); }
 }).catch(error => { console.error(error); process.exitCode = 1; });

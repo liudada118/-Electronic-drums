@@ -19,7 +19,7 @@ test('starts at the existing mirrored grip and each hand can be edited independe
   assert.deepEqual({ ...profile.body }, { lean: 0, seatHeight: 0 });
   assert.deepEqual({ ...profile.L }, {
     upperRaise: 11, upperOut: 18, elbow: 32, foreLift: -2, foreIn: 0,
-    wrist: 19, wristLow: 0, wristSide: 3, roll: -45, curl: 100, stickYaw: 59, stickPitch: 40, grip: 10,
+    wrist: 19, wristLow: 0, wristSide: 3, roll: -45, curl: 80, stickYaw: 59, stickPitch: 40, grip: 10,
   });
   assert.deepEqual(profile.L, profile.R);
   profile.L.wrist = -30;
@@ -37,7 +37,7 @@ test('recovers partial or damaged profiles field by field and limits every joint
   assert.deepEqual({ ...profile.body }, { lean: 20, seatHeight: 3 });
   assert.deepEqual({ ...profile.L }, {
     upperRaise: 11, upperOut: 18, elbow: -75, foreLift: -2, foreIn: 0,
-    wrist: 19, wristLow: 0, wristSide: 3, roll: -45, curl: 100, stickYaw: 59, stickPitch: 40, grip: 10,
+    wrist: 19, wristLow: 0, wristSide: 3, roll: -45, curl: 80, stickYaw: 59, stickPitch: 40, grip: 10,
   });
   assert.equal(profile.R.stickYaw, -127);
   assert.equal(profile.R.stickPitch, 80);
