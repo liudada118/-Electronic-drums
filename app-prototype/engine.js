@@ -284,8 +284,10 @@
     options = options || {};
     var goodWindow = numberInRange(options.goodWindow, 0.15, 0.001, 1);
     var perfectWindow = numberInRange(options.perfectWindow, 0.075, 0, goodWindow);
+    // options.pads: the targets a chart may use when they are not the eight drum zones (the piano's keys).
+    var allowed = Array.isArray(options.pads) && options.pads.length ? options.pads : PADS;
     var entries = (Array.isArray(notes) ? notes : []).filter(function (note) {
-      return note && PADS.indexOf(note.pad) !== -1 && Number.isFinite(note.time);
+      return note && allowed.indexOf(note.pad) !== -1 && Number.isFinite(note.time);
     }).map(function (note) {
       return { note: Object.assign({}, note), state: 'pending' };
     }).sort(function (a, b) { return a.note.time - b.note.time; });

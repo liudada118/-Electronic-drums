@@ -40,10 +40,10 @@ function portFixture({ openGate, closeGate, closeFailures = 0 } = {}) {
 }
 
 function app({ requestPort = async () => { throw Object.assign(new Error('chooser cancelled'), { name: 'NotFoundError' }); }, getPorts = async () => [], autoConnect = false } = {}) {
-  const pipeline = { stats: { frames: 0, bytes: 0 }, levels: new Uint8Array(8), reset() {}, configure() {}, push() {} };
+  const pipeline = { layout: { name: 'drum' }, stats: { frames: 0, bytes: 0 }, levels: new Uint8Array(8), reset() {}, configure() {}, push() {} };
   const serial = { requestPort, getPorts, addEventListener() {} };
   const context = {
-    window: { BeatSensor: { DEFAULTS: {}, COLS: 32, ROWS: 22, ZONE_PADS: Array(8).fill('kick'), createPipeline: () => pipeline } },
+    window: { BeatSensor: { DEFAULTS: {}, COLS: 32, ROWS: 22, ZONE_PADS: Array(8).fill('kick'), createPipeline: () => pipeline }, addEventListener() {} },
     document: { documentElement: { dataset: {} }, querySelector: () => null, addEventListener() {} },
     navigator: { serial },
     localStorage: { getItem: () => JSON.stringify({ autoConnect }), setItem() {} },

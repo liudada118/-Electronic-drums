@@ -31,7 +31,8 @@
     crown:'M4 7l4 4 4-6 4 6 4-4-1.4 11H5.4L4 7zM6 21h12',
     setting:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
     info:'M12 8v1M12 12v5M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
-    phone:'M7 2h10v20H7zM11 18h2', download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'
+    phone:'M7 2h10v20H7zM11 18h2', download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
+    piano:'M3 4h18v16H3zM7.5 13v7M12 13v7M16.5 13v7M6 4v9h3V4M10.5 4v9h3V4M15 4v9h3V4'
   };
   const icon = (name, cls='') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.wave}"/></svg>`;
   // The eight zones of the drum mat, in the order they are read on the mat: three on top, two large
@@ -51,6 +52,18 @@
   const padKeys=MAT_ROWS.map(row=>row.map(i=>padInfo[i].key).join(' ')).join(' · ');
   // Before there were eight pads the single tom was called 'tom'; old recordings and callers still say so.
   const padId=id=>id==='tom'?'tomMid':id;
+  // The mat's back side (piano.js): eight keys, 1 (Do) to 1↑ (Do an octave up), played like the pads. A song or a
+  // lesson of the piano carries piano:true, and everything that depends on the instrument asks lanesFor(item).
+  const Piano=window.BeatPiano||null;
+  const pianoKeys=Piano?Piano.KEYS.map(k=>({id:k.id,name:k.solfa,short:k.num,num:k.num,solfa:k.solfa,cn:k.cn,en:k.solfa.toUpperCase(),key:k.key,digit:k.digit,color:k.color,midi:k.midi})):[];
+  const pianoSongs=Piano?Piano.SONGS:[],pianoLessons=Piano?Piano.LESSONS:[];
+  const pianoKeyHint=pianoKeys.map(k=>k.key).join(' ');
+  const isPianoPad=id=>pianoKeys.some(k=>k.id===id);
+  const isPianoItemId=id=>String(id).startsWith('piano-');
+  const lanesFor=item=>item?.piano?pianoKeys:padInfo;
+  // Where 返回 leads from a play-along and its result.
+  const homeOf=item=>item?.piano?'piano':item?.lesson?'lessons':'library';
+  const homeName=item=>item?.piano?'钢琴':item?.lesson?'关卡':'曲库';
   const songs = [
     {id:'sunset',title:'日落慢拍',en:'SUNSET GROOVE',genre:'流行',bpm:90,bars:8,pattern:'pop',level:1,desc:'让第一拍，落在喜欢的节奏里。',color:'#ecc19e'},
     {id:'neon',title:'霓虹漫游',en:'NEON WALK',genre:'电子',bpm:110,bars:8,pattern:'electro',level:2,desc:'跟着合成器，走进夜色。'},
@@ -80,10 +93,10 @@
   function readRecording(){
     const saved=readStore('beatlab-recording',null);
     if(!saved||!Array.isArray(saved.notes)||!Number.isFinite(saved.duration))return null;
-    const notes=saved.notes.filter(n=>n&&Number.isFinite(n.time)).map(n=>({...n,pad:padId(n.pad)})).filter(n=>padInfo.some(p=>p.id===n.pad));
+    const notes=saved.notes.filter(n=>n&&Number.isFinite(n.time)).map(n=>({...n,pad:padId(n.pad)})).filter(n=>padInfo.some(p=>p.id===n.pad)||isPianoPad(n.pad));
     return notes.length?{notes,duration:saved.duration}:null;
   }
-  const state = {page:'library',filter:'全部',sort:'recommended',query:'',favorites:readStore('beatlab-favs',[]),history:readStore('beatlab-history',[]),volume:.65,kit:'studio',strength:.7,input:true,session:null,recording:false,record:[],lastRecording:readRecording(),replaying:false,metro:false,bpm:90,lastHit:0,musicVolume:.55};
+  const state = {page:'library',filter:'全部',sort:'recommended',query:'',favorites:readStore('beatlab-favs',[]),history:readStore('beatlab-history',[]),volume:.65,kit:'studio',strength:.7,input:true,session:null,recording:false,record:[],lastRecording:readRecording(),replaying:false,metro:false,bpm:90,lastHit:0,musicVolume:.55,freeMode:'drum',pianoTab:'songs',pianoTone:'grand'};
   // 我的作品 (works.js): the newest first, kept on this device. myTab: which list the 我的 page shows
   // (练习记录 first, the way this page was before). workId: the work whose replay is on screen.
   const works = window.BeatWorks;
@@ -122,10 +135,12 @@
   const playGuideSeenKey = 'beatlab-play-guide-seen-2';
   let playGuideSeenThisVisit = false, playGuidePage = '';
   if (guideRequested || entry.get('page') === 'free') state.page = 'free';
+  // ?page=free&mode=piano opens free play on the piano (the drum guide always means the drums).
+  if (Piano && !guideRequested && entry.get('mode') === 'piano') state.freeMode = 'piano';
   state.fullTrackId = window.BeatFullTrackCatalog?.[0]?.id || '';
   const esc = str => String(str).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const formatTime=t=>`${Math.floor(Math.max(0,t)/60)}:${String(Math.floor(Math.max(0,t)%60)).padStart(2,'0')}`;
-  const cover=id=>`assets/cover-${id}.svg`;
+  const cover=id=>Piano&&isPianoItemId(id)?Piano.cover(id):`assets/cover-${id}.svg`;
   const songDuration=s=>s.bars*4*60/s.bpm;
   // The cover's champion: the top of the agreed key (基础 / 1× / 总榜). Read only for a signed-in player: a guest
   // keeps the pages working with no account service at all. A failed read is not asked again straight away.
@@ -149,8 +164,15 @@
   const championHTML=id=>{const c=id?championsMap.get(id):null;if(!c)return'';return `<span class="cover-champion" title="总榜榜首（基础 · 1×）：${esc(c.nickname)}${Number.isFinite(c.score)?` · ${c.score} 分`:''}">${icon('crown')}<span>${esc(c.nickname)}</span></span>`;};
   function paintCoverChampions(){$$('[data-cover-id]').forEach(wrap=>{$('.cover-champion',wrap)?.remove();wrap.insertAdjacentHTML('beforeend',championHTML(wrap.dataset.coverId));});}
   function toast(message) {const el=$('#toast');el.textContent=message;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),2700);}
-  async function enableAudio(){try{await audio.unlock();audio.setVolume(state.volume);audio.setKit(state.kit);return true;}catch(e){toast('声音未能启动，请点击声音设置重试');return false;}}
-  const navNames={library:'曲库',lessons:'闯关练习',free:'自由演奏',history:'我的',leaderboard:'排行榜',game:'正在演奏',result:'演奏结果',work:'听回放'};
+  async function enableAudio(){try{await audio.unlock();audio.setVolume(state.volume);audio.setKit(state.kit);audio.setPianoTone?.(state.pianoTone);return true;}catch(e){toast('声音未能启动，请点击声音设置重试');return false;}}
+  // One way to sound a pad or a key, scheduled or now.
+  function playSound(id,velocity,when){const k=pianoKeys.find(k=>k.id===id);return k?audio.piano(k.midi,velocity,when):audio.hit(id,velocity,when);}
+  // What the pads and keys play right now: the piano on its own pages, the drums everywhere else.
+  function currentInstrument(){if(['game','result'].includes(state.page)&&state.session)return state.session.item.piano?'piano':'drum';if(state.page==='free')return state.freeMode;if(state.page==='piano')return'piano';return'drum';}
+  // The sensor reads the side of the mat that is being played (drum-input.js listens); said once per change.
+  let announcedInstrument=null;
+  function announceInstrument(){const now=currentInstrument();if(now===announcedInstrument)return;announcedInstrument=now;window.dispatchEvent(new CustomEvent('beatlab:instrument',{detail:{instrument:now}}));}
+  const navNames={library:'曲库',lessons:'闯关练习',free:'自由演奏',piano:'钢琴',history:'我的',leaderboard:'排行榜',game:'正在演奏',result:'演奏结果',work:'听回放'};
   function render(){
     if(window.BeatPlayGuide?.isOpen&&state.page!==playGuidePage)window.BeatPlayGuide.close('leave');
     if(state.page!=='free'){
@@ -158,28 +180,33 @@
       guideRequested=false;
       if(window.BeatGuide?.isOpen)window.BeatGuide.close('leave');
       const url=new URL(location.href);
-      if(url.searchParams.get('page')==='free' || url.searchParams.get('guide')==='1'){
-        url.searchParams.delete('page');url.searchParams.delete('guide');
+      if(url.searchParams.get('page')==='free' || url.searchParams.get('guide')==='1' || url.searchParams.has('mode')){
+        url.searchParams.delete('page');url.searchParams.delete('guide');url.searchParams.delete('mode');
         history.replaceState(null,'',url);
       }
+    }else{
+      const url=new URL(location.href),want=state.freeMode==='piano'?'piano':null;
+      if(url.searchParams.get('mode')!==want){if(want)url.searchParams.set('mode',want);else url.searchParams.delete('mode');history.replaceState(null,'',url);}
     }
     window.BeatFreeKit?.unmount();
+    window.BeatPianoKit?.unmount();
     window.BeatFullTracks?.unmount();
     window.BeatLeaderboard?.unmount();
-    const active=['game','result'].includes(state.page)?(state.session?.item.lesson?'lessons':'library'):state.page==='work'?'history':state.page;
+    const active=['game','result'].includes(state.page)?homeOf(state.session?.item):state.page==='work'?'history':state.page;
     document.body.classList.toggle('free-stage',state.page==='free');
     const viewport=state.page==='free' ? normalViewport+', viewport-fit=cover' : normalViewport;
     if(viewportMeta.content!==viewport)viewportMeta.content=viewport;
     if(state.page==='free')$('#app').innerHTML=`<main id="main" tabindex="-1">${freeHTML()}</main>`;
-    else $('#app').innerHTML=`<div class="shell"><aside class="sidebar"><div class="logo"><span class="logo-mark">${icon('wave')}</span><span class="wordmark">JQTempo</span></div><div class="brand-sub">节奏实验室</div><div class="nav-label">你的音乐空间</div><nav class="nav" aria-label="主要导航">${[['library','library','曲库'],['lessons','levels','闯关练习'],['free','drums','自由演奏'],['history','person','我的'],...(window.BeatAccount?.configured&&window.BeatLeaderboard?[['leaderboard','trophy','排行榜']]:[])].map(([id,ico,label],i)=>`${i===3?'<div class="nav-divider"></div>':''}<button data-nav="${id}" class="${active===id?'active':''}" ${active===id?'aria-current="page"':''} title="${label}">${icon(ico)}<span>${label}</span></button>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-tip">${icon('headphones')}<br><strong>每一下，都有回应</strong><p>戴上有线耳机，<br>听见自己的第一段节奏。</p><button class="small-link" data-action="device">输入与声音 ${icon('arrow')}</button></div><div class="version">INTERACTIVE PROTOTYPE · 03</div></div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumb"><span>我的音乐空间</span>${icon('chevron')}<b>${navNames[state.page]}</b></div><div class="top-actions"><button class="connection-pill ${state.input?'':'off'}" data-action="device"><i class="dot"></i>${state.input?'键盘 / 触控体验':'输入已暂停'}</button>${window.BeatAccount?.avatarHTML()||'<button class="avatar" data-nav="history" aria-label="打开我的记录">ME</button>'}</div></header><main class="page ${state.page==='game'?'game-page':''}" id="main" tabindex="-1">${pageHTML()}</main></div></div>`;
+    else $('#app').innerHTML=`<div class="shell"><aside class="sidebar"><div class="logo"><span class="logo-mark">${icon('wave')}</span><span class="wordmark">JQTempo</span></div><div class="brand-sub">节奏实验室</div><div class="nav-label">你的音乐空间</div><nav class="nav" aria-label="主要导航">${[['library','library','曲库'],['lessons','levels','闯关练习'],['free','drums','自由演奏'],...(Piano?[['piano','piano','钢琴']]:[]),['history','person','我的'],...(window.BeatAccount?.configured&&window.BeatLeaderboard?[['leaderboard','trophy','排行榜']]:[])].map(([id,ico,label],i)=>`${id==='history'&&i>0?'<div class="nav-divider"></div>':''}<button data-nav="${id}" class="${active===id?'active':''}" ${active===id?'aria-current="page"':''} title="${label}">${icon(ico)}<span>${label}</span></button>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-tip">${icon('headphones')}<br><strong>每一下，都有回应</strong><p>戴上有线耳机，<br>听见自己的第一段节奏。</p><button class="small-link" data-action="device">输入与声音 ${icon('arrow')}</button></div><div class="version">INTERACTIVE PROTOTYPE · 03</div></div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumb"><span>我的音乐空间</span>${icon('chevron')}<b>${navNames[state.page]}</b></div><div class="top-actions"><button class="connection-pill ${state.input?'':'off'}" data-action="device"><i class="dot"></i>${state.input?'键盘 / 触控体验':'输入已暂停'}</button>${window.BeatAccount?.avatarHTML()||'<button class="avatar" data-nav="history" aria-label="打开我的记录">ME</button>'}</div></header><main class="page ${state.page==='game'?'game-page':''}" id="main" tabindex="-1">${pageHTML()}</main></div></div>`;
     if(state.page==='game') resizeCanvas();
     if(state.page==='result'){loadResultLeaderboard();if(resultIntroFor!==lastResult){resultIntroFor=lastResult;playResultIntro(lastResult);}}
     if(state.page==='leaderboard'){window.BeatLeaderboard?.mount($('#leaderboard-page'),{account:window.BeatAccount,items:boardItems.map(item=>({id:item.id,title:item.title,cover:cover(item.cover)})),recent:state.history.filter(r=>!r.lesson).map(r=>r.itemId),lastRun:(run=>run?{id:run.id,difficulty:run.difficulty,speed:run.speed}:undefined)(state.history.find(r=>!r.lesson)),play:playBoardItem,focus:leaderboardFocus});leaderboardFocus=null;}
-    if(state.page==='free'){syncFree();window.BeatFullTracks?.mount($('#full-track-player'),{trackId:state.fullTrackId,enableDrums:enableAudio,onTrackChange:id=>{state.fullTrackId=id;}});mountFreeKit();}
+    if(state.page==='free'){syncFree();window.BeatFullTracks?.mount($('#full-track-player'),{trackId:state.fullTrackId,enableDrums:enableAudio,onTrackChange:id=>{state.fullTrackId=id;}});if(state.freeMode==='piano')mountPianoKit();else mountFreeKit();}
     if(state.page==='work'){syncTake();drawTake(take.playing?takePosition():0);}
     if(state.page==='library'){paintCoverChampions();loadChampions();}   // full-tracks.js draws its cards without champion badges
+    announceInstrument();
   }
-  function pageHTML(){switch(state.page){case'library':return libraryHTML();case'lessons':return lessonsHTML();case'free':return freeHTML();case'game':return gameHTML();case'result':return resultHTML();case'history':return historyHTML();case'work':return workHTML();case'leaderboard':return '<div id="leaderboard-page"></div>';default:return libraryHTML();}}
+  function pageHTML(){switch(state.page){case'library':return libraryHTML();case'lessons':return lessonsHTML();case'piano':return pianoHTML();case'free':return freeHTML();case'game':return gameHTML();case'result':return resultHTML();case'history':return historyHTML();case'work':return workHTML();case'leaderboard':return '<div id="leaderboard-page"></div>';default:return libraryHTML();}}
   function libraryHTML(){
     const original=state.librarySource==='curated';
     const sources=`<div class="library-sources" role="group" aria-label="选择曲库">
@@ -198,6 +225,78 @@
   function hasSeenFreeGuide(){
     if(guideSeenThisVisit)return true;
     try{return localStorage.getItem(guideSeenKey)==='1';}catch{return false;}
+  }
+  // The mode switch of free play, in place: the light sweep, then the other stage. The music, the metronome and a
+  // recording keep going; the drum guide only comes back with the drums on its own first visit (guide: false from
+  // the switch, whose entrance is the drums striking one after another).
+  let modeWarping=false;
+  function switchFreeMode(mode,from,quiet=false){
+    const next=mode==='piano'?'piano':'drum';
+    if(state.page!=='free'||modeWarping||next===state.freeMode)return;
+    modeWarping=true;
+    state.freeMode=next;
+    announceInstrument();   // the sensor turns to the other side straight away, not after the sweep
+    stopReplay();
+    const piano=next==='piano',root=$('.free-stage-view');
+    root?.querySelector('.mode-switch')?.classList.toggle('is-piano',piano);
+    // the sweep takes the colours of what is coming: the eight keys, or the eight pads
+    const warp=root?.querySelector('.mode-warp');
+    if(warp){warp.dataset.to=next;[...warp.querySelectorAll('i')].forEach((bar,i)=>bar.style.setProperty('--c',(piano?pianoKeys:padInfo)[i]?.color||'#8b5cf6'));}
+    const emblem=root?.querySelector('.mode-warp-emblem');
+    if(emblem)emblem.innerHTML=`${icon(piano?'piano':'drums')}<b>${piano?'PIANO MODE':'DRUM MODE'}</b><small>${piano?'钢琴 · Do Re Mi':'鼓组 · 八个鼓区'}</small>`;
+    if(from?.getBoundingClientRect&&emblem&&!reducedMotion()){
+      const r=from.getBoundingClientRect();
+      emblem.style.setProperty('--ox',`${Math.round(r.left+r.width/2-innerWidth/2)}px`);
+      emblem.style.setProperty('--oy',`${Math.round(r.top+r.height/2-innerHeight/2)}px`);
+    }
+    const settle=()=>{
+      modeWarping=false;
+      if(state.page!=='free')return;
+      const stage=$('.free-stage-view');
+      stage?.classList.toggle('piano-mode',piano);
+      stage?.classList.toggle('drum-mode',!piano);
+      const kit=$('#free-kit'),pen=$('#free-piano');
+      if(piano&&kit)kit.outerHTML=freeStageHTML();
+      if(!piano&&pen)pen.outerHTML=freeStageHTML();
+      const tone=$('#free-tone-card');if(tone)tone.innerHTML=toneCardHTML();
+      const hint=$('#free-hint');if(hint)hint.innerHTML=freeHintHTML();
+      const last=$('#last-pad');if(last)last.textContent=piano?'按下第一个琴键':'等待你的第一下';
+      const back=$('.free-back');if(back){back.innerHTML=`${icon('back')}返回${piano?'钢琴':'曲库'}`;back.dataset.nav=piano?'piano':'library';}
+      for(const b of $$('[data-mode]')){const on=b.dataset.mode===next;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
+      const brand=$('.free-stage-brand');if(brand)brand.innerHTML=`JQTempo<span class="sr-only"> ${piano?'钢琴':'自由演奏'}</span>`;
+      $('#free-piano, #free-kit')?.classList.toggle('entering',!quiet&&!reducedMotion());
+      if(piano){window.BeatFreeKit?.unmount();mountPianoKit();}
+      else{window.BeatPianoKit?.unmount();mountFreeKit(!quiet);}
+      syncFree();
+      if(quiet)return;
+      if(reducedMotion()){toast(piano?'已切换到钢琴':'已切换到架子鼓');return;}
+      // The entrance is heard and seen together: the keys run up as they rise out of the piano (piano-3d.js), the
+      // eight drums answer one after another on the kit.
+      if(audio.ready){const at=audio.now;if(piano)pianoKeys.forEach((k,i)=>audio.piano(k.midi,.55,at+.6+i*.075));else padInfo.forEach((p,i)=>audio.hit(p.id,.66,at+.12+i*.075));}
+      if(!piano)padInfo.forEach((p,i)=>setTimeout(()=>{if(state.page==='free'&&state.freeMode==='drum'&&!window.BeatGuide?.isOpen)window.BeatFreeKit?.show(p.id,.75);},120+i*75));
+    };
+    if(quiet||reducedMotion()){settle();return;}
+    root?.classList.remove('warp');void root?.offsetWidth;root?.classList.add('warp');
+    setTimeout(settle,430);
+    setTimeout(()=>{$('.free-stage-view')?.classList.remove('warp');$('#free-piano, #free-kit')?.classList.remove('entering');},1200);
+  }
+  // 自由演奏 from the sidebar asks which instrument first; 钢琴 opens its own page, and free play from there is piano.
+  function freeModeDialog(){
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">今天想弹什么？</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><p class="device-copy" style="margin-bottom:18px">同一张鼓垫的两面：正面是八个鼓区，翻过来是八个琴键。进去以后随时可以在顶部切换。</p><div class="mode-choice">
+      <button class="mode-card drum" data-free-mode="drum"><span class="mode-card-icon">${icon('drums')}</span><b>架子鼓</b><span>八个鼓区 · 鼓位引导 · 整曲跟打</span><i class="mode-card-keys">${padInfo.map(p=>p.key).join(' ')}</i></button>
+      <button class="mode-card piano" data-free-mode="piano"><span class="mode-card-icon">${icon('piano')}</span><b>钢琴</b><span>八个琴键 · 1 到 1↑ · 小星星</span><i class="mode-card-keys">${pianoKeys.map(k=>k.key).join(' ')}</i></button>
+    </div>`);
+  }
+  function enterFreeMode(mode){
+    closeDialog();
+    state.freeMode=mode==='piano'?'piano':'drum';
+    if(state.page==='free'){render();return;}
+    go('free');
+  }
+  function openPianoItem(id){
+    const song=pianoSongs.find(s=>s.id===id),lesson=pianoLessons.find(l=>l.id===id);
+    if(song)openItem(song);
+    else if(lesson)openItem({...lesson,lesson:lesson.id,bars:lesson.bars});
   }
   function openFreeGuide(){
     if(!window.BeatGuide){
@@ -224,18 +323,25 @@
     toggle.setAttribute('aria-expanded',String(open));
     (open ? panel.querySelector('.free-stage-panel-close') : toggle).focus({preventScroll:true});
   }
-  function mountFreeKit(){
-    if(state.page!=='free')return;
+  // guide: false when the drums come back by the mode switch, which plays its own entrance instead of the guide.
+  function mountFreeKit(guide=true){
+    if(state.page!=='free'||state.freeMode!=='drum')return;
     window.BeatFreeKit?.mount($('#free-kit'),strikeFromPointer);
-    if(window.BeatGuide && (guideRequested || !hasSeenFreeGuide())){
+    if(guide && window.BeatGuide && (guideRequested || !hasSeenFreeGuide())){
       const track=window.BeatFullTracks?.getState();
       if(track && (!track.paused || track.loading))trackAfterGuide=track.trackId;
       openFreeGuide();
     }
   }
-  window.addEventListener('beatlab:free-kit-ready',mountFreeKit);
+  function mountPianoKit(){
+    if(state.page!=='free'||state.freeMode!=='piano')return;
+    window.BeatPianoKit?.mount($('#free-piano'),strikeFromPointer);
+  }
+  window.addEventListener('beatlab:free-kit-ready',()=>mountFreeKit());
+  window.addEventListener('beatlab:piano-kit-ready',mountPianoKit);
   window.addEventListener('beatlab:open-guide',()=>{
-    if(state.page!=='free')navTo('free');
+    if(state.page!=='free'){state.freeMode='drum';navTo('free');}
+    else if(state.freeMode!=='drum'){switchFreeMode('drum',null,true);return;}
     if(state.page==='free')openFreeGuide();
   });
   window.addEventListener('beatlab:guide-closed',event=>{
@@ -355,32 +461,73 @@
     return `<div class="page-heading"><div><h1>把小练习，敲成大进步。</h1><p>从第一拍到完整律动，一关一关往前走。</p></div><span class="connection-pill">${icon('check')}${p.done} / ${p.total} 已完成</span></div>${intro}${chapters}<p class="footer-hint">${icon('info')}这里的分数反映本次节奏命中情况，不代表真实姿势或发力测量。</p>`;
   }
   function padButtons(type){return padInfo.map(p=>`<button class="${type==='free'?'drum-pad':'game-pad'}${p.wide?' wide':''}${p.cymbal?' cymbal':''}" data-pad="${p.id}" style="--pad-color:${p.color}" aria-label="${p.name}，快捷键 ${p.key}"><${type==='free'?'strong':'span'}>${p.name}</${type==='free'?'strong':'span'}>${type==='free'?`<span>${p.en}</span>`:''}<kbd>${p.key}</kbd></button>`).join('');}
+  // ---- piano (the mat's back side) ------------------------------------------------------------------------------
+  // The mat now has a piano on its back: its eight keys are 1 (Do) … 1↑ (Do an octave up), laid left to right like
+  // the numbers printed on it. The page mirrors the drum library: a song list, six little lessons, and free play.
+  const PIANO_TONES=[['grand','Grand · 三角钢琴'],['electric','Electric · 电钢琴'],['musicbox','Music Box · 八音盒']];
+  const keyChip=(k,i)=>`<span class="pkey" style="--c:${k.color};--n:${i}"><b>${k.num}</b><i>${k.solfa}</i></span>`;
+  const pianoKeyboard=()=>`<div class="pkeyboard" aria-hidden="true">${pianoKeys.map(keyChip).join('')}</div>`;
+  function pianoHTML(){
+    const lessons=pianoLessons,tab=state.pianoTab==='lessons'?'lessons':'songs';
+    const done=new Set(state.history.filter(r=>r.lesson&&String(r.itemId).startsWith('piano-')&&r.score>=60).map(r=>r.itemId));
+    const head=`<div class="page-heading"><div><h1>钢琴 · 鼓垫的另一面。</h1><p>把鼓垫翻过来，就是八个琴键：1 到 7，再高一个 1。从一首小星星开始。</p></div></div>`;
+    const hero=`<section class="piano-hero"><div class="piano-hero-copy"><div class="eyebrow">EIGHT KEYS · 八个键</div><h2>翻到另一面，弹一段旋律。</h2><p>Do Re Mi Fa Sol La Si Do，八个键排成一排；键盘上按 ${pianoKeyHint}，或直接点屏幕上的琴键。</p><div class="piano-hero-actions"><button class="btn" data-action="piano-free">${icon('play')}进钢琴模式弹一弹</button><button class="small-link" data-nav="free">回到架子鼓 ${icon('arrow')}</button></div></div><div class="piano-hero-keys">${pianoKeyboard()}</div><span class="piano-hero-glow" aria-hidden="true"></span></section>`;
+    const tabs=`<div class="library-sources" role="group" aria-label="钢琴内容">
+      <button data-piano-tab="songs" aria-pressed="${tab==='songs'}" class="${tab==='songs'?'active':''}">曲库 <span>${pianoSongs.length} 首</span></button>
+      <button data-piano-tab="lessons" aria-pressed="${tab==='lessons'}" class="${tab==='lessons'?'active':''}">闯关练习 <span>${done.size} / ${lessons.length}</span></button>
+    </div>`;
+    if(tab==='lessons'){
+      const cards=lessons.map((l,i)=>`<article class="lesson-card piano-lesson"><div class="lesson-top"><span class="lesson-number">0${i+1}</span>${done.has(l.id)?'<span class="check-badge">已完成</span>':`<span class="lesson-icon">${icon(l.icon)}</span>`}</div><h3>${l.title}</h3><p>${l.desc}</p>${pianoKeyboard()}<button class="small-link" data-piano-lesson="${l.id}">进入练习 · ${l.bpm} BPM ${icon('arrow')}</button></article>`).join('');
+      return head+hero+tabs+`<div class="challenge-grid piano-grid">${cards}</div><p class="footer-hint">${icon('info')}每一关都是一小段旋律，看得分达到 60 分即标记完成；分数只反映节奏，不评价姿势或手法。</p>`;
+    }
+    const rows=pianoSongs.map((s,i)=>`<article class="catalog-row piano-row"><span class="row-number">${String(i+1).padStart(2,'0')}</span><button class="catalog-song" data-piano-song="${s.id}" aria-label="查看 ${esc(s.title)}"><span class="cover-wrap"><img src="${cover(s.id)}" alt="" width="64" height="64"></span><span><strong>${esc(s.title)}</strong><small>${esc(s.origin)}</small></span></button>
+      <span class="row-genre">${s.genre}</span><div class="row-content"><span class="catalog-badge ready">可跟练</span><small>${s.bpm} BPM · ${s.bars} 小节</small></div><div class="row-actions"><button class="btn" data-piano-song="${s.id}">${icon('play')}弹这首</button></div></article>`).join('');
+    return head+hero+tabs+`<div class="section-head catalog-section"><h2>钢琴曲目 <span class="count">${pianoSongs.length} 首</span></h2></div><div class="catalog-labels" aria-hidden="true"><span>#</span><span>曲名 / 出处</span><span>风格</span><span>跟练内容</span><span>操作</span></div><div class="catalog-list">${rows}</div><p class="footer-hint">${icon('info')}这些旋律都是传统曲目或已过版权保护期的作品，按八个琴键重新编配；鼓垫上标着 1 到 7 和 1↑，跟着数字弹即可。</p>`;
+  }
+
+  // Free play carries the drums and the piano; the mode moves in place, without reloading, so the music and a
+  // recording go on. switchFreeMode plays the light sweep (free-kit.css: .mode-warp) and swaps the stage halfway.
+  const modeSwitch=()=>{
+    const piano=state.freeMode==='piano';
+    return `<div class="mode-switch${piano?' is-piano':''}" role="group" aria-label="切换乐器"><span class="mode-thumb" aria-hidden="true"></span><button type="button" data-mode="drum" aria-pressed="${!piano}" class="${piano?'':'on'}">${icon('drums')}<span>鼓</span></button><button type="button" data-mode="piano" aria-pressed="${piano}" class="${piano?'on':''}">${icon('piano')}<span>琴</span></button></div>`;
+  };
+  const pianoCardHTML=()=>`<section class="control-card piano-tone"><h3>琴键音色与力度</h3><label class="sr-only" for="piano-tone">琴键音色</label><select id="piano-tone">${PIANO_TONES.map(([v,t])=>`<option value="${v}" ${state.pianoTone===v?'selected':''}>${t}</option>`).join('')}</select><div class="range-label" style="margin-top:17px"><label for="volume">琴键音量</label><output id="volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="volume" min="0" max="100" value="${state.volume*100}"><div class="range-label"><label>模拟按键强弱</label></div><div class="strengths" role="group" aria-label="模拟力度">${[[.35,'轻'],[.7,'中'],[1,'重']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}" aria-pressed="${state.strength===v}">${t}</button>`).join('')}</div><div class="meter"><span id="hit-meter"></span></div><p class="hint" id="strength-readout">键盘和触控使用选定的力度</p></section>`;
+  const toneCardHTML=()=>state.freeMode==='piano'?pianoCardHTML():`<section class="control-card kit-card"><h3>鼓声音色与力度</h3><label class="sr-only" for="kit-select">鼓组音色</label><select id="kit-select"><option value="studio" ${state.kit==='studio'?'selected':''}>Studio · 原声鼓组</option><option value="electronic" ${state.kit==='electronic'?'selected':''}>Electric · 电子鼓组</option></select><div class="range-label" style="margin-top:17px"><label for="volume">鼓声音量</label><output id="volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="volume" min="0" max="100" value="${state.volume*100}"><div class="range-label"><label>模拟击打强弱</label></div><div class="strengths" role="group" aria-label="模拟力度">${[[.35,'轻'],[.7,'中'],[1,'重']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}" aria-pressed="${state.strength===v}">${t}</button>`).join('')}</div><div class="meter"><span id="hit-meter"></span></div><p class="hint" id="strength-readout">键盘和触控使用选定的力度</p></section>`;
+  const freeStageHTML=()=>state.freeMode==='piano'
+    ?`<div class="free-kit free-piano" id="free-piano" role="group" aria-label="自由演奏钢琴">${pianoKeys.map(k=>`<button type="button" class="piano-key" data-pad="${k.id}" style="--pad-color:${k.color}" aria-label="${k.solfa}（${k.num}），快捷键 ${k.key}"><b>${k.num}</b><span>${k.solfa}</span><span class="ko">${k.cn}</span><kbd>${k.key}</kbd></button>`).join('')}</div>`
+    :`<div class="free-kit" id="free-kit" role="group" aria-label="自由演奏鼓组">${padButtons('free')}</div>`;
+  const freeHintHTML=()=>state.freeMode==='piano'
+    ?`<p class="room-hint">点琴键，或按 ${pianoKeyHint} 演奏 · 数字键 1–8 也可以 · 按住 Shift 模拟重弹</p><p class="room-credit">琴键声音由页面合成：三角钢琴（部分音 + 琴弦走音）、电钢琴（FM 颤音）和八音盒，没有使用录音采样。</p>`
+    :`<p class="room-hint">点鼓或镲片，或按 ${padKeys} 演奏 · 按住 Shift 模拟重击</p><p class="room-credit">原声鼓组采样：Pearl Master Studio Pack 1，作者 enoe，<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>（<a href="https://oramics.github.io/sampled/DRUMS/pearl-master-studio/" target="_blank" rel="noopener noreferrer">来源</a>），文件未作修改。电子鼓组为合成音色。</p>`;
   function freeHTML(){
-    return `<section class="free-stage-view" aria-label="自由演奏">
-      <div class="free-kit" id="free-kit" role="group" aria-label="自由演奏鼓组">${padButtons('free')}</div>
+    const piano=state.freeMode==='piano';
+    return `<section class="free-stage-view ${piano?'piano-mode':'drum-mode'}" aria-label="${piano?'钢琴':'自由演奏'}">
+      ${freeStageHTML()}
       <header class="free-stage-bar">
-        <button type="button" data-nav="library">${icon('back')}返回曲库</button>
-        <h1 class="free-stage-brand">JQTempo<span class="sr-only"> 自由演奏</span></h1>
+        <button type="button" class="free-back" data-nav="${piano?'piano':'library'}">${icon('back')}返回${piano?'钢琴':'曲库'}</button>
+        <h1 class="free-stage-brand">JQTempo<span class="sr-only"> ${piano?'钢琴':'自由演奏'}</span></h1>
+        ${modeSwitch()}
         <div class="free-stage-actions">
-          <button type="button" data-action="guide">${icon('drums')}鼓位引导</button>
+          <button type="button" class="free-guide" data-action="guide">${icon('drums')}鼓位引导</button>
           <button type="button" data-action="free-controls" aria-controls="free-stage-panel" aria-expanded="false">${icon('setting')}演奏设置</button>
         </div>
       </header>
-      <span id="last-pad" class="free-stage-hit">等待你的第一下</span>
+      <span id="last-pad" class="free-stage-hit">${piano?'按下第一个琴键':'等待你的第一下'}</span>
       <aside class="free-stage-panel" id="free-stage-panel" aria-labelledby="free-panel-title" hidden>
         <div class="free-panel-heading"><h2 id="free-panel-title">演奏设置</h2><button type="button" class="icon-btn free-stage-panel-close" data-action="close-free-controls" aria-label="关闭演奏设置">${icon('close')}</button></div>
         <div class="free-panel-tools"><button class="connection-pill ${state.input?'':'off'}" data-action="device"><i class="dot"></i>输入与声音</button><button class="btn secondary" data-action="sound">${icon('speaker')}试音</button>${window.BeatAccount?.avatarHTML()||'<button class="avatar" data-nav="history" aria-label="我的记录">ME</button>'}</div>
         <section id="full-track-player" aria-label="整曲自由跟打"></section>
-        <div class="free-controls"><section class="control-card"><h3>鼓声音色与力度</h3><label class="sr-only" for="kit-select">鼓组音色</label><select id="kit-select"><option value="studio" ${state.kit==='studio'?'selected':''}>Studio · 原声鼓组</option><option value="electronic" ${state.kit==='electronic'?'selected':''}>Electric · 电子鼓组</option></select><div class="range-label" style="margin-top:17px"><label for="volume">鼓声音量</label><output id="volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="volume" min="0" max="100" value="${state.volume*100}"><div class="range-label"><label>模拟击打强弱</label></div><div class="strengths" role="group" aria-label="模拟力度">${[[.35,'轻'],[.7,'中'],[1,'重']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}" aria-pressed="${state.strength===v}">${t}</button>`).join('')}</div><div class="meter"><span id="hit-meter"></span></div><p class="hint" id="strength-readout">键盘和触控使用选定的力度</p></section>
+        <div class="free-controls" id="free-tone-card">${toneCardHTML()}
         <section class="control-card"><div class="section-head" style="margin-bottom:12px"><h3 style="margin:0">节拍器</h3><button class="icon-btn" data-action="metronome" id="metro-button" aria-label="开启节拍器" aria-pressed="${state.metro}">${icon(state.metro?'pause':'play')}</button></div><div class="range-label"><label for="bpm">节拍器</label><output id="bpm-label">${state.bpm} BPM</output></div><input id="bpm" type="range" min="50" max="150" step="5" value="${state.bpm}"></section>
         <section class="control-card"><h3>演奏录音</h3><div class="record-controls"><button class="btn secondary" data-action="record" id="record-button"><i class="record-dot"></i>开始录制</button><button class="icon-btn" data-action="replay" id="replay-button" aria-label="回放上次录音" ${state.lastRecording?'':'disabled'}>${icon('play')}</button></div><div class="record-time" id="record-time">${state.lastRecording?`上次录音 ${formatTime(state.lastRecording.duration)} · ${state.lastRecording.notes.length} 次击打`:'最长 60 秒 · 自动保存在本机'}</div></section></div>
-        <p class="room-hint">点鼓或镲片，或按 ${padKeys} 演奏 · 按住 Shift 模拟重击</p>
-        <p class="room-credit">原声鼓组采样：Pearl Master Studio Pack 1，作者 enoe，<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>（<a href="https://oramics.github.io/sampled/DRUMS/pearl-master-studio/" target="_blank" rel="noopener noreferrer">来源</a>），文件未作修改。电子鼓组为合成音色。</p>
+        <div id="free-hint">${freeHintHTML()}</div>
       </aside>
+      <div class="mode-warp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span class="mode-warp-emblem"></span></div>
     </section>`;
   }
-  function gameHTML(){const s=state.session;return `<div class="game-header"><div class="game-song"><button class="icon-btn" data-action="exit-game" aria-label="退出演奏">${icon('back')}</button><img src="${cover(s.item.cover||s.item.id)}" alt=""><div><h1>${s.item.title}</h1><p>${s.bpm} BPM · ${s.item.lesson?'关卡练习':s.difficulty==='easy'?'基础谱面':'进阶谱面'}${s.music?` · 整首歌${s.speed===1?'':` ${s.speed}×`}`:''} · ${s.demo?'示范播放，不计分':'键盘 / 触控体验'}</p></div></div><div class="game-actions"><button class="icon-btn play-guide-btn" data-action="play-guide" aria-label="演奏指导" title="演奏指导">${icon('info')}</button><button class="icon-btn" data-action="restart-game" aria-label="重新开始">${icon('reset')}</button><button class="icon-btn" data-action="pause-game" id="pause-button" aria-label="暂停">${icon('pause')}</button></div></div><div class="game-stats"><div class="stat-pair"><small>${s.music?'到目前命中率':'当前得分'}</small><strong id="game-score">${s.demo||s.music?'—':'0'}</strong></div><div class="stat-pair"><small>连续命中</small><strong id="game-combo" style="color:var(--mint)">${s.demo?'—':'0'}</strong></div><div class="stat-pair"><small>命中目标</small><strong id="game-hit">0 / ${s.chart.notes.length}</strong></div><div class="stat-pair"><small>演奏进度</small><strong id="game-time" style="font-size:17px">0:00 / ${formatTime(s.chart.duration)}</strong></div></div><div class="game-progress"><span id="game-progress"></span></div><div class="stage"><canvas id="chart" aria-label="八条鼓区轨道，音符到达下方判定线时敲击对应鼓区"></canvas><div class="judgment" id="judgment" aria-live="off"></div><div class="stage-message" id="stage-message"></div></div><div class="game-pads">${padButtons('game')}</div><div class="game-bottom"><span>音符到达判定线时敲击 · Space 暂停</span>${s.music?`<label class="game-music"><span>音乐音量</span><input type="range" id="game-music-volume" min="0" max="100" value="${Math.round(state.musicVolume*100)}"><output id="game-music-volume-label">${Math.round(state.musicVolume*100)}%</output></label>`:`<span>${s.item.lesson==='dynamics'?'Shift 或下方按钮模拟重击；强弱暂不计分':'支持两区同时敲击 · 用有线耳机体验声音'}</span>`}</div>${s.music?`<p class="game-credit">“${esc(s.item.title)}” ${esc(s.item.artist)}${s.item.creditSite?` (${esc(s.item.creditSite)})`:''} · ${s.item.notice?esc(s.item.notice):s.item.licenseUrl?`<a href="${esc(s.item.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licensed under ${esc(s.item.licenseName)}</a>`:esc(s.item.licenseName)} · 鼓点提示与鼓声由 JQTempo 制作，与音乐同步播放${s.speed===1?'':` · 本次以 ${s.speed}× 速度播放`}</p>`:''}${s.item.lesson==='dynamics'?`<div class="strengths" style="max-width:240px;margin:14px auto">${[[.35,'轻击'],[1,'重击']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}">${t}</button>`).join('')}</div>`:''}`;}
-  function resultHTML(){const r=lastResult;if(!r)return'';const advice=r.demo?'现在，轮到你的节奏。':r.stats.hits===0?'先听一遍，再跟第一拍。':r.stats.miss>r.stats.hits?'放慢一点，让每一下都来得及。':r.stats.wrong>2?'看清鼓区，再稳稳落下。':r.stats.extra>3?'少敲一点，把每一下留给目标。':r.stats.score>=85?'这段节奏，已经有你的样子。':'再来一次，把节奏敲得更稳。';const g=r.demo?null:gradeOf(r.stats),board=resultBoardHTML(r);return `<canvas class="result-confetti" aria-hidden="true"></canvas><div class="result-page ${resultIntroFor===r?'played':'intro'} grade-${g?g.tier:'a'}"><div class="page-heading"><div><h1 class="result-title">${r.demo?'听过了，现在试试。':'这一段，属于你。'}</h1><p>${esc(r.item.title)} · ${r.bpm} BPM · <span id="result-status">${resultHeading(r)}</span></p></div><button class="btn ghost" data-nav="${r.item.lesson?'lessons':'library'}">${icon('back')}返回${r.item.lesson?'关卡':'曲库'}</button></div><div class="result-layout${board?'':' solo'}"><div class="result-main">${resultHeroHTML(r,g)}${resultChoiceHTML(r)}${r.demo?'':resultPerfHTML(r.stats)}${resultNextHTML(r,g,advice)}</div>${board}</div><p class="footer-hint">${icon('info')}成绩来自本次输入判定。原型未接入实体传感器，未测量真实力度或动作。</p></div>`;}
+  const pianoGamePads=()=>pianoKeys.map(k=>`<button class="piano-key game-key" data-pad="${k.id}" style="--pad-color:${k.color}" aria-label="${k.solfa}（${k.num}），快捷键 ${k.key}"><b>${k.num}</b><span>${k.solfa}</span><kbd>${k.key}</kbd></button>`).join('');
+  function gameHTML(){const s=state.session;return `<div class="game-header"><div class="game-song"><button class="icon-btn" data-action="exit-game" aria-label="退出演奏">${icon('back')}</button><img src="${cover(s.item.cover||s.item.id)}" alt=""><div><h1>${s.item.title}</h1><p>${s.bpm} BPM · ${s.item.lesson?'关卡练习':s.difficulty==='easy'?'基础谱面':'进阶谱面'}${s.music?` · 整首歌${s.speed===1?'':` ${s.speed}×`}`:''}${s.item.piano?' · 钢琴':''} · ${s.demo?'示范播放，不计分':'键盘 / 触控体验'}</p></div></div><div class="game-actions">${s.item.piano?'':`<button class="icon-btn play-guide-btn" data-action="play-guide" aria-label="演奏指导" title="演奏指导">${icon('info')}</button>`}<button class="icon-btn" data-action="restart-game" aria-label="重新开始">${icon('reset')}</button><button class="icon-btn" data-action="pause-game" id="pause-button" aria-label="暂停">${icon('pause')}</button></div></div><div class="game-stats"><div class="stat-pair"><small>${s.music?'到目前命中率':'当前得分'}</small><strong id="game-score">${s.demo||s.music?'—':'0'}</strong></div><div class="stat-pair"><small>连续命中</small><strong id="game-combo" style="color:var(--mint)">${s.demo?'—':'0'}</strong></div><div class="stat-pair"><small>命中目标</small><strong id="game-hit">0 / ${s.chart.notes.length}</strong></div><div class="stat-pair"><small>演奏进度</small><strong id="game-time" style="font-size:17px">0:00 / ${formatTime(s.chart.duration)}</strong></div></div><div class="game-progress"><span id="game-progress"></span></div><div class="stage"><canvas id="chart" aria-label="八条鼓区轨道，音符到达下方判定线时敲击对应鼓区"></canvas><div class="judgment" id="judgment" aria-live="off"></div><div class="stage-message" id="stage-message"></div></div><div class="game-pads${s.item.piano?' piano-pads':''}">${s.item.piano?pianoGamePads():padButtons('game')}</div><div class="game-bottom"><span>音符到达判定线时${s.item.piano?'按下琴键':'敲击'} · Space 暂停${s.item.piano?` · 数字键 1–8 也可以`:''}</span>${s.music?`<label class="game-music"><span>音乐音量</span><input type="range" id="game-music-volume" min="0" max="100" value="${Math.round(state.musicVolume*100)}"><output id="game-music-volume-label">${Math.round(state.musicVolume*100)}%</output></label>`:`<span>${s.item.piano?'1 是中间的 Do，1↑ 比 1 高一个八度 · 用有线耳机更容易听清':s.item.lesson==='dynamics'?'Shift 或下方按钮模拟重击；强弱暂不计分':'支持两区同时敲击 · 用有线耳机体验声音'}</span>`}</div>${s.music?`<p class="game-credit">“${esc(s.item.title)}” ${esc(s.item.artist)}${s.item.creditSite?` (${esc(s.item.creditSite)})`:''} · ${s.item.notice?esc(s.item.notice):s.item.licenseUrl?`<a href="${esc(s.item.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licensed under ${esc(s.item.licenseName)}</a>`:esc(s.item.licenseName)} · 鼓点提示与鼓声由 JQTempo 制作，与音乐同步播放${s.speed===1?'':` · 本次以 ${s.speed}× 速度播放`}</p>`:''}${s.item.lesson==='dynamics'?`<div class="strengths" style="max-width:240px;margin:14px auto">${[[.35,'轻击'],[1,'重击']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}">${t}</button>`).join('')}</div>`:''}`;}
+  function resultHTML(){const r=lastResult;if(!r)return'';const advice=r.demo?'现在，轮到你的节奏。':r.stats.hits===0?'先听一遍，再跟第一拍。':r.stats.miss>r.stats.hits?'放慢一点，让每一下都来得及。':r.stats.wrong>2?'看清鼓区，再稳稳落下。':r.stats.extra>3?'少敲一点，把每一下留给目标。':r.stats.score>=85?'这段节奏，已经有你的样子。':'再来一次，把节奏敲得更稳。';const g=r.demo?null:gradeOf(r.stats),board=resultBoardHTML(r);return `<canvas class="result-confetti" aria-hidden="true"></canvas><div class="result-page ${resultIntroFor===r?'played':'intro'} grade-${g?g.tier:'a'}"><div class="page-heading"><div><h1 class="result-title">${r.demo?'听过了，现在试试。':'这一段，属于你。'}</h1><p>${esc(r.item.title)} · ${r.bpm} BPM · <span id="result-status">${resultHeading(r)}</span></p></div><button class="btn ghost" data-nav="${homeOf(r.item)}">${icon('back')}返回${homeName(r.item)}</button></div><div class="result-layout${board?'':' solo'}"><div class="result-main">${resultHeroHTML(r,g)}${resultChoiceHTML(r)}${r.demo?'':resultPerfHTML(r.stats)}${resultNextHTML(r,g,advice)}</div>${board}</div><p class="footer-hint">${icon('info')}成绩来自本次输入判定。原型未接入实体传感器，未测量真实力度或动作。</p></div>`;}
   // ---- 我的: the works, the practice records and the downloads ------------------------------------------------
   // A work is the run itself (works.js): every strike, with how far from the beat it landed. 我的 lists them
   // newest first; one work opens on its own page, where 听回放 plays the song with the player's own drumming
@@ -598,11 +745,21 @@
   function promptDialog(kind){
     const item=dialogItem,login=kind==='login';
     if($('#dialog').open)closeDialog();   // opened anew, so the second click of a double click is ignored on it as well
-    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':item.piano?`连接后，把鼓垫翻到琴键这一面，按琴键就能弹这一首。也可以先用键盘 ${pianoKeyHint} 或点击屏幕琴键来玩。`:`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':item.piano?'先用键盘 / 屏幕琴键弹':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
   }
   // The account dialog and the sensor panel belong to their own modules: fn runs once the one just opened is closed.
   function afterClosing(id,fn){const d=document.getElementById(id);if(d?.open)d.addEventListener('close',fn,{once:true});}
-  function itemDialog(){const item=dialogItem;showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?(item.chapterIndex!=null?`${lessonPlace(item)} · ${course.PASS} 分解锁下一关`:'SMALL STEPS / BIG RHYTHM'):item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}${dialogCircleHTML()}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p>${item.fullTrack||item.lesson?'':'<button class="small-link guide-link" data-action="item-guide">'+icon('info')+'先看一遍使用指导</button>'}<div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 JQTempo 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);loadDialogCircle();}
+  function itemDialog(){
+    const item=dialogItem;
+    // The piano: the same settings, with the eight keys under the song. A lesson is one fixed short chart, so it
+    // asks only for the speed; the piano has no leaderboard and no circle invitation.
+    if(item.piano){
+      const keys=`<div class="piano-keys-strip" aria-hidden="true">${pianoKeys.map(k=>`<span style="--c:${k.color}"><b>${k.num}</b><i>${k.solfa}</i></span>`).join('')}</div>`;
+      showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?'SMALL STEPS / BIG RHYTHM':esc(item.en||'PIANO')}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div>${keys}${item.lesson?'':`<div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 旋律'],['normal','进阶 · 加上伴奏音']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div>`}<div class="field"><span class="field-title">${item.lesson?'练习速度':'演奏速度'} · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div><p class="hint">${icon('keys')} 使用 ${pianoKeyHint} 或点击屏幕琴键，数字键 1–8 也可以。1 是中间的 Do，1↑ 是高一个八度的 Do。首次开始会启用声音。</p><div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div><p class="hint">旋律：${esc(item.origin||'传统曲目')}，公有领域作品；按八个琴键重新编配，伴奏和弦由页面合成。</p>`);
+      return;
+    }
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?(item.chapterIndex!=null?`${lessonPlace(item)} · ${course.PASS} 分解锁下一关`:'SMALL STEPS / BIG RHYTHM'):item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}${dialogCircleHTML()}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p>${item.fullTrack||item.lesson?'':'<button class="small-link guide-link" data-action="item-guide">'+icon('info')+'先看一遍使用指导</button>'}<div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 JQTempo 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);loadDialogCircle();
+  }
   function deviceDialog(){if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">输入与声音</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="device-visual">${icon('keys')}<span class="device-line"></span>${icon('phone')}<span class="device-line"></span>${icon('speaker')}</div><h3>先用双手，试试这段节奏。</h3><p class="device-copy" style="margin-top:10px">${window.BeatDrumInput?'可以用键盘和触控模拟鼓面，也可以把传感器鼓插到这台电脑的 USB 口上直接敲。声音在本机浏览器生成，无需联网。':'当前是可交互原型，使用键盘和触控模拟鼓面输入，尚未连接真实传感器。声音在本机浏览器生成，无需联网。'}</p>${window.BeatDrumInput?`<div class="device-state"><span>传感器鼓 · ${esc(window.BeatDrumInput.statusText())}</span><button class="btn secondary" data-sensor="open">连接与调试</button></div>`:''}<div class="device-state"><span>键盘 / 触控输入</span><button class="btn secondary" data-action="toggle-input">${state.input?'暂停输入':'恢复输入'}</button></div><div class="device-state"><span>本机音源</span><span style="color:var(--mint)" id="audio-status">${audio.ready?'已启用':'等待点击启用'}</span></div><div class="field" style="margin:20px 0 0"><div class="range-label"><label for="modal-volume">鼓声音量</label><output id="modal-volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="modal-volume" min="0" max="100" value="${state.volume*100}"></div><p class="hint">建议先调低系统音量，再试敲。这里不代表真实传感延迟测试。</p><div class="dialog-footer"><button class="btn" data-action="test-sound">${icon('speaker')}试敲声音</button></div>`);}
   function stopActivities(){window.BeatFullTracks?.pause();state.session?.music?.dispose();cancelAnimationFrame(raf);cancelAnimationFrame(replayFrame);clearTimeout(replayTimer);clearInterval(recordingTimer);clearInterval(tickTimer);if(state.recording)stopRecording();state.replaying=false;state.metro=false;stopTake();audio.stop();}
   function go(page){leaveResult();stopActivities();state.session=null;state.page=page;render();window.scrollTo(0,0);}
@@ -619,7 +776,7 @@
     if(!state.input){toast('请先恢复键盘 / 触控输入');return;}
     if(!await enableAudio())return;
     // The first play-along (not a demonstration) has the 演奏指导 first; it starts the game itself (guided).
-    if(!demo&&!options.guided&&!hasSeenPlayGuide()&&window.BeatPlayGuide&&!window.BeatPlayGuide.isOpen){
+    if(!demo&&!options.guided&&!item.piano&&!hasSeenPlayGuide()&&window.BeatPlayGuide&&!window.BeatPlayGuide.isOpen){
       closeDialog();stopActivities();if(state.page==='free')syncFree();   // its ticks and drums alone
       if(openPlayGuide('start',item,options))return;
     }
@@ -627,11 +784,12 @@
     stopActivities();closeDialog();
     if(item.fullTrack)return startSongGame(item,options,demo);
     const bpm=Math.max(40,Math.min(180,Math.round(item.bpm*(options.speed||1))));
+    // A piano chart comes from its melody (piano.js); its notes are keys, which the judge is told about.
     // A course lesson with its cues written out (course-data.js); the first chapter's lessons come from the engine.
-    const bars=item.lesson?item.bars||4:item.bars||8,steps=item.lesson?course.notesFor(course.lessonById(item.lesson),options.difficulty,bars):null;
-    const chart=steps?BeatEngine.createLessonChart(steps,{bpm,bars}):BeatEngine.createChart({bpm,bars,difficulty:options.difficulty||'easy',pattern:item.pattern||'pop',lesson:item.lesson||null});
+    const bars=item.lesson?item.bars||4:item.bars||8,steps=!item.piano&&item.lesson?course.notesFor(course.lessonById(item.lesson),options.difficulty,bars):null;
+    const chart=item.piano?Piano.createChart(item,{difficulty:options.difficulty,speed:options.speed||1}):steps?BeatEngine.createLessonChart(steps,{bpm,bars}):BeatEngine.createChart({bpm,bars,difficulty:options.difficulty||'easy',pattern:item.pattern||'pop',lesson:item.lesson||null});
     const beat=60/bpm;const start=audio.now+beat*4;
-    state.session={item,bpm,beat,chart,judge:BeatEngine.createJudge(chart.notes),difficulty:options.difficulty||'easy',speed:options.speed||1,demo,start,paused:false,pausedTime:0,readyAt:start,nextBeat:0,demoIndex:0,judged:new Set(),flashes:{},ended:false,lastUI:0,judgmentUntil:0};
+    state.session={item,bpm,beat,chart,judge:BeatEngine.createJudge(chart.notes,item.piano?{pads:Piano.IDS}:undefined),difficulty:options.difficulty||'easy',speed:options.speed||1,demo,start,paused:false,pausedTime:0,readyAt:start,nextBeat:0,demoIndex:0,backIndex:0,judged:new Set(),flashes:{},ended:false,lastUI:0,judgmentUntil:0};
     state.page='game';render();window.scrollTo(0,0);for(let i=0;i<4;i++)audio.tick(start-(4-i)*beat,i===0);
     raf=requestAnimationFrame(gameFrame);
   }
@@ -687,8 +845,10 @@
       if(t>=s.chart.duration-.02){finishGame();return;}
     }else if(!s.paused){
       const horizon=now+.10;
-      while(s.start+s.nextBeat*s.beat<horizon && s.nextBeat*s.beat<s.chart.duration){const at=s.start+s.nextBeat*s.beat;if(at>=now-.025){if(s.nextBeat%2===0)audio.backing(Math.floor(s.nextBeat/8)%4,Math.max(now,at),s.beat*1.6);if(s.item.lesson)audio.tick(Math.max(now,at),s.nextBeat%4===0);}s.nextBeat++;}
-      if(s.demo){while(s.demoIndex<s.chart.notes.length&&s.start+s.chart.notes[s.demoIndex].time<horizon){const n=s.chart.notes[s.demoIndex++];if(s.start+n.time>=now-.025)audio.hit(n.pad,n.velocity,Math.max(now,s.start+n.time));}for(const n of s.chart.notes){if(n.time<=t&&now>=s.readyAt&&!s.judged.has(n.id)){s.judged.add(n.id);s.flashes[n.pad]=performance.now();flashPad(n.pad);}}}
+      while(s.start+s.nextBeat*s.beat<horizon && s.nextBeat*s.beat<s.chart.duration){const at=s.start+s.nextBeat*s.beat;if(at>=now-.025){if(!s.item.piano&&s.nextBeat%2===0)audio.backing(Math.floor(s.nextBeat/8)%4,Math.max(now,at),s.beat*1.6);if(s.item.lesson)audio.tick(Math.max(now,at),s.nextBeat%4===0);}s.nextBeat++;}
+      // the piano's accompaniment: the song's own chords, quietly under the melody
+      if(s.item.piano&&s.chart.backing){while(s.backIndex<s.chart.backing.length&&s.start+s.chart.backing[s.backIndex].time<horizon){const c=s.chart.backing[s.backIndex++],at=s.start+c.time;if(at>=now-.025)audio.chord(c.midis,Math.max(now,at),c.length*.96);}}
+      if(s.demo){while(s.demoIndex<s.chart.notes.length&&s.start+s.chart.notes[s.demoIndex].time<horizon){const n=s.chart.notes[s.demoIndex++];if(s.start+n.time>=now-.025)playSound(n.pad,n.velocity,Math.max(now,s.start+n.time));}for(const n of s.chart.notes){if(n.time<=t&&now>=s.readyAt&&!s.judged.has(n.id)){s.judged.add(n.id);s.flashes[n.pad]=performance.now();flashPad(n.pad);}}}
       else if(now>=s.readyAt){for(const miss of s.judge.update(t)){if(miss.note)s.judged.add(miss.note.id);showJudgment('漏击，再跟上下一拍',true);}}
       if(now>=s.readyAt&&t>=s.chart.duration+.35){finishGame();return;}
     }
@@ -708,7 +868,7 @@
   // the zone of the next note outlined, and a hit sends its pad colour up its lane.
   function drawChart(t){const canvas=$('#chart');const s=state.session;if(!canvas||!s)return;const ctx=canvas.getContext('2d');const {w,h,dpr}=canvasSize;if(!w||!h)return;
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-    const n=padInfo.length,lane=w/n,hitY=h-47,travel=2.2,FAR=1.45,mid=w/2,roadW=w*.94;
+    const lanes=lanesFor(s.item),piano=!!s.item.piano,n=lanes.length,lane=w/n,hitY=h-47,travel=2.2,FAR=1.45,mid=w/2,roadW=w*.94;
     const halfAt=u=>roadW/2/(1+u*FAR),ln=u=>roadW/n/(1+u*FAR),lx=(i,u)=>mid+(i-n/2)/n*2*halfAt(u);
     const yAt=u=>hitY-hitY*(1-1/(1+u*FAR))/(1-1/(1+FAR));
     const lit=Math.min(1,Math.max(0,t/.6));
@@ -721,20 +881,22 @@
     const road=ctx.createLinearGradient(0,0,0,hitY);road.addColorStop(0,'rgba(22,17,48,.9)');road.addColorStop(1,'rgba(12,10,28,.96)');ctx.fillStyle=road;ctx.fill();
     ctx.strokeStyle='rgba(139,92,246,.6)';ctx.lineWidth=1.5;ctx.stroke();
     ctx.lineWidth=1;
-    for(let i=1;i<n;i++){const rowEdge=MAT_ROWS.some(cells=>cells[0]===i);ctx.strokeStyle=rowEdge?'rgba(167,139,250,.28)':'rgba(255,255,255,.06)';ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.stroke();}
+    for(let i=1;i<n;i++){const rowEdge=!piano&&MAT_ROWS.some(cells=>cells[0]===i);ctx.strokeStyle=rowEdge?'rgba(167,139,250,.28)':'rgba(255,255,255,.06)';ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.stroke();}
     // a hit lights its lane for a moment
-    padInfo.forEach((p,i)=>{const at=s.flashes&&s.flashes[p.id];const f=at?1-(performance.now()-at)/320:0;if(f<=0)return;const g=ctx.createLinearGradient(0,hitY,0,yAt(.55));g.addColorStop(0,p.color+Math.round(f*168).toString(16).padStart(2,'0'));g.addColorStop(1,p.color+'00');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.lineTo(lx(i+1,1),0);ctx.lineTo(lx(i+1,0),hitY);ctx.closePath();ctx.fill();});
+    lanes.forEach((p,i)=>{const at=s.flashes&&s.flashes[p.id];const f=at?1-(performance.now()-at)/320:0;if(f<=0)return;const g=ctx.createLinearGradient(0,hitY,0,yAt(.55));g.addColorStop(0,p.color+Math.round(f*168).toString(16).padStart(2,'0'));g.addColorStop(1,p.color+'00');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.lineTo(lx(i+1,1),0);ctx.lineTo(lx(i+1,0),hitY);ctx.closePath();ctx.fill();});
     // beat lines: a full song has its own grid (uneven when the recording has a tempo map), a short pattern starts at 0
     const grid=s.music?s.chart:{beat:s.beat,gridOffset:0,beatsPerBar:4},low=Math.floor(BeatEngine.beatIndex(grid,t))-1,high=Math.ceil(BeatEngine.beatIndex(grid,t+travel));
     for(let b=low;b<=high;b++){const at=BeatEngine.beatTime(grid,b);if(at<0)continue;const u=(at-t)/travel;if(u<0||u>1)continue;const y=yAt(u),hw=halfAt(u),bar=BeatEngine.startsBar(grid,b);ctx.strokeStyle=bar?'rgba(167,139,250,.4)':'rgba(255,255,255,.07)';ctx.lineWidth=bar?1.5:1;ctx.beginPath();ctx.moveTo(mid-hw,y);ctx.lineTo(mid+hw,y);ctx.stroke();}
     // the notes, far ones first, each with a soft bloom behind it
     const list=[];
-    for(const note of s.chart.notes){if(s.judged.has(note.id)||note.time<t-.25||note.time>t+travel*1.1)continue;const i=padInfo.findIndex(p=>p.id===note.pad);if(i>=0)list.push([(note.time-t)/travel,i,note]);}
+    for(const note of s.chart.notes){if(s.judged.has(note.id)||note.time<t-.25||note.time>t+travel*1.1)continue;const i=lanes.findIndex(p=>p.id===note.pad);if(i>=0)list.push([(note.time-t)/travel,i,note]);}
     list.sort((a,b)=>b[0]-a[0]);
-    for(const [u,i,note] of list){const x=lx(i+.5,u),lw=ln(u),y=yAt(u),bw=lw*.72,bh=Math.max(5,Math.min(20,lw*.2))*(s.item.lesson==='dynamics'?(note.velocity>.6?1.45:.8):1),c=padInfo[i].color;
+    for(const [u,i,note] of list){const x=lx(i+.5,u),lw=ln(u),y=yAt(u),bw=lw*.72,bh=Math.max(5,Math.min(20,lw*.2))*(s.item.lesson==='dynamics'?(note.velocity>.6?1.45:.8):1)*(piano?1.35:1),c=lanes[i].color;
       ctx.globalAlpha=.3;ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x-bw/2-bh*.8,y-bh*.85,bw+bh*1.6,bh*1.7,bh);ctx.fill();ctx.globalAlpha=1;
       ctx.beginPath();ctx.roundRect(x-bw/2,y-bh/2,bw,bh,Math.min(bh/2,bw*.22));ctx.fill();
-      ctx.fillStyle='rgba(255,255,255,.62)';ctx.beginPath();ctx.roundRect(x-bw/2+bh*.5,y-bh/2+bh*.2,Math.max(0,bw-bh),Math.max(1,bh*.24),bh*.12);ctx.fill();}
+      ctx.fillStyle='rgba(255,255,255,.62)';ctx.beginPath();ctx.roundRect(x-bw/2+bh*.5,y-bh/2+bh*.2,Math.max(0,bw-bh),Math.max(1,bh*.24),bh*.12);ctx.fill();
+      // a piano note says which key: its number, once it is large enough to read
+      if(piano&&bh>=11){ctx.fillStyle='#120e22';ctx.font=`800 ${Math.round(bh*.78)}px Outfit,"Segoe UI",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(lanes[i].num,x,y+1);ctx.textBaseline='alphabetic';}}
     // the judging line
     ctx.fillStyle='rgba(139,92,246,.08)';ctx.fillRect(0,hitY,w,h-hitY);
     ctx.fillStyle='rgba(255,94,156,'+(.18*lit).toFixed(3)+')';ctx.fillRect(mid-halfAt(0),hitY-4,roadW,8);
@@ -743,6 +905,13 @@
     const next=list.reduce((pick,[u,i])=>u>=-.02&&u<pick[0]?[u,i]:pick,[Infinity,-1])[1];
     const gw=Math.min(lane-12,30),gh=17,gap=1.5,rh=(gh-gap*2)/3,gy=hitY+7;
     ctx.font=`600 ${lane<64?10:11}px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif`;ctx.textAlign='center';
+    // the piano: under each lane its key, a little white key with its colour, the next one outlined
+    if(piano){lanes.forEach((p,i)=>{const kw=Math.min(lane-10,34),kx=(i+.5)*lane-kw/2,ky=hitY+6;
+      ctx.fillStyle=i===next?'#ffffff':'rgba(246,243,238,.82)';ctx.beginPath();ctx.roundRect(kx,ky,kw,18,[2,2,5,5]);ctx.fill();
+      ctx.fillStyle=p.color;ctx.fillRect(kx+2,ky+14,kw-4,3);
+      if(i===next){ctx.strokeStyle=p.color;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(kx-2.5,ky-2.5,kw+5,23,[4,4,7,7]);ctx.stroke();}
+      ctx.fillStyle='#16122a';ctx.font=`800 11px Outfit,"Segoe UI",sans-serif`;ctx.fillText(p.num,(i+.5)*lane,ky+12);
+      ctx.font=`600 ${lane<64?10:11}px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif`;ctx.fillStyle=i===next?'#ffffff':'#c9c3e6';ctx.fillText(p.solfa,(i+.5)*lane,h-5);});return;}
     padInfo.forEach((p,i)=>{const row=MAT_ROWS.findIndex(cells=>cells.includes(i)),cells=MAT_ROWS[row],gx=(i+.5)*lane-gw/2,cw=(gw-gap*(cells.length-1))/cells.length,cy=gy+row*(rh+gap);
       cells.forEach((cell,c)=>{const on=cell===i;ctx.fillStyle=on?p.color:'rgba(255,255,255,.1)';ctx.beginPath();ctx.roundRect(gx+c*(cw+gap),cy,cw,rh,2);ctx.fill();
         if(on&&i===next){ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(gx+c*(cw+gap)-2.5,cy-2.5,cw+5,rh+5,3);ctx.stroke();}});
@@ -751,13 +920,16 @@
   function showJudgment(text,bad=false){const el=$('#judgment');if(!el)return;el.textContent=text;el.className=`judgment show ${bad?'bad':''}`;if(state.session)state.session.judgmentUntil=performance.now()+520;}
   function flashPad(pad,velocity=.7){
     $$(`[data-pad="${pad}"]`).forEach(b=>{b.classList.add('hit');clearTimeout(b._flash);b._flash=setTimeout(()=>b.classList.remove('hit'),120);});
-    if(state.page==='free'&&!window.BeatGuide?.isOpen)window.BeatFreeKit?.show(pad,velocity);
+    if(state.page==='free'&&!window.BeatGuide?.isOpen){if(isPianoPad(pad))window.BeatPianoKit?.show(pad,velocity);else window.BeatFreeKit?.show(pad,velocity);}
   }
   // silent: the hit has already been heard (an app played it through its own low-latency output).
-  async function hitPad(pad,velocity=state.strength,at,silent=false){if(!state.input){toast('输入已暂停，请在输入与声音中恢复');return;}if(window.BeatPlayGuide?.isOpen){window.BeatPlayGuide.hit(pad,velocity,at,silent);return;}if(!['game','free'].includes(state.page))return;
-    if(state.session?.paused)return;if(!audio.ready&&!await enableAudio())return;if(!silent)audio.hit(pad,velocity);flashPad(pad,velocity);window.BeatGuide?.show(pad);state.lastHit=performance.now();
-    const info=padInfo.find(p=>p.id===pad);if(state.page==='free'){if($('#last-pad'))$('#last-pad').textContent=`${info.name} · ${velocity>.8?'重':velocity<.5?'轻':'中'}击`;if($('#hit-meter'))$('#hit-meter').style.width=`${velocity*100}%`;if($('#strength-readout'))$('#strength-readout').textContent=`本次模拟强度 ${Math.round(velocity*100)}% · 非真实测力`;if(state.recording)state.record.push({pad,velocity,time:audio.now-state.recordStart});return;}
-    const s=state.session;if(!s||s.demo||audio.now<s.readyAt)return;const t=gameTime(at);if(s.music&&(s.leadIn||t<s.judgeFrom||t>s.judgeUntil))return;s.flashes[pad]=performance.now();for(const m of s.judge.update(t)){if(m.note)s.judged.add(m.note.id);}const r=s.judge.hit(pad,t,velocity);(s.forces=s.forces||[]).push(velocity);if(r.note)s.judged.add(r.note.id);showJudgment(r.rating==='perfect'?'PERFECT · 准确':r.rating==='good'?`${r.deltaMs<0?'稍早一点':'稍晚一点'} · 命中`:r.rating==='wrong'?'看清鼓区，再来一次':'等音符到线再敲',!['perfect','good'].includes(r.rating));
+  async function hitPad(pad,velocity=state.strength,at,silent=false){if(!state.input){toast('输入已暂停，请在输入与声音中恢复');return;}
+    // A drum pad does not play the piano's keys, nor a key the drums.
+    const playing=currentInstrument(),instrument=isPianoPad(pad)?'piano':padInfo.some(p=>p.id===pad)?'drum':'';
+    if(instrument&&instrument!==playing)return;if(window.BeatPlayGuide?.isOpen){window.BeatPlayGuide.hit(pad,velocity,at,silent);return;}if(!['game','free'].includes(state.page))return;
+    if(state.session?.paused)return;if(!audio.ready&&!await enableAudio())return;if(!silent)playSound(pad,velocity);flashPad(pad,velocity);window.BeatGuide?.show(pad);state.lastHit=performance.now();
+    const info=padInfo.find(p=>p.id===pad)||pianoKeys.find(k=>k.id===pad);if(state.page==='free'){if($('#last-pad'))$('#last-pad').textContent=`${pianoKeys.some(k=>k.id===pad)?`${info.solfa} · ${info.num}`:info.name} · ${velocity>.8?'重':velocity<.5?'轻':'中'}击`;if($('#hit-meter'))$('#hit-meter').style.width=`${velocity*100}%`;if($('#strength-readout'))$('#strength-readout').textContent=`本次模拟强度 ${Math.round(velocity*100)}% · 非真实测力`;if(state.recording)state.record.push({pad,velocity,time:audio.now-state.recordStart});return;}
+    const s=state.session;if(!s||s.demo||audio.now<s.readyAt)return;const t=gameTime(at);if(s.music&&(s.leadIn||t<s.judgeFrom||t>s.judgeUntil))return;s.flashes[pad]=performance.now();for(const m of s.judge.update(t)){if(m.note)s.judged.add(m.note.id);}const r=s.judge.hit(pad,t,velocity);(s.forces=s.forces||[]).push(velocity);if(r.note)s.judged.add(r.note.id);showJudgment(r.rating==='perfect'?'PERFECT · 准确':r.rating==='good'?`${r.deltaMs<0?'稍早一点':'稍晚一点'} · 命中`:r.rating==='wrong'?(s.item.piano?'看清琴键，再来一次':'看清鼓区，再来一次'):(s.item.piano?'等音符到线再按':'等音符到线再敲'),!['perfect','good'].includes(r.rating));
   }
   async function pauseGame(){const s=state.session;if(!s||s.ended||s.resuming)return;if(!s.paused){s.pausedTime=gameTime();s.paused=true;if(s.music){s.music.pause();s.leadIn=false;s.clock=s.pausedTime;const next=s.chart.notes.findIndex(n=>n.time>s.pausedTime);s.demoIndex=next<0?s.chart.notes.length:next;}audio.stop();$('#pause-button').innerHTML=icon('play');$('#pause-button').setAttribute('aria-label','继续');}else if(s.music){
       if(!state.input){toast('请先恢复输入');return;}
@@ -774,7 +946,7 @@
         if(state.session!==s||state.page!=='game'||s.ended){s.music.pause();return;}
         s.leadIn=true;s.paused=false;$('#pause-button').innerHTML=icon('pause');$('#pause-button').setAttribute('aria-label','暂停');
       }finally{s.resuming=false;}
-    }else{if(!state.input){toast('请先恢复输入');return;}s.resuming=true;const enabled=await enableAudio();s.resuming=false;if(!enabled||state.session!==s||state.page!=='game'||!state.input)return;s.paused=false;s.readyAt=audio.now+s.beat*4;s.start=s.readyAt-s.pausedTime;s.nextBeat=Math.ceil(s.pausedTime/s.beat);s.demoIndex=s.chart.notes.findIndex(n=>n.time>=s.pausedTime);if(s.demoIndex<0)s.demoIndex=s.chart.notes.length;for(let i=0;i<4;i++)audio.tick(s.readyAt-(4-i)*s.beat,i===0);$('#pause-button').innerHTML=icon('pause');$('#pause-button').setAttribute('aria-label','暂停');}}
+    }else{if(!state.input){toast('请先恢复输入');return;}s.resuming=true;const enabled=await enableAudio();s.resuming=false;if(!enabled||state.session!==s||state.page!=='game'||!state.input)return;s.paused=false;s.readyAt=audio.now+s.beat*4;s.start=s.readyAt-s.pausedTime;s.nextBeat=Math.ceil(s.pausedTime/s.beat);s.demoIndex=s.chart.notes.findIndex(n=>n.time>=s.pausedTime);if(s.demoIndex<0)s.demoIndex=s.chart.notes.length;if(s.chart.backing){s.backIndex=s.chart.backing.findIndex(c=>c.time>=s.pausedTime-1e-6);if(s.backIndex<0)s.backIndex=s.chart.backing.length;}for(let i=0;i<4;i++)audio.tick(s.readyAt-(4-i)*s.beat,i===0);$('#pause-button').innerHTML=icon('pause');$('#pause-button').setAttribute('aria-label','暂停');}}
   // Leaderboards (account.js, signed in only). A board is one song at one key: difficulty and speed are part of it,
   // so the cover's key (基础 / 1× / 总榜) and any other view of a song never read each other's numbers by accident.
   // Lessons and the internal demo recording are not ranked, nor is a short song slowed below the three speeds the
@@ -940,7 +1112,7 @@
   const passedNext=r=>{if(!r||r.demo||!r.item.lesson||r.stats.score<course.PASS)return null;const l=course.lessonById(r.item.lesson);return l?lessons[l.index+1]||null:null;};
   function resultNextHTML(r,g,advice){
     const lesson=!r.demo&&r.item.lesson?course.lessonById(r.item.lesson):null,passed=!!lesson&&r.stats.score>=course.PASS,next=passedNext(r);
-    const tip=r.demo?`点击开始演奏，用 ${padKeys} 或屏幕鼓面跟上节奏。`
+    const tip=r.demo?(r.item.piano?`点击开始演奏，用 ${pianoKeyHint} 或屏幕琴键跟上旋律。`:`点击开始演奏，用 ${padKeys} 或屏幕鼓面跟上节奏。`)
       :lesson?(next?`得分达到 ${course.PASS}，下一关「${esc(next.title)}」已解锁。`:passed?'最后一关也完成了，整套课程全部通关。':`得分达到 ${course.PASS} 就能解锁下一关，可以先放慢速度。`)
       :g&&(g.tier==='s'||g.tier==='a')?(r.difficulty!=='normal'?'试试进阶谱面，挑战更高的评级。':r.speed<1.25?'试试更快一点的速度，挑战更高的评级。':'状态正好，再来一次冲击更高分。')
       :'尝试放慢速度，先完成这一段，再回到原速。';
@@ -1210,9 +1382,10 @@
     if(!state.lastRecording||!await enableAudio()||state.page!=='free'||window.BeatGuide?.isOpen)return;
     if(state.metro){clearInterval(tickTimer);state.metro=false;audio.stop();}
     state.replaying=true;
+    // A recording may hold both sides (the mode was switched while recording): each note plays its own sound.
     const {notes,duration}=state.lastRecording;
     const start=audio.now+.1;
-    for(const note of notes)audio.hit(note.pad,note.velocity,start+note.time);
+    for(const note of notes)playSound(note.pad,note.velocity,start+note.time);
     let next=0;
     function drawHits(){
       if(!state.replaying)return;
@@ -1235,6 +1408,13 @@
     if(b.dataset.fullGuided){openGuidedTrack(b.dataset.fullGuided);return;}
     if(b.dataset.fullTrack){await openFullTrack(b.dataset.fullTrack);return;}
     if(b.dataset.librarySource){selectLibrarySource(b.dataset.librarySource);return;}
+    // the instrument: chosen when free play opens, switched inside it, or the piano's own pages
+    if(b.dataset.freeMode){enterFreeMode(b.dataset.freeMode);return;}
+    if(b.dataset.mode&&b.closest('.mode-switch')){await enableAudio();switchFreeMode(b.dataset.mode,b);return;}
+    if(b.dataset.pianoTab){state.pianoTab=b.dataset.pianoTab==='lessons'?'lessons':'songs';render();$(`[data-piano-tab="${state.pianoTab}"]`)?.focus({preventScroll:true});return;}
+    if(b.dataset.pianoSong){openPianoItem(b.dataset.pianoSong);return;}
+    if(b.dataset.pianoLesson){openPianoItem(b.dataset.pianoLesson);return;}
+    if(b.dataset.nav==='free'&&Piano&&!(state.session&&state.page==='game'&&!state.session.ended)){freeModeDialog();return;}
     if(b.dataset.nav){navTo(b.dataset.nav);return;}
     if(b.dataset.leave){closeDialog();leaderboardFocus=b.dataset.focus||null;go(b.dataset.leave);return;}
     if(b.dataset.song){openItem(songs.find(s=>s.id===b.dataset.song));return;}
@@ -1273,7 +1453,7 @@
     }
     if(b.dataset.resultChoice){settleResult(b.dataset.resultChoice);return;}
     if(b.dataset.strength){state.strength=Number(b.dataset.strength);$$('[data-strength]').forEach(el=>{el.classList.toggle('active',Number(el.dataset.strength)===state.strength);el.setAttribute('aria-pressed',Number(el.dataset.strength)===state.strength);});return;}
-    if(b.dataset.historyRetry){const r=state.history.find(r=>r.id===b.dataset.historyRetry);openItem(r.lesson?{...lessons.find(l=>l.id===r.itemId),lesson:r.lesson,bars:4}:String(r.itemId).startsWith('full-')?fullItem(String(r.itemId).slice(5)):songs.find(s=>s.id===r.itemId));return;}
+    if(b.dataset.historyRetry){const r=state.history.find(r=>r.id===b.dataset.historyRetry);if(r&&isPianoItemId(r.itemId)){openPianoItem(r.itemId);return;}openItem(r.lesson?{...lessons.find(l=>l.id===r.itemId),lesson:r.lesson,bars:4}:String(r.itemId).startsWith('full-')?fullItem(String(r.itemId).slice(5)):songs.find(s=>s.id===r.itemId));return;}
     if(b.dataset.myTab){state.myTab=['works','runs','downloads'].includes(b.dataset.myTab)?b.dataset.myTab:'runs';render();$(`[data-my-tab="${state.myTab}"]`)?.focus({preventScroll:true});return;}
     if(b.dataset.work){openWork(b.dataset.work);return;}
     if(b.dataset.historyTake){openWork(b.dataset.historyTake);return;}
@@ -1284,6 +1464,7 @@
       case'sound':if(await enableAudio()){audio.hit('snare',.5);toast('声音已启用，试着敲敲鼓面');}break;
       // 鼓位引导 (guide.js): the music, the metronome and a recording stop first, so that only the guide is heard.
       case'guide':openFreeGuide();break;
+      case'piano-free':enterFreeMode('piano');break;
       case'free-controls':setFreeControls($('#free-stage-panel').hidden);break;
       case'close-free-controls':setFreeControls(false);break;
       case'test-sound':if(await enableAudio()){const start=audio.now+.05;padInfo.forEach((p,i)=>audio.hit(p.id,.6,start+i*.22));$('#audio-status').textContent='已启用';}break;
@@ -1301,7 +1482,7 @@
       case'pause-game':pauseGame();break;
       case'play-guide':{const s=state.session;if(!s||s.ended||s.resuming)break;if(!s.paused)pauseGame();openPlayGuide('review',s.item,{speed:s.speed,difficulty:s.difficulty});break;}
       case'restart-game':{const s=state.session;await startGame(s.item,{speed:s.speed,difficulty:s.difficulty},s.demo);break;}
-      case'exit-game':if(state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">先离开这段节奏？</h2></div><p class="device-copy">未完成的演奏不保存成绩。你可以稍后再来。</p><div class="dialog-footer"><button class="btn secondary" data-action="keep-playing">继续演奏</button><button class="btn" data-leave="${state.session.item.lesson?'lessons':'library'}">返回${state.session.item.lesson?'关卡':'曲库'}</button></div>`);break;
+      case'exit-game':if(state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">先离开这段节奏？</h2></div><p class="device-copy">未完成的演奏不保存成绩。你可以稍后再来。</p><div class="dialog-footer"><button class="btn secondary" data-action="keep-playing">继续演奏</button><button class="btn" data-leave="${homeOf(state.session.item)}">返回${homeName(state.session.item)}</button></div>`);break;
       case'keep-playing':closeDialog();if(state.session?.paused)pauseGame();break;
       case'result-retry':await startGame(lastResult.item,{speed:lastResult.speed,difficulty:lastResult.difficulty},false);break;
       // Going on to the next lesson leaves this result as leaving the page would: saved, so the pass counts.
@@ -1356,9 +1537,9 @@
   // (in a dropdown the key would otherwise jump to another song by type-ahead). Text fields are left alone.
   // The physical key is what counts (e.code), so an input method or another layout does not get in the way.
   const typingTarget=el=>el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&el.type!=='range');
-  document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||$('#dialog').open||typingTarget(e.target))return;const p=padInfo.find(p=>e.code===`Key${p.key}`)||padInfo.find(p=>p.key.toLowerCase()===String(e.key).toLowerCase());if(p&&['game','free'].includes(state.page)){e.preventDefault();if(!e.repeat)hitPad(p.id,e.shiftKey?1:state.strength,e.timeStamp);}if(!e.repeat&&e.code==='Space'&&state.page==='game'&&e.target.tagName!=='SELECT'){e.preventDefault();pauseGame();}});
+  document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||$('#dialog').open||typingTarget(e.target))return;const set=currentInstrument()==='piano'?pianoKeys:padInfo;const p=set.find(p=>e.code===`Key${p.key}`)||set.find(p=>p.key.toLowerCase()===String(e.key).toLowerCase())||(set===pianoKeys?pianoKeys.find(k=>e.code===`Digit${k.digit}`||e.code===`Numpad${k.digit}`):null);if(p&&['game','free'].includes(state.page)){e.preventDefault();if(!e.repeat)hitPad(p.id,e.shiftKey?1:state.strength,e.timeStamp);}if(!e.repeat&&e.code==='Space'&&state.page==='game'&&e.target.tagName!=='SELECT'){e.preventDefault();pauseGame();}});
   document.addEventListener('input',e=>{if(e.target.id==='song-search'){state.query=e.target.value;refreshCatalog();}if(['volume','modal-volume'].includes(e.target.id)){state.volume=Number(e.target.value)/100;audio.setVolume(state.volume);const out=$(`#${e.target.id}-label`);if(out)out.textContent=`${Math.round(state.volume*100)}%`;}if(e.target.id==='bpm'){state.bpm=Number(e.target.value);$('#bpm-label').textContent=`${state.bpm} BPM`;}if(e.target.id==='game-music-volume'){state.musicVolume=Number(e.target.value)/100;state.session?.music?.setVolume(state.musicVolume);$('#game-music-volume-label').textContent=`${Math.round(state.musicVolume*100)}%`;}});
-  document.addEventListener('change',e=>{if(e.target.id==='catalog-sort'){state.sort=e.target.value;refreshCatalog();}if(e.target.id==='kit-select'){state.kit=e.target.value;audio.setKit(state.kit);toast(state.kit==='studio'?'已切换原声鼓组':'已切换电子鼓组');}});
+  document.addEventListener('change',e=>{if(e.target.id==='catalog-sort'){state.sort=e.target.value;refreshCatalog();}if(e.target.id==='kit-select'){state.kit=e.target.value;audio.setKit(state.kit);toast(state.kit==='studio'?'已切换原声鼓组':'已切换电子鼓组');}if(e.target.id==='piano-tone'){state.pianoTone=['grand','electric','musicbox'].includes(e.target.value)?e.target.value:'grand';audio.setPianoTone?.(state.pianoTone);if(audio.ready)audio.piano(Piano.keyOf('do').midi,.7);toast(state.pianoTone==='grand'?'已切换三角钢琴':state.pianoTone==='electric'?'已切换电钢琴':'已切换八音盒');}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){window.BeatFullTracks?.pause();if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();if(state.recording)stopRecording();stopReplay();clearInterval(tickTimer);state.metro=false;audio.stop();syncFree();}});
   $('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog')&&performance.now()-dialogOpenedAt>400)closeDialog();});
   window.addEventListener('resize',()=>{resizeCanvas();if(state.page==='work')drawTake(take.playing?takePosition():take.paused?take.pausedAt:0);});
@@ -1372,7 +1553,7 @@
   // of the hit on the performance.now() clock (default: now); `silent` skips the page's own drum sound.
   // pause() stops a running play-along, e.g. when the drum disconnects.
   // boardItems: the songs that have a leaderboard, [{id, title}], for the circle boards in account.js.
-  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
+  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
   // Sign-in, sign-out, or records arriving from the account: the three records now come from other keys.
   // A running play-along is left alone (its result is saved under the keys in force when it is settled), and on the
   // free-play page only the recording controls are refreshed, so the music keeps playing.

@@ -6,6 +6,9 @@
    processing, and is the monitor for the data: every point of the mat with its reading, and where
    each strike landed. Loaded after drum-sensor.js and app.js.
 
+   The mat has two sides, the drums and a piano (drum-sensor.js: LAYOUTS). Which one is read is what
+   the page is playing: BeatLab.instrument() at the start, then every 'beatlab:instrument' event.
+
    Inside the Android app this file does nothing: there the native module reads the drum. */
 (function () {
   'use strict';
@@ -50,11 +53,16 @@
 
   function padInfo(pad) {
     const page = window.BeatLab && Array.isArray(window.BeatLab.pads) ? window.BeatLab.pads.find((item) => item.id === pad) : null;
+    const key = window.BeatPiano ? window.BeatPiano.keyOf(pad) : null;
     const known = PAD_INFO[pad];
     if (page) return { name: page.name, short: page.short || page.name, color: page.color };
-    return { name: known[0], short: known[1], color: known[2] };
+    if (key) return { name: `${key.num} ${key.solfa}`, short: key.num, color: key.color };
+    return known ? { name: known[0], short: known[1], color: known[2] } : { name: pad, short: pad, color: '#a9a4c6' };
   }
-  const zoneInfo = (zone) => padInfo(sensor.ZONE_PADS[zone]);
+  // The side of the mat being read, and a zone of it (or of the side a strike was read on).
+  const layout = () => pipeline.layout;
+  const piano = () => layout().name === 'piano';
+  const zoneInfo = (zone, side) => padInfo((side ? sensor.LAYOUTS[side] : layout()).pads[zone]);
 
   function loadSettings() {
     let saved = {};
@@ -129,7 +137,7 @@
     const previous = strikes[strikes.length - 1];
     zoneHitAt[hit.zone] = now;
     strikes.push({
-      id: ++strikeCount, zone: hit.zone, pad: hit.pad, velocity: hit.velocity, rise: hit.rise, time: hit.time,
+      id: ++strikeCount, zone: hit.zone, pad: hit.pad, layout: hit.layout, velocity: hit.velocity, rise: hit.rise, time: hit.time,
       clock: new Date(), gap: previous ? hit.time - previous.time : null, markedAt: now,
       baseline: hit.baseline, position: hit.position,
       raw: Uint8Array.from(pipeline.raw), cells: Uint8Array.from(pipeline.cells), energy: pipeline.levels[hit.zone],
@@ -150,7 +158,7 @@
         strike.energy = energy;
         strike.raw.set(pipeline.raw);
         strike.cells.set(pipeline.cells);
-        strike.position = sensor.locate(pipeline.cells, strike.baseline, sensor.ZONE_CELLS[strike.zone]) || strike.position;
+        strike.position = sensor.locate(pipeline.cells, strike.baseline, sensor.LAYOUTS[strike.layout].zoneCells[strike.zone]) || strike.position;
         infoStale = true;
       }
       if (strike.frames > STRIKE_FRAMES) strike.open = false;
@@ -409,7 +417,7 @@
 
   const place = (row, column, digits = 0) => `行 ${row.toFixed(digits)} · 列 ${column.toFixed(digits)}`;
   const placeOfCell = (cell) => `${place(rowOf(cell), columnOf(cell))} · 通道 CH ${sensor.channelOf(cell)}`;
-  const strikeName = (strike) => `第 ${strike.id} 次 · ${zoneLabel(strike.zone)} ${zoneInfo(strike.zone).name}`;
+  const strikeName = (strike) => `第 ${strike.id} 次 · ${zoneLabel(strike.zone)} ${zoneInfo(strike.zone, strike.layout).name}`;
 
   /** The strike the picture is held on, or null while it shows the live data. */
   function heldStrike() {
@@ -435,11 +443,16 @@
     return settings.transport === 'local' ? '把鼓的 USB 线插到这台电脑上，选择串口，再点“连接鼓”。' : '把鼓的 USB 线插到这台电脑上，点“连接鼓”，在弹出的列表里选它的串口。';
   }
 
+  // The eight cards of the side being read: the drum's 3-2-3, or the piano's eight keys in a row.
+  function zoneCardsHTML() {
+    if (piano()) return layout().pads.map((_, zone) => `<div class="sp-zone key" data-zone="${zone}"><span>${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`).join('');
+    return ZONE_ROWS.map((row) => row.map((zone) => `<div class="sp-zone${row.length === 2 ? ' wide' : ''}" data-zone="${zone}"><span>${zoneLabel(zone)} ${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`).join('')).join('');
+  }
+
   function build() {
     dialog = document.createElement('dialog');
     dialog.id = 'sensor-panel';
     dialog.setAttribute('aria-labelledby', 'sensor-panel-title');
-    const zoneCard = (zone, wide) => `<div class="sp-zone${wide ? ' wide' : ''}" data-zone="${zone}"><span>${zoneLabel(zone)} ${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`;
     const choice = (name, label, options) => `<div class="segmented" role="group" aria-label="${label}">${options.map(([value, text]) => `<button type="button" data-sp-${name}="${value}">${text}</button>`).join('')}</div>`;
     dialog.innerHTML = `<div class="sp-body">
       <div class="sp-top"><h2 id="sensor-panel-title">传感器鼓</h2><button type="button" class="icon-btn" data-sp="close" aria-label="关闭">×</button></div>
@@ -457,7 +470,7 @@
           <div class="sp-tools">
             ${choice('view', '图上写哪一种数值', [['processed', '处理后的数值'], ['raw', '原始读数']])}
             ${choice('hold', '图上是实时数据还是停在击打的时候', [['live', '实时'], ['hit', '停在击打瞬间']])}
-            ${choice('side', '从哪一面看', [['drum', '鼓面视角'], ['front', '传感器正面']])}
+            <div id="sp-side-choice">${choice('side', '从哪一面看', [['drum', '鼓面视角'], ['front', '传感器正面']])}</div>
           </div>
           <p class="sp-shown" id="sp-shown" role="status"></p>
           <p class="sp-last" id="sp-last"></p>
@@ -472,7 +485,7 @@
             <section class="sp-card" id="sp-hits"></section>
           </div>
           </div>
-          <p class="hint">行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。“鼓面视角”和你面前的鼓面方向一致（走线带在左手边），“传感器正面”是它的镜像。帧里另外 320 个没有交叉点的位置不在图上。</p>
+          <p class="hint" id="sp-side-note"></p>
         </div>
         <div class="sp-side">
           <h3>数据处理</h3>
@@ -480,8 +493,8 @@
           <div class="sp-field"><div class="sp-label"><label for="sp-noise">底噪扣除</label><output id="sp-noise-label"></output></div><input type="range" id="sp-noise" min="0" max="255" step="1"></div>
           <p class="hint">每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。</p>
           <h3>击打识别</h3>
-          <div class="sp-zones">${ZONE_ROWS.map((row) => row.map((zone) => zoneCard(zone, row.length === 2)).join('')).join('')}</div>
-          <p class="hint">横条是这个鼓区处理后的压力总和，竖线是触发门槛：横条一下子跳过竖线那么多，就算敲了一下。</p>
+          <div class="sp-zones" id="sp-zones">${zoneCardsHTML()}</div>
+          <p class="hint" id="sp-zones-note"></p>
           <div class="sp-field"><div class="sp-label"><label for="sp-sensitivity">灵敏度</label><output id="sp-sensitivity-label"></output></div><input type="range" id="sp-sensitivity" min="0" max="100" step="1"></div>
           <div class="sp-field"><div class="sp-label"><label for="sp-retrigger">连击间隔</label><output id="sp-retrigger-label"></output></div><input type="range" id="sp-retrigger" min="30" max="150" step="5"></div>
           <h3>实测数据</h3>
@@ -630,14 +643,14 @@
         ['力度', `${Math.round(strike.velocity * 100)}%（触发时鼓区升高 ${strike.rise}，门槛 ${pipeline.threshold}）`],
         ['时间', `${two(clock.getHours())}:${two(clock.getMinutes())}:${two(clock.getSeconds())}.${String(clock.getMilliseconds()).padStart(3, '0')}${strike.gap === null ? '' : ` · 距上一次 ${Math.round(strike.gap)} 毫秒`}`],
       ];
-      card.innerHTML = `<h3>${selected !== null ? '选中的击打' : '这一次击打'}</h3><p class="sp-hit-title"><i style="background:${escapeHtml(zoneInfo(strike.zone).color)}"></i>${escapeHtml(strikeName(strike))}</p>${listHtml(rows)}`;
+      card.innerHTML = `<h3>${selected !== null ? '选中的击打' : '这一次击打'}</h3><p class="sp-hit-title"><i style="background:${escapeHtml(zoneInfo(strike.zone, strike.layout).color)}"></i>${escapeHtml(strikeName(strike))}</p>${listHtml(rows)}`;
     }
 
     const list = strikes.slice(-STRIKES_LISTED).reverse();
     $('#sp-hits', dialog).innerHTML = `<h3>最近的击打</h3>${list.length
       ? `<ol class="sp-hit-list">${list.map((item) => {
         const figures = strikeFigures(item);
-        return `<li><button type="button" data-strike="${item.id}"${held && held.id === item.id ? ' class="active"' : ''}>第 ${item.id} 次 · ${escapeHtml(zoneInfo(item.zone).name)} · ${place(figures.row, figures.column, 1)} · 原始 ${figures.rawPeak} · 力度 ${Math.round(item.velocity * 100)}%</button></li>`;
+        return `<li><button type="button" data-strike="${item.id}"${held && held.id === item.id ? ' class="active"' : ''}>第 ${item.id} 次 · ${escapeHtml(zoneInfo(item.zone, item.layout).name)} · ${place(figures.row, figures.column, 1)} · 原始 ${figures.rawPeak} · 力度 ${Math.round(item.velocity * 100)}%</button></li>`;
       }).join('')}</ol><p class="hint">点一条，上面的图就停在那一击压力最大的时候。</p>`
       : '<p class="hint">敲过的每一下会列在这里。</p>'}`;
 
@@ -709,8 +722,22 @@
         item.setAttribute('aria-pressed', String(active));
       });
     }
-    $('.sp-mat', dialog).classList.toggle('front', settings.side === 'front');
+    $('.sp-mat', dialog).classList.toggle('front', !mirrored());
+    const zones = $('#sp-zones', dialog);
+    if (zones.dataset.layout !== layout().name) {
+      zones.dataset.layout = layout().name;
+      zones.classList.toggle('keys', piano());
+      zones.innerHTML = zoneCardsHTML();
+    }
     dialog.querySelectorAll('.sp-zone').forEach((card) => card.style.setProperty('--pad-color', zoneInfo(Number(card.dataset.zone)).color));
+    $('#sensor-panel-title', dialog).textContent = piano() ? '传感器鼓 · 琴键面' : '传感器鼓';
+    $('#sp-side-choice', dialog).hidden = piano();
+    $('#sp-zones-note', dialog).textContent = piano()
+      ? '现在读的是鼓垫背面的八个琴键（页面在钢琴模式）。横条是这个琴键处理后的压力总和，竖线是触发门槛；一个键响过以后要松开才会再响。'
+      : '横条是这个鼓区处理后的压力总和，竖线是触发门槛：横条一下子跳过竖线那么多，就算敲了一下。';
+    $('#sp-side-note', dialog).textContent = piano()
+      ? '行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。琴键这面朝上时，看到的就是传感器正面：1 在左、1↑ 靠走线带，每个琴键占 4 列。帧里另外 320 个没有交叉点的位置不在图上。'
+      : '行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。“鼓面视角”和你面前的鼓面方向一致（走线带在左手边），“传感器正面”是它的镜像。帧里另外 320 个没有交叉点的位置不在图上。';
     renderSliders();
     renderStats();
   }
@@ -719,8 +746,10 @@
 
   // Column of the sensor shown at a place in the picture, and the other way round. Seen from the
   // drum side the sensor's own picture is mirrored left to right.
-  const columnAt = (shown) => (settings.side === 'drum' ? sensor.COLS - 1 - shown : shown);
-  const shownAt = (column) => (settings.side === 'drum' ? sensor.COLS - 1 - column : column);
+  // The piano side is the mat turned over, so the player sees the sensor's own picture there.
+  const mirrored = () => settings.side === 'drum' && !piano();
+  const columnAt = (shown) => (mirrored() ? sensor.COLS - 1 - shown : shown);
+  const shownAt = (column) => (mirrored() ? sensor.COLS - 1 - column : column);
 
   function fitCanvas(canvas) {
     const ratio = window.devicePixelRatio || 1;
@@ -738,9 +767,10 @@
   let layers = null;
   function staticLayers(canvas, numbers) {
     const { cell, ratio } = geometry;
-    const key = [canvas.width, canvas.height, ratio, settings.side, numbers].join('|');
+    const key = [canvas.width, canvas.height, ratio, settings.side, numbers, layout().name].join('|');
     if (layers && layers.key === key) return layers;
-    const { ROWS: rows, COLS: cols, ZONE_OF_CELL: zoneOfCell } = sensor;
+    const { ROWS: rows, COLS: cols } = sensor;
+    const zoneOfCell = layout().zoneOfCell;
     const font = '"Segoe UI","Microsoft YaHei",sans-serif';
     const left = (shown) => (shown + 1) * cell;
     const top = (row) => (row + 1) * cell;
@@ -760,8 +790,8 @@
     const step = numbers ? 1 : 4;
     for (let shown = 0; shown < cols; shown += 1) if (columnAt(shown) % step === 0) context.fillText(String(columnAt(shown)), left(shown) + cell / 2, cell / 2);
     for (let row = 0; row < rows; row += 1) if (row % step === 0) context.fillText(String(row), cell / 2, top(row) + cell / 2);
-    const firstCell = sensor.ZONE_PADS.map(() => null);      // top-left point of each zone in the picture
-    const sums = sensor.ZONE_PADS.map(() => [0, 0, 0]);
+    const firstCell = layout().pads.map(() => null);      // top-left point of each zone in the picture
+    const sums = layout().pads.map(() => [0, 0, 0]);
     context.globalAlpha = 0.17;
     for (let row = 0; row < rows; row += 1) {
       for (let shown = 0; shown < cols; shown += 1) {
@@ -826,7 +856,8 @@
     fitCanvas(canvas);
     const context = canvas.getContext('2d');
     const { cell, ratio } = geometry;
-    const { CELLS: count, COLS: cols, ZONE_OF_CELL: zoneOfCell, RAW_INDEX: rawIndex } = sensor;
+    const { CELLS: count, COLS: cols, RAW_INDEX: rawIndex } = sensor;
+    const zoneOfCell = layout().zoneOfCell;
     const held = heldStrike();
     const live = status === 'connected';
     const raw = held ? held.raw : pipeline.raw;
@@ -849,7 +880,7 @@
       zoneHitAt.forEach((at, zone) => {
         if (now - at >= 160) return;
         context.fillStyle = zoneInfo(zone).color;
-        for (const index of sensor.ZONE_CELLS[zone]) context.fillRect(left(shownAt(columnOf(index))), top(rowOf(index)), cell, cell);
+        for (const index of layout().zoneCells[zone]) context.fillRect(left(shownAt(columnOf(index))), top(rowOf(index)), cell, cell);
       });
       context.globalAlpha = 1;
     }
@@ -885,7 +916,7 @@
     if (marked && marked.position) {
       const fade = held ? 1 : 1 - (now - marked.markedAt) / MARK_MS;
       const position = marked.position;
-      const x = left(settings.side === 'drum' ? cols - 1 - position.column : position.column) + cell / 2;
+      const x = left(mirrored() ? cols - 1 - position.column : position.column) + cell / 2;
       const y = top(position.row) + cell / 2;
       const radius = Math.max(cell * 0.9, 6 * ratio);
       context.globalAlpha = clamp(fade, 0, 1);
@@ -909,7 +940,7 @@
       context.lineWidth = Math.max(2, 1.5 * ratio);
       context.strokeRect(left(shownAt(columnOf(pointerCell))) + 1, top(rowOf(pointerCell)) + 1, cell - 2, cell - 2);
       const zone = zoneOfCell[pointerCell];
-      readout = `鼠标所指的点：${placeOfCell(pointerCell)}${have ? ` · 原始 ${raw[rawIndex[pointerCell]]} · 处理后 ${cells[pointerCell]}` : ''} · ${zone < 0 ? '不属于任何鼓区' : `属于 ${zoneLabel(zone)} ${zoneInfo(zone).name}`}`;
+      readout = `鼠标所指的点：${placeOfCell(pointerCell)}${have ? ` · 原始 ${raw[rawIndex[pointerCell]]} · 处理后 ${cells[pointerCell]}` : ''} · ${zone < 0 ? (piano() ? '不属于任何琴键' : '不属于任何鼓区') : `属于 ${zoneLabel(zone)} ${zoneInfo(zone).name}`}`;
     }
     const line = $('#sp-readout', dialog);
     if (line.textContent !== readout) line.textContent = readout;
@@ -984,6 +1015,20 @@
   });
   if (serial) autoConnect();
 
+  // Which side of the mat is up is what the page is playing: the drums, or the piano on the back.
+  // Changing it starts the detection afresh (drum-sensor.js) and redraws the zones of the panel.
+  function setLayout(name) {
+    const next = name === 'piano' ? 'piano' : 'drum';
+    if (layout().name === next) return;
+    pipeline.configure({ layout: next });
+    zoneHitAt.fill(0);
+    selected = null;
+    infoStale = true;
+    if (dialog && dialog.open) render();
+  }
+  window.addEventListener('beatlab:instrument', (event) => setLayout(event.detail && event.detail.instrument));
+  if (window.BeatLab && typeof window.BeatLab.instrument === 'function') setLayout(window.BeatLab.instrument());
+
   window.BeatDrumInput = {
     get supported() { return transportReady(); },
     open: openPanel,
@@ -1005,7 +1050,7 @@
     getState: () => {
       const held = heldStrike();
       return {
-        supported: transportReady(), status, message, settings: Object.assign({}, settings), open: !!(dialog && dialog.open),
+        supported: transportReady(), status, message, settings: Object.assign({}, settings), open: !!(dialog && dialog.open), layout: layout().name,
         bluetooth: btClient ? btClient.stats() : null,
         stats: Object.assign(pipeline.stats, { framesPerSecond: rate.fps, bytesPerSecond: rate.bps, overruns }),
         levels: Array.from(pipeline.levels), threshold: pipeline.threshold, fullScale: pipeline.fullScale, recordedBytes: recordFilled,

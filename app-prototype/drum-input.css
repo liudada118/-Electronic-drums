@@ -65,6 +65,9 @@ html[data-sensor="error"] .connection-pill[data-action="device"] .dot{background
 #sensor-panel .sp-zones{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 #sensor-panel .sp-zone{grid-column:span 2;min-width:0;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));border-radius:12px;padding:8px 10px;background:var(--panel);font-size:12px;color:var(--pad-color,var(--text));transition:border-color .12s,background .12s}
 #sensor-panel .sp-zone.wide{grid-column:span 3}
+/* the piano side: eight keys, four to a row */
+#sensor-panel .sp-zones.keys{grid-template-columns:repeat(4,1fr)}
+#sensor-panel .sp-zones.keys .sp-zone{grid-column:auto}
 #sensor-panel .sp-zone.hit{background:#3a3d44;border-color:var(--text)}
 #sensor-panel .sp-zone span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #sensor-panel .sp-meter{position:relative;height:6px;border-radius:3px;background:#2c3036;margin-top:8px;overflow:hidden}

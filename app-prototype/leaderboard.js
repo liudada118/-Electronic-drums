@@ -286,8 +286,7 @@
         + `<p class="lb-muted">加入一个圈子，和鼓友一起比。</p><button class="btn lb-open-join" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</section>`;
     }
     return `<section class="lb-card lb-mycircles"><div class="lb-card-head"><h2>${icon('users')}我的圈子</h2><span>${view.circles.length} 个</span></div>`
-      + `<ul class="lb-circle-list">${view.circles.slice(0, 4).map(circleRow).join('')}</ul>`
-      + `${view.circles.length > 4 ? `<p class="lb-muted">还有 ${view.circles.length - 4} 个，在上面的标签里切换。</p>` : ''}`
+      + `<ul class="lb-circle-list" data-lb-fit>${view.circles.map(circleRow).join('')}</ul>`
       + `<button class="lb-open-join quiet" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</section>`;
   }
   // The full detail in the dialog: invite code, members, the owner's visibility and cap, and leaving.
@@ -344,7 +343,7 @@
   // without a press; a list that could not be read says so instead of showing nothing.
   function recommendHTML() {
     const head = `<div class="lb-card-head"><h2>${icon('globe')}发现圈子</h2><span class="lb-rec-tag">公开推荐</span></div>`;
-    const circles = (view.recommend || []).slice(0, 3);
+    const circles = view.recommend || [];
     if (circles.length) {
       const busy = view.recBusy ? ' disabled' : '';
       const cards = circles.map(circle => {
@@ -355,7 +354,7 @@
           + `<div class="lb-rec-actions"><button class="btn" type="button" data-lb-rec-join="${circle.id}" aria-label="加入「${esc(circle.name)}」"${busy}>${view.recBusy === circle.id ? '正在加入…' : '加入'}</button>`
           + `<button class="btn secondary" type="button" data-lb-rec-dismiss="${circle.id}" aria-label="暂不加入「${esc(circle.name)}」"${busy}>暂不加入</button></div></li>`;
       }).join('');
-      return `<section class="lb-card lb-rec">${head}<p class="lb-muted">不用邀请码，点「加入」就能进圈一起比。</p><ul class="lb-rec-list">${cards}</ul>${noticeHTML('recommend')}<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div></section>`;
+      return `<section class="lb-card lb-rec">${head}<p class="lb-muted">不用邀请码，点「加入」就能进圈一起比。</p><ul class="lb-rec-list" data-lb-fit>${cards}</ul>${noticeHTML('recommend')}<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div></section>`;
     }
     const foot = `<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div>`;
     if (view.recFailed) return `<section class="lb-card lb-rec">${head}<p class="lb-muted">推荐的圈子没有加载出来<button class="lb-again" type="button" data-lb-rec-retry>重新加载</button></p>${foot}</section>`;
@@ -400,6 +399,76 @@
   function keepDrafts() {
     if (host) host.querySelectorAll('[data-lb-draft]').forEach(el => { view.drafts[el.dataset.lbDraft] = el.value; });
   }
+  // ---- the strips that scroll rather than grow ------------------------------------------------------------------
+  // The switch for the board's scope (全站榜 and every circle) is one line: past the width it scrolls sideways instead
+  // of wrapping onto a second line, and a fade at the edge with more beyond it says so when no scrollbar shows. The two
+  // lists in the side column show three rows at a time and scroll the rest.
+  const STRIPS = { scopes: '.lb-scopes', circle: '.lb-circle-list', recommend: '.lb-rec-list' };
+  const ANY_STRIP = Object.values(STRIPS).join(',');
+  const SHOWN = 3;   // rows a side list shows before it scrolls
+  // The scope switch is its region itself, and keeps its place across repaints; a list is drawn anew inside its region.
+  function stripIn(name) {
+    const region = host && host.querySelector(`[data-lb-region="${name}"]`);
+    return region && (region.matches(STRIPS[name]) ? region : region.querySelector(STRIPS[name]));
+  }
+  function edges(el) {
+    const across = el.classList.contains('lb-scopes');
+    const at = across ? el.scrollLeft : el.scrollTop;
+    const room = across ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+    el.classList.toggle('has-start', at > 1);
+    el.classList.toggle('has-end', at < room - 1);
+  }
+  // Three rows at a time, measured from the rows themselves: the two lists' rows differ, and a suggestion card grows
+  // when its text wraps in a narrower column. offsetTop: not moved by the list's scroll or a card lifted on hover.
+  function fitLists() {
+    host.querySelectorAll('[data-lb-fit]').forEach(list => {
+      const last = list.children[SHOWN - 1], more = list.children.length > SHOWN && last.offsetHeight > 0;
+      const css = more ? root.getComputedStyle(list) : null;
+      list.style.maxHeight = more ? `${last.offsetTop + last.offsetHeight + parseFloat(css.paddingBottom) + parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth)}px` : '';
+      list.classList.toggle('lb-scrolls', more);
+    });
+  }
+  // Moves only the strip, never the page, and only when the item is out of sight in it.
+  function reveal(strip, item, across) {
+    const box = strip.getBoundingClientRect(), at = item.getBoundingClientRect();
+    const start = across ? at.left - box.left : at.top - box.top;
+    const size = across ? at.width : at.height, room = across ? strip.clientWidth : strip.clientHeight;
+    if (start >= 0 && start + size <= room) return;
+    const by = start < 0 ? start - 8 : start + size - room + 8, behavior = reducedMotion() ? 'auto' : 'smooth';
+    strip.scrollBy(across ? { left: by, behavior } : { top: by, behavior });
+  }
+  // The chosen board's chip (and its row in 我的圈子) is brought into view when the board changes, not at every
+  // repaint: a scroll of my own stays where I left it. Not marked as shown before the chip is there to show.
+  function showChosen() {
+    [['scopes', '.lb-chip.active', true], ['circle', '.lb-circle-row.on', false]].forEach(([name, chosen, across]) => {
+      const strip = stripIn(name), region = strip && strip.closest('[data-lb-region]'), item = strip && strip.querySelector(chosen);
+      if (!strip || region.dataset.shown === view.scope || (!item && circleId(view.scope))) return;
+      region.dataset.shown = view.scope;
+      if (item) reveal(strip, item, across);
+    });
+  }
+  // After a repaint of any of them, a resize or a font arriving. kept: the lists' scroll from before their repaint.
+  function settle(kept) {
+    if (!host) return;
+    fitLists();
+    Object.keys(kept || {}).forEach(name => { const strip = stripIn(name); if (strip) strip.scrollTop = kept[name]; });
+    showChosen();
+    host.querySelectorAll(ANY_STRIP).forEach(edges);
+  }
+  function onScroll(event) {
+    const el = event.target;
+    if (el && el.nodeType === 1 && el.matches(ANY_STRIP)) edges(el);
+  }
+  // A vertical wheel over the scope switch moves it sideways, up to its ends: past them the page scrolls as usual.
+  function onWheel(event) {
+    const strip = event.target && event.target.closest && event.target.closest('.lb-scopes');
+    if (!strip || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    const was = strip.scrollLeft;
+    strip.scrollLeft = was + event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? strip.clientWidth : 1);
+    if (strip.scrollLeft !== was) event.preventDefault();
+  }
+  const onResize = () => settle();
+
   // The control with the keyboard focus gets it back in its new copy (the same switch, the same member's 移出); from
   // 解散 / 退出 it goes to 先不了, and back; from 收起 to the folded row.
   const FOCUS_NEXT = { 'data-lb-quit': '[data-lb-cancel]', 'data-lb-cancel': '[data-lb-quit]', 'data-lb-collapse': '[data-lb-manage]' };
@@ -409,12 +478,16 @@
     const had = root.document.activeElement;
     const region = had && had !== host && host.contains(had) ? had.closest('[data-lb-region]') : null;
     const mark = region && names.includes(region.dataset.lbRegion) ? [...had.attributes].find(a => a.name.startsWith('data-lb-')) : null;
+    const kept = {};
     names.forEach(name => {
       const el = host.querySelector(`[data-lb-region="${name}"]`);
       if (!el) return;
+      const strip = name !== 'scopes' && STRIPS[name] && stripIn(name);
+      if (strip && strip.scrollTop) kept[name] = strip.scrollTop;
       el.innerHTML = REGIONS[name]();
       if (name === 'board') el.classList.remove('lb-animate');
     });
+    if (names.some(name => STRIPS[name])) settle(kept);
     if (!mark || had.isConnected) return;
     const twin = (FOCUS_NEXT[mark.name] && region.querySelector(FOCUS_NEXT[mark.name]))
       || [...region.querySelectorAll(`[${mark.name}]`)].find(el => el.getAttribute(mark.name) === mark.value);
@@ -428,6 +501,7 @@
     if (!host) return;
     keepDrafts();
     host.innerHTML = pageHTML();
+    settle();
   }
   // After a card went away under the keyboard focus: the first of these that is there takes it. Focus that is
   // somewhere else on the page is left where it is.
@@ -968,9 +1042,13 @@
     host.addEventListener('submit', onSubmit);
     host.addEventListener('close', onDialogClosed, true);
     host.addEventListener('input', onInput);
+    host.addEventListener('scroll', onScroll, true);   // a strip's own scroll does not bubble
+    host.addEventListener('wheel', onWheel, { passive: false });
+    root.addEventListener('resize', onResize);
     const acct = account();
     unsubscribe = acct && typeof acct.onChange === 'function' ? acct.onChange(onAccount) : null;
     paintAll();
+    if (root.document.fonts && root.document.fonts.ready) root.document.fonts.ready.then(onResize);   // rows measured in the final font
     resetAt = nextReset(Date.now());
     timer = setInterval(tick, 1000);
     if (!signedIn()) return;
@@ -988,6 +1066,9 @@
     host.removeEventListener('submit', onSubmit);
     host.removeEventListener('close', onDialogClosed, true);
     host.removeEventListener('input', onInput);
+    host.removeEventListener('scroll', onScroll, true);
+    host.removeEventListener('wheel', onWheel, { passive: false });
+    root.removeEventListener('resize', onResize);
     if (typeof unsubscribe === 'function') unsubscribe();
     unsubscribe = null;
     clearInterval(timer);

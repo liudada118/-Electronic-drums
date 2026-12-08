@@ -19,9 +19,12 @@
 .lb-countdown small{color:var(--subtle);font-size:11px}
 
 /* ---- switches ---- */
-.lb-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.lb-scopes{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
-.lb-chip{display:inline-flex;align-items:center;gap:7px;min-height:40px;max-width:260px;padding:8px 15px;border-radius:30px;border:1px solid #363b42;background:#1c1f23;color:var(--muted);font-size:13px;font-weight:650;transition:background .16s,color .16s,box-shadow .16s,transform .16s}
+/* The switch for the board's scope (全站榜 and every circle) is one line, never wrapped: past the width of the column it
+   scrolls sideways, so a player with many circles still gets the same row height. */
+.lb-bar{display:flex;align-items:center;flex-wrap:nowrap;gap:12px}
+.lb-scopes{display:flex;flex:1 1 0;flex-wrap:nowrap;gap:8px;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding:3px 1px 6px;margin:-3px -1px -6px;scrollbar-width:thin;scrollbar-color:#ffffff26 transparent}
+.lb-bar>[data-lb-region="periods"]{flex:none}
+.lb-chip{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:40px;max-width:260px;padding:8px 15px;border-radius:30px;border:1px solid #363b42;background:#1c1f23;color:var(--muted);font-size:13px;font-weight:650;transition:background .16s,color .16s,box-shadow .16s,transform .16s}
 .lb-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-chip small{color:var(--subtle);font-size:11px}
 .lb-chip:hover{color:var(--text);transform:translateY(-1px)}
@@ -259,8 +262,9 @@
   .lb-row{grid-template-columns:28px 30px minmax(0,1fr) 40px;gap:9px;padding:9px 10px}
   .lb-meter{display:none}
   .lb-song{width:112px}
-  .lb-bar{align-items:stretch}
+  .lb-bar{flex-wrap:wrap;align-items:stretch}
   .lb-bar>[data-lb-region="periods"]{width:100%}
+  .lb-scopes{flex:1 1 100%}
   .lb-periods{display:flex;width:100%}
   .lb-periods button{flex:1}
   /* the two switches of the board's key: each one full row, its choices sharing the width */
@@ -289,7 +293,6 @@
 .lb-side{height:100%}
 .lb-side>[data-lb-region="recommend"]{display:flex;flex:1;min-height:0}
 .lb-side [data-lb-region="recommend"]>.lb-rec{display:flex;flex-direction:column;flex:1;min-height:0}
-.lb-rec-list{flex:1}
 .lb-board{display:flex;flex-direction:column;box-shadow:0 30px 70px -46px #f8c84a3d,inset 0 1px 0 #ffffff0d}
 .lb-board::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 46% at 50% 0%,#f8c84a10,transparent 62%)}
 .lb-board>*{position:relative;z-index:1}
@@ -371,3 +374,20 @@
 .lb-empty-stage p{margin:0;color:var(--muted);font-size:13px}
 .lb-empty-stage .lb-empty-actions{margin-top:20px}
 @media(max-width:570px){.lb-empty-stage{min-height:240px;padding:25px 15px}.lb-empty-stage .lb-empty-actions{width:100%}}
+
+/* ---- 2026-12-07: strips that scroll instead of growing (leaderboard.js settle()) ---- */
+/* 我的圈子 and 发现圈子 show three rows; the rest scroll inside the card. The height is measured by the script from the
+   third row (position:relative makes the list the rows' offsetParent). */
+[data-lb-fit]{position:relative}
+.lb-rec-list{padding-top:2px;margin-top:8px}
+.lb-scrolls{overflow-y:auto;overscroll-behavior-y:contain;padding-right:5px;scrollbar-width:thin;scrollbar-color:#ffffff26 transparent}
+/* A soft edge where there is more to scroll to. */
+.lb-scopes.has-end{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}
+.lb-scopes.has-start{-webkit-mask-image:linear-gradient(90deg,transparent,#000 48px);mask-image:linear-gradient(90deg,transparent,#000 48px)}
+.lb-scopes.has-start.has-end{-webkit-mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent)}
+.lb-scrolls.has-end{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent)}
+.lb-scrolls.has-start{-webkit-mask-image:linear-gradient(180deg,transparent,#000 22px);mask-image:linear-gradient(180deg,transparent,#000 22px)}
+.lb-scrolls.has-start.has-end{-webkit-mask-image:linear-gradient(180deg,transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(180deg,transparent,#000 22px,#000 calc(100% - 22px),transparent)}
+/* The strips clip what leaves them: a focus ring drawn outside the chip would be cut on a scrolled row. */
+.lb-scopes .lb-chip:focus-visible{outline-offset:-2px}
+.lb-scrolls button:focus-visible{outline-offset:-2px}

@@ -94,7 +94,15 @@ async function newReturningPlayerPage(browser, viewport, extra) {
   return app;
 }
 
+// 自由演奏 first asks 架子鼓 or 钢琴 (app.js freeModeDialog); choose one when the chooser is actually showing.
+// The buttons stay in the closed dialog's markup, so ask for visibility, not for the element's existence.
+async function chooseFreeMode(page, mode = 'drum') {
+  const card = page.locator(`[data-free-mode="${mode}"]`);
+  if (await card.isVisible()) { await card.click(); await sleep(350); }
+}
+
 async function openFreeControls(page) {
+  await chooseFreeMode(page);
   const opener = page.locator('[data-action="free-controls"]');
   if (await opener.getAttribute('aria-expanded') !== 'true') await opener.click();
   await page.locator('#free-stage-panel').waitFor();
@@ -115,4 +123,4 @@ async function passPlayPrompts(page) {
   }
 }
 
-module.exports = { withApp, newPage, newFirstVisitPage, newReturningPlayerPage, openFreeControls, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };
+module.exports = { withApp, newPage, newFirstVisitPage, newReturningPlayerPage, openFreeControls, chooseFreeMode, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };

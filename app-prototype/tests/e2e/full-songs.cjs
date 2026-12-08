@@ -8,7 +8,7 @@
 // `port` (default 8841, must be free) and never touches a preview that is already running.
 'use strict';
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { withApp, newReturningPlayerPage: newPage, openFreeControls, sleep, passPlayPrompts } = require('./lib.cjs');
+const { withApp, newReturningPlayerPage: newPage, openFreeControls, chooseFreeMode, sleep, passPlayPrompts } = require('./lib.cjs');
 const args = process.argv.slice(2);
 const ONLY = args.find(a => a.startsWith('only=')) || '';
 const plain = args.filter(a => !a.startsWith('only='));
@@ -892,6 +892,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const { context, page, problems } = await newPage(browser);
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await chooseFreeMode(page);
       await page.locator('.drum-pad[data-pad="snare"]').click();
       await page.waitForFunction(() => BeatLab.getState().drumSamples === 8, null, { timeout: 8000 });
       const v = await voiceLevels(page);
@@ -909,6 +910,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.route(/kick-01\.wav/, route => route.abort());
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await chooseFreeMode(page);
       await page.locator('.drum-pad[data-pad="kick"]').click();
       await page.waitForFunction(() => BeatLab.getState().drumSamples === 7, null, { timeout: 8000 });
       const pad = await lastPad(page);
