@@ -394,7 +394,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const text = (await page.locator('#dialog').innerText()).replace(/\s+/g, ' ');
       await context.close();
       expect(open, 'dialog closed by the second click');
-      expect(text.includes('基础') && text.includes('进阶') && text.includes('0.75') && text.includes('先听示范') && text.includes('incompetech.com'), 'dialog content: ' + text.slice(0, 200));
+      expect(text.includes('基础') && text.includes('进阶') && !text.includes('0.75') && text.includes('跟拍') && text.includes('先听示范') && text.includes('incompetech.com'), 'dialog content: ' + text.slice(0, 200));
       // Wherever the card button sits, the second click of a double click must not press a dialog control.
       // The same holds for the button that passes a reminder: its second click lands on the dialog that opens next.
       const picked = [];
@@ -413,8 +413,8 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
           // which dialog is showing: a reminder (by the action of its "go on without" button) or the settings
           const showing = () => b.page.evaluate(() => {
             const d = document.querySelector('#dialog'), other = [...document.querySelectorAll('dialog[open]')].filter(el => el !== d).map(el => el.id);
-            const pass = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]'), speed = d.querySelector('[data-speed].active'), difficulty = d.querySelector('[data-difficulty].active');
-            return { open: d.open, other, page: BeatLab.getState().page, reminder: pass ? pass.dataset.action : '', speed: speed && speed.dataset.speed, difficulty: difficulty && difficulty.dataset.difficulty };
+            const pass = d.querySelector('[data-action="prompt-guest"], [data-action="prompt-keys"]'), speeds = d.querySelectorAll('[data-speed]').length, difficulty = d.querySelector('[data-difficulty].active');
+            return { open: d.open, other, page: BeatLab.getState().page, reminder: pass ? pass.dataset.action : '', speeds, difficulty: difficulty && difficulty.dataset.difficulty };
           });
           const untouched = state => state.open && !state.other.length && state.page === 'library';
           await twice(b.page.locator('[data-full-guided="' + id + '"]'));
@@ -427,10 +427,10 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
           state = await showing();
           await b.context.close();
           picked.push(where);
-          expect(untouched(state) && !state.reminder && state.speed === '1' && state.difficulty === 'easy', 'double click changed the dialog at ' + where + ': ' + JSON.stringify(state));
+          expect(untouched(state) && !state.reminder && state.speeds === 0 && state.difficulty === 'easy', 'double click changed the dialog at ' + where + ': ' + JSON.stringify(state));
         }
       }
-      return 'dialog open with difficulty, speed, demo and credit; double clicks on the card and on both reminders leave what opens next untouched in ' + picked.length + ' placements';
+      return 'dialog open with difficulty (no speed choice), demo and credit; double clicks on the card and on both reminders leave what opens next untouched in ' + picked.length + ' placements';
     });
 
     await check('guided-play: cues are judged against the music; pause freezes; resume plays a lead-in and the cues go on from the same place', async () => {
@@ -601,7 +601,6 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.goto(base + '/?source=full');
       await page.locator('[data-full-guided="carefree"]').click();
       await passPlayPrompts(page);
-      await page.locator('[data-speed="1.25"]').click();
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
       const header = (await page.locator('.game-song').innerText()).replace(/\s+/g, ' ');
@@ -613,9 +612,9 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const head = (await page.locator('.page-heading').innerText()).replace(/\s+/g, ' ');
       const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-history') || '[]'));
       const still = await page.evaluate(() => window.__audios.map(a => [a.paused, a.hasAttribute('src')]));
-      // 以更慢速度再练 steps through the calibrated speeds only: 1.25x -> 1x -> 0.75x, then the link is gone
+      // 以更慢速度再练 steps through the calibrated speeds only: 1x -> 0.75x, then the link is gone
       const speeds = [];
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 1; i++) {
         await page.locator('[data-action="result-slow"]').click();
         await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.music && s.time > 0.3; }, null, { timeout: 15000 });
         speeds.push(await page.evaluate(() => { const s = BeatLab.getState().session; return [s.speed, s.music.rate]; }));
@@ -626,11 +625,11 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.locator('[data-nav="history"]').first().click();
       const row = (await page.locator('.history-row').last().innerText()).replace(/\s+/g, ' ');
       await context.close();
-      expect(JSON.stringify(speeds) === JSON.stringify([[1, 1], [0.75, 0.75]]), 'slower-speed steps: ' + JSON.stringify(speeds));
+      expect(JSON.stringify(speeds) === JSON.stringify([[0.75, 0.75]]), 'slower-speed steps: ' + JSON.stringify(speeds));
       expect(slowerLinks === 0, 'the slower-speed link should be gone at 0.75x');
-      expect(header.includes('1.25') && header.includes('120 BPM'), 'header: ' + header);
-      expect(credit.includes('incompetech.com') && credit.includes('JQTempo') && credit.includes('1.25'), 'credit: ' + credit);
-      expect(hist.length === 1 && hist[0].itemId === 'full-carefree' && hist[0].speed === 1.25, 'history: ' + JSON.stringify(hist));
+      expect(header.includes('96 BPM') && !header.includes('×'), 'header: ' + header);
+      expect(credit.includes('incompetech.com') && credit.includes('JQTempo') && !credit.includes('×'), 'credit: ' + credit);
+      expect(hist.length === 1 && hist[0].itemId === 'full-carefree' && hist[0].speed === 1, 'history: ' + JSON.stringify(hist));
       expect(row.includes('整曲') && row.includes('Carefree'), 'history row: ' + row);
       expect(still.every(a => a[0] && !a[1]), 'music element not released: ' + JSON.stringify(still));
       expect(!problems.length, 'page problems: ' + problems.join('; '));
@@ -772,10 +771,9 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.goto(base + '/');
       await page.locator('.catalog-row [data-song="sunset"]').first().click();
       await passPlayPrompts(page);
-      await page.locator('[data-speed="1.25"]').click();
       await page.locator('[data-action="start-play"]').click();
       await page.waitForFunction(() => { const s = BeatLab.getState().session; return s && s.time > 0.05; }, null, { timeout: 15000 });
-      const notes = await page.evaluate(() => BeatEngine.createChart({ bpm: Math.round(90 * 1.25), bars: 8, difficulty: 'easy', pattern: 'pop' }).notes);
+      const notes = await page.evaluate(() => BeatEngine.createChart({ bpm: 90, bars: 8, difficulty: 'easy', pattern: 'pop' }).notes);
       for (const n of notes) {
         await page.waitForFunction(t => { const s = BeatLab.getState().session; return !s || s.time >= t - 0.01; }, n.time, { polling: 'raf', timeout: 30000 });
         await page.keyboard.press(keyOf[n.pad]);

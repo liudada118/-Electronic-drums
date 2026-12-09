@@ -1,0 +1,52 @@
+/* BEATLAB · 跟拍 / 跟手 (2026-12-08): the switch in a song's settings, the pads that wait in 跟手, and 跟手's own
+   result page. The behaviour is in follow.js and app.js. */
+
+/* ---- the switch: two cards beside each other, each saying how it runs (how) and what it leaves (after) ---- */
+.follow-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.follow-card{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-height:0;padding:11px 12px;border-radius:14px;
+  text-align:left;background:#ffffff05;border:1px solid var(--glass-line,#ffffff17);color:var(--muted);
+  transition:border-color .16s,background .16s,box-shadow .16s}
+.follow-card:hover:not(:disabled){border-color:#ffffff3d;background:#ffffff0a}
+.follow-card.active{background:linear-gradient(160deg,#ffffff1a,#ffffff06 75%);border-color:#ffffffcc;
+  box-shadow:0 12px 28px -18px #ffffffaa,inset 0 1px 0 #ffffff1f}
+.follow-card:disabled{opacity:.42}
+.follow-card.active:disabled{opacity:.75}
+.follow-card-head{display:flex;align-items:center;gap:7px}
+.follow-card-head b{font-size:15px;font-weight:800;color:var(--text);white-space:nowrap}
+.follow-card-head small{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.follow-radio{margin-left:auto;flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid #ffffff47}
+.follow-card.active .follow-radio{border-color:#fff;background:radial-gradient(circle,#fff 0 3.5px,transparent 4px)}
+.follow-card-how{font-size:12px;line-height:1.55}
+.follow-card.active .follow-card-how{color:#dcd8ee}
+.follow-card-after{font-size:11px;font-weight:650;color:var(--subtle)}
+.follow-card.active[data-follow="tap"] .follow-card-after{color:var(--yellow,#ffd66b)}
+.follow-card.active[data-follow="hand"] .follow-card-after{color:var(--mint,#34e0a1)}
+/* 跟手 is the one recommended: a mint tint even when it is not chosen, and a mint ring when it is */
+.follow-card[data-follow="hand"]:not(:disabled){background:linear-gradient(160deg,#34e0a112,#34e0a103 70%);border-color:#34e0a13d}
+.follow-card[data-follow="hand"]:not(:disabled):hover{border-color:#34e0a173}
+.follow-card.active[data-follow="hand"]{background:linear-gradient(160deg,#34e0a12b,#34e0a108 75%);border-color:var(--mint,#34e0a1);
+  box-shadow:0 12px 28px -16px #34e0a1aa,inset 0 1px 0 #ffffff1f}
+.follow-card.active[data-follow="hand"] .follow-radio{border-color:var(--mint,#34e0a1);background:radial-gradient(circle,var(--mint,#34e0a1) 0 3.5px,transparent 4px)}
+.follow-pick{padding:1px 7px;border-radius:999px;background:var(--mint,#34e0a1);color:#062017;
+  font-size:10px;font-weight:800;font-style:normal;line-height:1.5;box-shadow:0 0 12px #34e0a166;pointer-events:none}
+@media (max-width:570px){.follow-choices{grid-template-columns:1fr}}
+.field-hint{display:flex;gap:6px;align-items:flex-start;margin-top:8px;color:var(--muted);font-size:11.5px;line-height:1.55}
+.field-hint .icon{width:15px;height:15px;flex:none;margin-top:1px;opacity:.75}
+
+/* ---- 跟手 in play: the pads of the waiting target breathe until struck ---- */
+.game-pads [data-pad].want{border-color:var(--pad-color);animation:follow-want 1.1s ease-in-out infinite}
+@keyframes follow-want{
+  0%,100%{box-shadow:0 0 0 1px var(--pad-color),0 0 10px color-mix(in srgb,var(--pad-color),transparent 70%)}
+  50%{box-shadow:0 0 0 2px var(--pad-color),0 0 24px color-mix(in srgb,var(--pad-color),transparent 45%)}}
+@media (prefers-reduced-motion:reduce){.game-pads [data-pad].want{animation:none;box-shadow:0 0 0 2px var(--pad-color)}}
+
+/* ---- 跟手's result: three figures instead of a score ring ---- */
+.hand-result .hand-hero .hero-stage{padding-top:18px}
+.hand-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:100%;max-width:560px;margin:0 auto}
+.hand-figure{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 10px;border-radius:16px;background:#ffffff08;border:1px solid #ffffff14}
+.hand-figure strong{font:800 34px/1.1 Outfit,var(--font);color:var(--text)}
+.hand-figure strong small{font-size:15px;color:var(--muted);margin-left:3px}
+.hand-figure span{font-size:12.5px;color:var(--muted)}
+.hand-figure>small{font-size:11px;color:var(--subtle,var(--muted))}
+.hand-result .result-next{margin-top:18px}
+@media (max-width:560px){.hand-figures{gap:8px}.hand-figure{padding:14px 6px}.hand-figure strong{font-size:26px}}
