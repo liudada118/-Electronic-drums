@@ -4,7 +4,10 @@
    buttons in `root` (button[data-pad], ids from BeatPiano.KEYS); a tap on a key calls onStrike(id, event).
    show(id, velocity) plays a key's light: the key goes down, a beam of its colour rises, notes float up,
    its LED on the back panel and its glow on the floor light. mount() also plays the entrance: the keys rise
-   one after another while the camera comes in.
+   one after another while the camera comes in. mount(root, onStrike, {handoff: true}) moves a keyboard that is on
+   screen in another root over as it is (the 琴键引导 and the free page share it): no entrance, the camera glides.
+   frameBox(box) frames the keyboard in part of the canvas (the 琴键引导 puts its mat beside it) with the camera,
+   without resizing the canvas.
 
    three.js comes from the import map in index.html, fetched at the first mount. Without it (offline, no
    WebGL) the buttons stay a flat keyboard and nothing else changes. One WebGL context, released shortly
@@ -27,6 +30,9 @@
   const S = {
     root: null, onStrike: null, buttons: [], status: null, resize: null,
     raf: 0, animateUntil: 0, width: 0, height: 0, releaseTimer: 0, canvas: null, introAt: -1e9,
+    // frameBox(): the part of the canvas the keyboard is framed in (the 琴键引导 puts its mat beside it), and the
+    // box it is moving from. The canvas itself keeps its size: resizing a WebGL canvas blanks it until the next draw.
+    box: null, boxFrom: null, boxAt: -1e9, boxMs: 650, lender: null,
   };
   let K = null;          // the scene while it is loaded; false when it cannot be
   let loading = null;
@@ -222,7 +228,8 @@
       scene.add(beam);
       beams.push(beam);
 
-      keys.push({ id: k.id, index: i, pivot, material, color, hitAt: -1e9, hitV: 0, front: new T.Vector3(keyX(i), KEY_Y - 0.08, 0.39) });
+      keys.push({ id: k.id, index: i, pivot, material, color, hitAt: -1e9, hitV: 0,
+        front: new T.Vector3(keyX(i), KEY_Y - 0.08, 0.39), top: new T.Vector3(keyX(i), KEY_Y + 0.02, -0.07) });
     });
     BLACK_AFTER.forEach((i) => {
       const geo = RoundedBox ? new RoundedBox(0.092, 0.06, 0.36, 3, 0.01) : new T.BoxGeometry(0.092, 0.06, 0.36);
@@ -247,7 +254,7 @@
     });
 
     K = { THREE: T, renderer, scene, camera, controls, canvas, keys, leds, glows, beams, notes, flashes, surfaces,
-      ray: new T.Raycaster(), points: {}, ready: true, view: null };
+      ray: new T.Raycaster(), points: {}, tops: {}, ready: true, view: null };
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
       if (!K) return;
@@ -286,25 +293,41 @@
   // ---------- framing ----------
   // The keyboard fills the width that is free between the bars of the page; a phone held upright looks
   // more from above, so the keys stay large.
-  function frame() {
-    const T = K.THREE, w = S.width, h = S.height;
-    const portrait = w < h;
+  // The whole canvas, kept clear of the page's top bar and of the status line at the bottom.
+  function fullBox() {
+    const w = S.width, h = S.height;
     const bar = S.root.parentElement?.querySelector('.free-stage-bar');
-    const top = Math.min(h / 3, (bar?.offsetHeight || 0) + 4);
-    const bottom = Math.min(h / 4, 64);
-    K.camera.aspect = w / h;
+    return { left: 0, top: 0, width: w, height: h, padTop: Math.min(h / 3, (bar?.offsetHeight || 0) + 4), padBottom: Math.min(h / 4, 64) };
+  }
+
+  // The box the keyboard is framed in now: frameBox()'s, eased from the one before.
+  function currentBox(now) {
+    const to = S.box || fullBox(), from = S.boxFrom || fullBox();
+    const k = reduced.matches ? 1 : ease((now - S.boxAt) / S.boxMs);
+    if (k >= 1) return to;
+    const out = {};
+    for (const key of ['left', 'top', 'width', 'height', 'padTop', 'padBottom']) out[key] = from[key] + (to[key] - from[key]) * k;
+    return out;
+  }
+
+  function frame(now = performance.now()) {
+    const T = K.THREE, w = S.width, h = S.height;
+    const portrait = w < h;   // the screen, not the box: a phone keeps looking from above, without a jump
+    const b = currentBox(now), bw = Math.max(1, b.width), bh = Math.max(1, b.height), top = b.padTop, bottom = b.padBottom;
+    K.camera.aspect = bw / bh;
     K.camera.fov = portrait ? 44 : 34;
     const dir = (portrait ? new T.Vector3(0, 1.35, 1) : new T.Vector3(0, 0.78, 1)).normalize();
     const target = new T.Vector3(0, KEY_Y - 0.02, portrait ? -0.04 : -0.02);
     const half = (8 * PITCH + 0.36) / 2;                       // the case and a little room on both sides
-    const tanX = Math.tan(K.camera.fov * Math.PI / 360) * K.camera.aspect * (w - 24) / w;
-    const tanY = Math.tan(K.camera.fov * Math.PI / 360) * (h - top - bottom) / h;
+    const tanX = Math.tan(K.camera.fov * Math.PI / 360) * K.camera.aspect * (bw - 24) / bw;
+    const tanY = Math.tan(K.camera.fov * Math.PI / 360) * (bh - top - bottom) / bh;
     const distance = Math.max(half / tanX + 0.45, 0.42 / tanY + 0.3, 1.6);
     K.view = { target, dir, distance };
     K.scene.fog.near = distance + 1;
     K.scene.fog.far = distance + 8;
-    K.camera.setViewOffset(w, h, 0, (bottom - top) / 2, w, h);
-    place(performance.now());
+    // The camera frames the keyboard as if the canvas were the box, and draws the whole canvas around it.
+    K.camera.setViewOffset(bw, bh, -b.left, -b.top + (bottom - top) / 2, w, h);
+    place(now);
   }
 
   // The entrance: the camera comes down from higher and further away while the keys rise.
@@ -328,10 +351,14 @@
     S.width = w; S.height = h;
     K.renderer.setSize(w, h, false);
     frame();
+    cancelAnimationFrame(S.raf);   // setSize clears the canvas: repaint before the browser shows it
+    draw(performance.now());
     kick(200);
   }
 
-  function activate() {
+  // from: where the keyboard was on screen before a handoff, in this root's pixels ({left, top, width, height, padTop,
+  // padBottom}). The scene goes on from there: no entrance, the camera glides from that box to this root's.
+  function activate(from = null) {
     if (!S.root) return;
     if (K === false) return;
     if (!K) { if (!loading) loading = load().finally(() => { loading = null; }); return; }
@@ -339,8 +366,14 @@
     if (K.canvas.parentElement !== S.root) S.root.prepend(K.canvas);
     S.status.textContent = '';
     S.root.classList.add('has3d');
+    S.root.classList.toggle('handoff', !!from);   // piano.css: no fade-in for a canvas that was on screen already
     S.width = 0;
-    intro();
+    if (from) {
+      S.box = null;
+      S.boxFrom = from;
+      S.boxAt = performance.now();
+      S.boxMs = 900;
+    } else intro();
     size();
   }
 
@@ -383,6 +416,8 @@
       // the button under the key follows it on screen
       const v = k.front.clone().project(K.camera);
       K.points[k.id] = { x: (v.x + 1) / 2 * S.width, y: (1 - v.y) / 2 * S.height };
+      const tv = k.top.clone().project(K.camera);
+      K.tops[k.id] = { x: (tv.x + 1) / 2 * S.width, y: (1 - tv.y) / 2 * S.height, ok: tv.z < 1 };
     });
     for (const n of K.notes) {
       if (!n.sprite.visible) continue;
@@ -403,7 +438,8 @@
   function draw(now) {
     S.raf = 0;
     if (!S.root || !K || !K.ready || !S.width) return;
-    if (now - S.introAt < 1600) place(now);
+    if (now < S.boxAt + S.boxMs) frame(now);
+    else if (now - S.introAt < 1600) place(now);
     update(now);
     K.renderer.render(K.scene, K.camera);
     for (const button of S.buttons) {
@@ -454,10 +490,25 @@
     if (hit && S.onStrike) { event.preventDefault(); S.onStrike(hit.object.userData.key, event); }
   }
 
-  function mount(root, onStrike) {
+  // opts.handoff: the keyboard is on screen in another root (the free page's stage, or the 琴键引导's) and moves here as
+  // it is, one scene: the same canvas, the keys stay up, and the camera glides from where it was drawn to this root's shot.
+  // The root it leaves keeps the class .lent until the keyboard comes back, so the page does not show its flat keys.
+  function mount(root, onStrike, opts = {}) {
     if (!root) return;
     if (root === S.root) { S.onStrike = onStrike; return; }
+    let from = null;
+    if (opts.handoff && S.root && K && K.ready && S.width) {
+      const a = S.root.getBoundingClientRect(), b = root.getBoundingClientRect();
+      if (a.width && a.height && b.width && b.height) {
+        from = Object.assign({}, currentBox(performance.now()));
+        from.left += a.left - b.left;
+        from.top += a.top - b.top;
+      }
+    }
+    const old = S.root, until = from ? S.animateUntil : 0;   // a press or the entrance in progress plays on
     unmount();
+    giveBack();
+    if (from) { old.classList.add('lent'); S.lender = old; }
     clearTimeout(S.releaseTimer);
     S.root = root;
     S.onStrike = onStrike;
@@ -469,22 +520,31 @@
     root.addEventListener('pointerdown', strike);
     S.resize = new ResizeObserver(size);
     S.resize.observe(root);
-    activate();
+    activate(from);
+    if (from) kick(Math.max(S.boxMs + 80, until - performance.now()));
   }
 
   function unmount() {
     if (!S.root) return;
     S.resize.disconnect();
     S.root.removeEventListener('pointerdown', strike);
-    S.root.classList.remove('has3d');
+    S.root.classList.remove('has3d', 'handoff');
     S.status.remove();
     if (K && K.canvas.parentElement === S.root) K.canvas.remove();
     S.root = S.status = S.resize = S.onStrike = null;
     S.buttons = [];
     S.width = S.height = S.animateUntil = 0;
+    S.box = S.boxFrom = null;
+    S.boxAt = -1e9;
     cancelAnimationFrame(S.raf);
     S.raf = 0;
     release();
+  }
+
+  // The root that lent the keyboard shows its own buttons again.
+  function giveBack() {
+    S.lender?.classList.remove('lent');
+    S.lender = null;
   }
 
   // Leaving the page gives the context back; switching straight back reuses it.
@@ -500,6 +560,25 @@
     }, 1500);
   }
 
-  window.BeatPianoKit = { mount, unmount, show, intro: () => { if (S.root && K && K.ready) intro(); } };
+  window.BeatPianoKit = { mount, unmount: () => { unmount(); giveBack(); }, show, intro: () => { if (S.root && K && K.ready) intro(); },
+    // for the 琴键引导 (piano-guide.js): where the keys are on screen now, and a nudge to re-project them
+    tick: () => kick(80),   // called every frame while the guide is open: draw every frame, the caps follow the keys
+    // the root the keyboard is drawn in now (null when it is not mounted)
+    get root() { return S.root; },
+    // frameBox({left, top, width, height}) in the root's pixels, or null for the whole canvas: where to frame the keyboard
+    frameBox: (box) => {
+      box = box ? Object.assign({ padTop: 0, padBottom: 0 }, box) : null;
+      if (JSON.stringify(box) === JSON.stringify(S.box)) return;   // already going there: let the glide go on
+      const now = performance.now();
+      const live = !!(S.root && K && K.ready && S.width);
+      S.boxFrom = live ? currentBox(now) : null;
+      S.box = box;
+      S.boxAt = live ? now : -1e9;
+      S.boxMs = 650;   // before the scene is up it simply starts there
+      if (live) { frame(now); kick(S.boxMs + 80); }
+    },
+    points: () => (K && K.points) || {},
+    tops: () => (K && K.tops) || {},
+  };
   window.dispatchEvent(new Event('beatlab:piano-kit-ready'));
 })();

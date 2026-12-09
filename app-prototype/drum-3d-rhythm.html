@@ -10,11 +10,13 @@
   in progress) with one addition, the 节奏提示 panel at the lower left. A short pattern from BeatEngine.createChart
   (engine.js, the same patterns as the main page's short tracks) is shown in one of three styles (提示, saved with
   the other settings):
-    落球 (the default): every piece has a red ball of its own that only goes up and down over it and lands on
-      it at the moment of each strike (it keeps bouncing there for close strikes, drops in from above after a
-      rest); a dotted line under it points at the piece, the head gets a ring, the piece glows and its key
-      lights up in the bar; the room dims during a run. One ball hopping between pieces was tried first and was
-      hard to follow when it crossed back and forth.
+    落球 (the default): each piece has up to three red balls above it, all falling at the same speed — one
+      appears at the top 提前 before its strike and reaches the piece exactly at it, so the balls of a piece
+      come down together as one column (in 日落慢拍's fast hi-hat that is three balls); a dotted line under a
+      ball points at the one below or the piece, the head gets a ring, the piece glows and its key lights up
+      in the bar; the room dims during a run. One ball hopping between pieces was hard to follow; one ball
+      per piece showed a fast hi-hat only once every strike; fixed heights dropped one at a time looked like
+      the upper balls were only following the lowest one down.
     鼓轨 + 鼓位, as the 曲库 play-along: the notes come down a road to a white line over the bar of
       keys (its eight lanes end on the eight keys), and on the kit the next piece to strike glows in its note's
       colour with a ring; the room dims during a run. The road says when, the kit says where.
@@ -189,7 +191,7 @@
 <section class="panel" id="rhythm-panel">
   <h1>节奏提示<small>跟着红球敲</small></h1>
   <div class="cue-legend" data-style="road" aria-hidden="true"><svg width="62" height="26" viewBox="0 0 62 26"><path d="M22 1 L40 1 L60 22 L2 22 Z" fill="rgba(22,17,48,.9)" stroke="rgba(139,92,246,.6)"/><path d="M28 1 L21 22 M34 1 L41 22" stroke="rgba(255,255,255,.12)"/><rect x="23" y="9" width="16" height="4" rx="2" fill="#a5dbca"/><line x1="2" y1="22" x2="60" y2="22" stroke="#fff" stroke-width="2"/></svg><span>音符落到白线时，敲 3D 鼓组上<b>亮起的那个鼓</b></span></div>
-  <div class="cue-legend" data-style="ball" aria-hidden="true"><svg width="62" height="26" viewBox="0 0 62 26"><ellipse cx="16" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><path d="M16 6 V17" stroke="rgba(255,59,74,.6)" stroke-dasharray="1.5 2.5"/><circle cx="16" cy="4.5" r="3.8" fill="#ff3b4a"/><ellipse cx="46" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><circle cx="46" cy="16.5" r="3.8" fill="#ff3b4a"/></svg><span>每个鼓上方有自己的红球，<b>落到鼓面那一刻</b>敲这个鼓</span></div>
+  <div class="cue-legend" data-style="ball" aria-hidden="true"><svg width="62" height="26" viewBox="0 0 62 26"><ellipse cx="16" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><path d="M16 6 V17" stroke="rgba(255,59,74,.6)" stroke-dasharray="1.5 2.5"/><circle cx="16" cy="4.5" r="3.8" fill="#ff3b4a"/><ellipse cx="46" cy="21" rx="13" ry="3.5" fill="rgba(255,255,255,.16)" stroke="rgba(255,59,74,.7)"/><circle cx="46" cy="16.5" r="3.8" fill="#ff3b4a"/></svg><span>每个鼓上方最多三个红球，<b>最下面那个落到鼓面</b>时敲这个鼓</span></div>
   <div class="cue-legend" data-style="disc" aria-hidden="true"><i style="--s:.16"></i><i style="--s:.55"></i><i style="--s:1"></i><span>红点长满鼓面 = <b>现在敲</b></span></div>
   <div class="rh-setup">
   <div class="row"><label for="rh-style">提示</label><select id="rh-style"><option value="ball">落球 · 每个鼓一个球（推荐）</option><option value="road">鼓轨 + 鼓位（同曲库跟练）</option><option value="disc">红点长满鼓面</option></select></div>
@@ -2053,17 +2055,22 @@ function hideCues() {
   markChips(new Set());
 }
 
-// 落球 + 聚光: every piece has a red ball of its own, which only ever goes up and down over that piece and lands
-// on it at the moment of each strike: no ball crosses the kit, so the eye never has to follow one from piece to
-// piece. Strikes of a piece that come close together keep its ball bouncing there; after a longer rest it goes,
-// and drops in again from above before the next strike. A dotted line under each ball points down at its piece,
-// a ring marks the head, the piece glows and its key lights up in the bar; the room dims while it runs.
-// (One ball hopping from piece to piece, tried first, was hard to follow when it crossed back and forth.)
+// 落球 + 聚光: each piece has up to three red balls above it, and they all fall at one speed: a ball appears at
+// the top (BALL_TOP) 提前 before its strike and reaches the piece, where it lands, exactly at that moment. The
+// balls of a piece therefore fall together as a column moving down as a whole, spaced by how close their strikes
+// are (in 日落慢拍's fast hi-hat that is three balls). Nothing goes from piece to piece. A dotted line points
+// down each ball to the next one or to the piece, a ring marks the head, the piece glows and its key lights up
+// in the bar; the room dims while it runs.
+// (One ball hopping between pieces, tried first, was hard to follow; one ball per piece showed a fast hi-hat only
+// once every strike; balls held at fixed heights and dropped one at a time looked like the upper ones were only
+// following the lowest one down.)
 const BALL_R = 0.038;
-const DROP_HEIGHT = 0.45;   // metres above its piece a ball appears at before a fresh drop
+const BALL_TOP = 0.46;     // metres above where it lands: where a ball appears and starts to fall
+const BALL_APPEAR = 0.12;  // a ball grows to its size this long after it appears
+const MAX_BALLS = 3;
+const TRAIL_DOTS = 4;
 const ballGeometry = new THREE.SphereGeometry(1, 24, 16);
-const TRAIL_DOTS = 6;
-const balls = Object.fromEntries(PADS.map((pad) => {
+function makeBall() {
   const solid = new THREE.Mesh(ballGeometry, new THREE.MeshStandardMaterial({ color: CUE_RED, emissive: CUE_RED, emissiveIntensity: 0.6, roughness: 0.35 }));
   solid.castShadow = true;
   // The same ball, faint, over everything: where a cymbal or an arm hides the ball, it still shows through.
@@ -2073,19 +2080,20 @@ const balls = Object.fromEntries(PADS.map((pad) => {
   ghost.renderOrder = 40;
   solid.visible = ghost.visible = false;
   fx.add(solid, ghost);
-  // The dotted line from the ball down to where it lands.
-  const trailMaterial = new THREE.MeshBasicMaterial({ color: CUE_RED, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, toneMapped: false });
+  // The dotted line from the ball down to the one below it, or to the piece.
+  const dotMaterial = new THREE.MeshBasicMaterial({ color: CUE_RED, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, toneMapped: false });
   const trail = Array.from({ length: TRAIL_DOTS }, () => {
-    const dot = new THREE.Mesh(ballGeometry, trailMaterial);
+    const dot = new THREE.Mesh(ballGeometry, dotMaterial);
     dot.renderOrder = 39;
-    dot.scale.setScalar(BALL_R * 0.22);
+    dot.scale.setScalar(BALL_R * 0.28);
     dot.visible = false;
     fx.add(dot);
     return dot;
   });
-  return [pad.id, { solid, ghost, trail }];
-}));
-const ballLand = new THREE.Vector3(), ballAt = new THREE.Vector3();
+  return { solid, ghost, trail };
+}
+const balls = Object.fromEntries(PADS.map((pad) => [pad.id, Array.from({ length: MAX_BALLS }, makeBall)]));
+const ballLand = new THREE.Vector3();
 
 // Where the ball lands on a piece: the middle of its head, or for the bass drum, whose head faces the drummer,
 // the top of its shell just behind the head.
@@ -2102,43 +2110,39 @@ function markSpot(mesh, id, share, opacity, order) {
   landing(id, spotCenter).addScaledVector(UP, -BALL_R);
   placeFlat(mesh, spotCenter, UP, 0.08 * share, opacity, CUE_RED, order);
 }
-// The times each piece is struck at, piece by piece.
+// The strikes of each piece, in order.
 function chainsOf(notes) {
   const chains = {};
-  for (const note of notes) (chains[note.pad] = chains[note.pad] || []).push(note.time);
+  for (const note of notes) (chains[note.pad] = chains[note.pad] || []).push(note);
   return chains;
 }
 
 function drawBallCues(r, t) {
   const glow = {}, ring = {}, upcoming = new Set();
+  // All the balls fall at the same speed: the whole height in the lead time, so that each reaches the piece at
+  // its strike.
+  const speed = BALL_TOP / Math.max(0.2, r.lead);
   for (const pad of PADS) {
-    const id = pad.id, ball = balls[id], times = r.chains[id] || [];
+    const id = pad.id, list = r.chains[id] || [], meshes = balls[id];
     let i = r.chainAt[id] || 0;
-    while (i < times.length && times[i] < t) i += 1;
+    while (i < list.length && list[i].time < t) i += 1;
     r.chainAt[id] = i;
-    const next = times[i], prev = times[i - 1];
-    hideBall(ball);
-    const land = landing(id, ballLand);
-    // Just struck and nothing close behind: the ball rests on the piece a moment and goes.
-    const rest = () => { if (prev !== undefined && t - prev < 0.35) placeBall(ball, land, 1 - (t - prev) / 0.35, land); };
-    if (next === undefined) { rest(); continue; }
-    let u, height;
-    if (prev !== undefined && next - prev <= r.lead) {
-      // Close behind the last strike: it bounces up from the piece and comes down on it again.
-      const gap = next - prev;
-      u = (t - prev) / gap;
-      height = 4 * clamp(0.05 + 0.2 * gap, 0.07, 0.28) * u * (1 - u);
-      placeBall(ball, ballAt.copy(land).addScaledVector(UP, height), 1, land);
-    } else {
-      // A fresh drop: it appears above the piece 提前 before the strike and falls from rest.
-      const start = next - r.lead;
-      if (t < start) { rest(); continue; }
-      u = (t - start) / r.lead;
-      placeBall(ball, ballAt.copy(land).addScaledVector(UP, DROP_HEIGHT * (1 - u * u)), clamp((t - start) / 0.2, 0, 1), land);
+    const land = landing(id, ballLand), drawn = [];
+    for (let k = 0; k < meshes.length && i + k < list.length; k += 1) {
+      const note = list[i + k], d = note.time - t;
+      if (d > r.lead) break;
+      drawn.push({ mesh: meshes[k], d, h: speed * Math.max(0, d), size: clamp((r.lead - d) / BALL_APPEAR, 0, 1) });
     }
-    glow[id] = 0.12 + 0.55 * u * u;
-    ring[id] = 0.3 + 0.6 * u;
-    if (next - t <= Math.max(r.beat, 0.4)) upcoming.add(id);
+    for (let k = drawn.length; k < meshes.length; k += 1) hideBall(meshes[k]);
+    drawn.forEach((item, k) => placeBall(item.mesh, land, item.h, item.size, k + 1 < drawn.length ? drawn[k + 1].h : 0));
+    // The ring, the glow and the key are for the strike the lowest ball brings.
+    const next = drawn[0];
+    if (next) {
+      const p = clamp(1 - next.d / Math.max(0.5, Math.min(r.lead, 1)), 0, 1);
+      glow[id] = 0.12 + 0.55 * p * p;
+      ring[id] = 0.3 + 0.6 * p;
+      if (next.d <= Math.max(r.beat, 0.4)) upcoming.add(id);
+    }
   }
   for (const [id, mesh] of Object.entries(cueOutline)) {
     if (ring[id]) markSpot(mesh, id, 1, ring[id], 10);
@@ -2152,19 +2156,18 @@ function hideBall(ball) {
   ball.solid.visible = ball.ghost.visible = false;
   for (const dot of ball.trail) dot.visible = false;
 }
-function hideBalls() { for (const ball of Object.values(balls)) hideBall(ball); }
-// Shows a ball at pos, and the dotted line down to where it lands while it is above it.
-function placeBall(ball, pos, size, land) {
-  const scale = BALL_R * clamp(size, 0.05, 1);
+function hideBalls() { for (const list of Object.values(balls)) for (const ball of list) hideBall(ball); }
+// Shows a ball h metres above the landing point, with the dotted line from it down to `below` (0 = the piece).
+function placeBall(ball, land, h, size, below) {
+  const scale = BALL_R * clamp(size, 0.02, 1);
   for (const mesh of [ball.solid, ball.ghost]) {
-    mesh.position.copy(pos);
+    mesh.position.copy(land).addScaledVector(UP, h);
     mesh.scale.setScalar(mesh === ball.ghost ? scale * 0.92 : scale);
-    mesh.visible = true;
+    mesh.visible = size > 0.02;
   }
-  const above = pos.distanceTo(land);
   ball.trail.forEach((dot, i) => {
-    dot.visible = above > 0.06;
-    if (dot.visible) dot.position.copy(land).lerp(pos, (i + 0.5) / TRAIL_DOTS);
+    dot.visible = h - below > 0.05;
+    if (dot.visible) dot.position.copy(land).addScaledVector(UP, h + (below - h) * (i + 1) / (TRAIL_DOTS + 1));
   });
 }
 
@@ -2627,7 +2630,9 @@ window.Drum3D = {
   // 节奏提示: start / stop a run with the panel's settings; state is null or where the run is.
   rhythm: {
     start: startRhythm, stop: () => stopRhythm(false), settings: rhythmSettings,
-    get state() { return run && { time: songTime(run), notes: run.notes.length, stats: run.judge.stats(), cues: cuePool.filter((cue) => cue.disc.visible).length, balls: Object.values(balls).filter((ball) => ball.solid.visible).length, room: roomLevel }; },
+    get state() { return run && { time: songTime(run), notes: run.notes.length, stats: run.judge.stats(), cues: cuePool.filter((cue) => cue.disc.visible).length, balls: Object.values(balls).flat().filter((ball) => ball.solid.visible).length,
+    ballCount: Object.fromEntries(PADS.map((pad) => [pad.id, balls[pad.id].filter((ball) => ball.solid.visible).length])),
+    ballHeights: Object.fromEntries(PADS.map((pad) => [pad.id, balls[pad.id].filter((ball) => ball.solid.visible).map((ball) => +ball.solid.position.y.toFixed(3))])), room: roomLevel }; },
   },
 };
 </script>
