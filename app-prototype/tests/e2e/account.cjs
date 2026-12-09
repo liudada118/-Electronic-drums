@@ -419,6 +419,10 @@ async function main({ browser, base }) {
   assert.ok(shown.settings && !shown.reminder && /找到第一拍/.test(shown.text), JSON.stringify(shown));
   // signed in: the next song no longer asks to sign in, only for the drum
   await guest.keyboard.press('Escape');
+  // lessons open in order (course-data.js): with the first counted as passed for this account, the second is open
+  await guest.evaluate(() => localStorage.setItem('beatlab-lessons-passed-' + window.BeatAccount.user.id, JSON.stringify(['pulse'])));
+  await guest.click('[data-nav="library"]');
+  await guest.click('[data-nav="lessons"]');
   await guest.click('[data-lesson="alternating"]');
   shown = await showing();
   assert.equal(shown.reminder, 'prompt-keys', JSON.stringify(shown));

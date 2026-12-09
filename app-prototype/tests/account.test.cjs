@@ -339,6 +339,23 @@ test('deleting the account clears this device and returns to guest', async () =>
   assert.deepEqual([...storage.map.keys()], []);
 });
 
+test('我的作品 stay on this device: under the account, kept on sign-out, removed with the account', async () => {
+  const { core, service, storage, save } = harness({ routes: { 'POST /api/account/delete': () => [200, { ok: true }] } });
+  assert.equal(core.storageKey('beatlab-works'), 'beatlab-works', 'a guest keeps the plain key');
+  await core.login('13811110001', '123456');
+  assert.equal(core.storageKey('beatlab-works'), 'beatlab-acct-7-works', 'works do not mix between people on one device');
+  save('beatlab-works', [{ id: 'w1' }]);
+  assert.equal(await core.flush(), true);
+  assert.ok(!service.calls.some(call => call.body && 'works' in call.body), 'works are never uploaded');
+  assert.equal(await core.logout(), true);
+  assert.equal(storage.getItem('beatlab-acct-7-works'), '[{"id":"w1"}]', 'signing out keeps them for the next sign-in');
+  assert.equal(core.storageKey('beatlab-works'), 'beatlab-works');
+  await core.login('13811110001', '123456');
+  assert.equal(storage.getItem(core.storageKey('beatlab-works')), '[{"id":"w1"}]', 'and the same person finds them again');
+  await core.deleteAccount('123456');
+  assert.equal(storage.getItem('beatlab-acct-7-works'), null, 'the account is gone, so are its works');
+});
+
 test('errors carry the message of the service; a wrong password does not sign anyone out', async () => {
   const { core } = harness({ routes: {
     'POST /api/auth/code': () => [429, { error: { code: 'code_too_frequent', message: '请 40 秒后再获取验证码', retryAfter: 40 } }],

@@ -1,6 +1,6 @@
 # models/ 里的 3D 模型
 
-drum-3d-demo.html 读取这个文件夹。
+drum-3d-demo.html 和 drum-3d-rhythm.html（节奏提示版）读取这个文件夹。
 
 | 文件 | 模型 | 作者 | 许可 | 来源 |
 |---|---|---|---|---|

@@ -29,10 +29,9 @@
 .drum-kit .drum-pad.hit{background:radial-gradient(ellipse at center,color-mix(in srgb,var(--pad-color),transparent 42%) 0%,transparent 72%);filter:none;box-shadow:none}
 @media(hover:none) and (pointer:coarse){.drum-kit .drum-pad kbd{display:none}}
 
-/* Leaderboards (app.js, account.js): the song dialog's board (the result page has its own, result.css).
+/* Leaderboards (app.js, account.js): rows of a board (the result page has its own, result.css; the song dialog
+   shows only the first place, below).
    Each row is one person; the rank, the nickname and the score, and the signed-in person's own row stands out. */
-.item-leaderboard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.item-leaderboard{margin:-10px 0 20px}
 .leaderboard{display:flex;flex-direction:column;gap:2px;margin-top:10px}
 .leaderboard-row{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:8px;font-size:13px;line-height:1.5}
 .leaderboard-row:nth-child(odd){background:#23272c}
@@ -41,28 +40,12 @@
 .leaderboard-row:nth-child(1) .rank,.leaderboard-row:nth-child(2) .rank,.leaderboard-row:nth-child(3) .rank{color:var(--yellow)}
 .leaderboard-row .nick{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leaderboard-row .score{flex:none;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mint)}
-.leaderboard-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:2px}
-.leaderboard-head h3{font-size:14px}
-.leaderboard-head span{font-size:11px;color:var(--subtle)}
-.item-leaderboard .field-title{margin-bottom:2px}
-.item-leaderboard .leaderboard{margin-top:6px}
-.item-leaderboard>.hint:first-child{margin-top:0}
-@media(max-width:570px){.item-leaderboard{padding:13px 12px}.leaderboard-row{gap:9px;padding:7px 8px;font-size:12px}}
+@media(max-width:570px){.leaderboard-row{gap:9px;padding:7px 8px;font-size:12px}}
 
-/* The song dialog's board (app.js): 本周/总榜, 基础/进阶 and the three speeds of the board on show, and up to 100 rows
-   in their own scroll area. */
-.board-controls{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 10px}
-.board-control{display:flex;align-items:center;gap:7px}
-.board-control>span{font-size:11px;color:var(--subtle)}
-.board-chips{display:flex;gap:4px;flex-wrap:wrap}
-.board-chips button{background:var(--panel2);border:1px solid #41464e;border-radius:7px;padding:3px 9px;min-height:28px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.board-chips button:hover{border-color:#777e88;color:var(--text)}
-.board-chips button.active{background:#3b4148;border-color:#5a616b;color:var(--text)}
-.item-leaderboard .leaderboard-head span{white-space:normal}
+/* A board's rows in their own scroll area. */
 .item-board-scroll{max-height:252px;overflow:auto;overscroll-behavior:contain;margin-top:4px;border-radius:8px}
 .item-board-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .item-board-scroll .leaderboard{margin-top:0}
-.board-me-label{font-size:10px;letter-spacing:1px;color:var(--subtle);margin:10px 0 2px;padding-left:10px}
 
 /* The cover's champion (app.js): a crown and the nickname of the top of 基础 / 1× / 总榜 on the song's cover. The
    wrapper is exactly the picture's box, so the badge never moves the card. */
@@ -74,27 +57,10 @@
 
 @media(max-width:570px){.item-board-scroll{max-height:220px}}
 
-/* ---- 2026-12-04: the song dialog's selected options, its top-three board and the circle invitation ---- */
+/* ---- 2026-12-04: the song dialog's selected options and the circle invitation ---- */
 .segmented button{transition:background .16s,color .16s,box-shadow .16s,transform .12s}
 .segmented button.active{background:linear-gradient(135deg,#ffb38a,#ff7c5f);color:#2a130c;font-weight:750;box-shadow:0 8px 18px -10px #ff8968cc,inset 0 1px 0 #ffffff66;transform:translateY(-1px)}
-.board-chips button.active{background:linear-gradient(135deg,#c9f3e4,#7fd8bb);border-color:transparent;color:#0f2a24;font-weight:750;box-shadow:0 4px 12px -6px #a5dbcaaa}
-.dialog-board{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
-.dialog-seat{display:grid;grid-template-columns:26px 32px minmax(0,1fr) 42px;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:#ffffff06;border:1px solid #ffffff0a}
-.dialog-seat.first{background:linear-gradient(90deg,#f8c84a26,#f8c84a05);border-color:#f8c84a4d}
-.dialog-seat.me{background:linear-gradient(90deg,#ff89682b,#ff896806);border-color:#ff89686b}
-.dialog-rank{justify-self:center;font-size:13px;font-weight:800;color:var(--subtle);font-variant-numeric:tabular-nums}
-.dialog-seat:nth-child(1) .dialog-rank,.dialog-seat:nth-child(2) .dialog-rank,.dialog-seat:nth-child(3) .dialog-rank{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#2c2208;background:linear-gradient(145deg,#fff3c4,#f8c84a);box-shadow:0 0 10px #f8c84a55}
-.dialog-seat:nth-child(2) .dialog-rank{background:linear-gradient(145deg,#f7f9fc,#c3cdda)}
-.dialog-seat:nth-child(3) .dialog-rank{background:linear-gradient(145deg,#ffdcc2,#e39a69)}
 .dialog-avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#14161a;background:hsl(var(--hue,200) 60% 72%)}
-.dialog-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
-.dialog-name em{font-style:normal;font-size:10px;font-weight:700;margin-left:6px;padding:1px 6px;border-radius:8px;background:var(--accent);color:var(--accent-dark);vertical-align:1px}
-.dialog-score{text-align:right;font-size:16px;font-weight:800;color:var(--mint);font-variant-numeric:tabular-nums}
-.dialog-seat.first .dialog-score{color:#ffe08a}
-.dialog-seat.vacant{background:transparent;border:1px dashed #ffffff1c}
-.dialog-seat.vacant .dialog-avatar{background:transparent;border:1px dashed #ffffff33;color:var(--subtle)}
-.dialog-seat.vacant .dialog-name{color:var(--subtle);font-weight:500;letter-spacing:2px}
-.dialog-seat.vacant .dialog-score{color:#ffffff2e}
 .dialog-circle-card{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 13px;border-radius:15px;border:1px solid #a5dbca3d;background:linear-gradient(120deg,#1e2c28,#1b1e22);box-shadow:0 14px 30px -20px #a5dbca}
 .dialog-circle-card.loading{color:var(--muted);font-size:12px}
 .dialog-circle-icon{width:40px;height:40px;flex:none;border-radius:13px;display:grid;place-items:center;background:#a5dbca1f;color:var(--mint)}
@@ -109,7 +75,7 @@
 .dialog-album img{box-shadow:0 10px 26px -12px #000,0 0 0 1px #ffffff14}
 @media(max-width:570px){.dialog-circle-card{flex-wrap:wrap}.dialog-circle-join{width:100%}}
 
-/* A compact song dialog: the board and the circle invitation fit above the buttons on a laptop screen. */
+/* A compact song dialog: everything fits above the buttons on a laptop screen. */
 .dialog-body{padding:22px}
 .dialog-top{margin-bottom:16px}
 .dialog-album{margin-bottom:16px;gap:14px}
@@ -117,10 +83,26 @@
 .field{margin-bottom:14px}
 .field-title{margin-bottom:7px}
 .segmented button{min-height:38px;padding:8px}
-.item-leaderboard{margin:-4px 0 12px;padding:12px 14px}
-.board-controls{margin:4px 0 8px;gap:4px 10px}
-.dialog-board{gap:4px}
-.dialog-seat{padding:6px 8px}
 .dialog-avatar{width:28px;height:28px;font-size:12px}
 .dialog-circle-card{margin-top:10px;padding:9px 10px}
 .dialog-footer{margin-top:16px}
+
+/* ---- 2026-12-09: the song dialog's board is one card beside the cover (app.js itemBoardHTML): the first place of
+   总榜 at the chosen difficulty and 原速, and my own place under it when I am further down. On a phone it takes a
+   row of its own under the cover. ---- */
+.dialog-album>div:not(.album-board){flex:1;min-width:0}
+.album-board{flex:none;width:176px;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:9px 11px;border-radius:14px;background:linear-gradient(150deg,#f8c84a1f,#f8c84a05 70%);border:1px solid #f8c84a40}
+.album-board-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#ffe08a;font-weight:650}
+.album-board-head>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.album-board-head .icon{width:13px;height:13px}
+.album-board-head small{font-size:10px;font-weight:500;color:var(--subtle);white-space:nowrap}
+.album-board-champ{display:flex;align-items:center;gap:8px;min-width:0}
+.album-board-champ .dialog-avatar{flex:none;width:26px;height:26px;font-size:12px}
+.album-board-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:650}
+.album-board-name em{font-style:normal;font-size:10px;font-weight:700;margin-left:5px;padding:1px 5px;border-radius:8px;background:var(--accent);color:var(--accent-dark);vertical-align:1px}
+.album-board-score{flex:none;font:800 18px/1 "Outfit",var(--font);color:#ffe08a;font-variant-numeric:tabular-nums}
+.album-board-champ.vacant .dialog-avatar{background:transparent;border:1px dashed #ffffff33;color:var(--subtle)}
+.album-board-champ.vacant .album-board-name{color:var(--subtle);font-weight:500;letter-spacing:2px}
+.album-board-champ.vacant .album-board-score{color:#ffffff2e;font-size:14px}
+.album-board-note{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:570px){.dialog-album{flex-wrap:wrap}.album-board{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}.album-board-head{flex:none}.album-board-champ{flex:1}.album-board-note{flex-basis:100%}}

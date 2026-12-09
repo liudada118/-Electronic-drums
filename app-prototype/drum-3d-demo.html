@@ -1333,7 +1333,7 @@ function thumbTo(actor, side, point, weight) {
   for (const j of [2, 3]) { const bone = actor.bones['Thumb' + j + side]; aimBone(bone, point.clone().sub(at(bone)), weight); }
 }
 const FIST = { Index: [1.3, 1.4, 1.0], Middle: [1.35, 1.4, 1.0], Ring: [1.35, 1.4, 1.0], Pinky: [1.35, 1.4, 1.0] };
-// The pose editor's 手指弯曲 scales every joint of the fist; 100% is FIST itself.
+// The pose editor's 手指弯曲 scales every joint of the fist; 100% is FIST itself (the default is 80%).
 function scaledFist(percent) {
   const k = percent / 100;
   if (k === 1) return FIST;
@@ -1390,14 +1390,21 @@ function createAvatar(gltf, gender) {
   group.rotation.y = SEAT_YAW;
   group.updateMatrixWorld(true);
   // Each foot bone hangs off the root, not off its leg: remember where it sits against the ankle.
-  const footOffset = {}, thumbSkin = {};
+  const footOffset = {}, thumbSkin = {}, strikeBones = {};
   for (const side of ['L', 'R']) {
     footOffset[side] = at(bones['Foot' + side]).sub(at(bones['LowerLeg' + side + '_end']));
     thumbSkin[side] = collectThumbSkin(root, [bones['Thumb1' + side], bones['Thumb2' + side], bones['Thumb3' + side]]);
+    // Every bone the strike pose turns, with its rest rotation: a second pass of the solve has to
+    // start where the first one did, or the elbow and the fingers would turn twice.
+    strikeBones[side] = ['UpperArm', 'LowerArm', 'Wrist', 'Thumb2', 'Thumb3',
+      'Index2', 'Index3', 'Index4', 'Middle2', 'Middle3', 'Middle4',
+      'Ring2', 'Ring3', 'Ring4', 'Pinky2', 'Pinky3', 'Pinky4']
+      .map((name) => bones[name + side]).filter(Boolean)
+      .map((bone) => [bone, bone.quaternion.clone()]);
   }
 
   return {
-    gender, spec, group, root, bones, rest, heads, mixer, footOffset, thumbSkin,
+    gender, spec, group, root, bones, rest, heads, mixer, footOffset, thumbSkin, strikeBones,
     weight: { prep: 0, ok: 0, look: 0, drum: 0 }, want: { prep: 0, ok: 0, look: 0, drum: 0 },
     lookAt: V3(), okUntil: 0, kickAt: -1e9, kickV: 0,
     hands: {
@@ -1534,80 +1541,156 @@ function pose(actor, now, dt) {
     if (toGoal.length() > 0.66) goal.copy(shoulder).addScaledVector(toGoal.normalize(), 0.66);
     if (!hand.tip) hand.tip = goal.clone();
     else hand.tip.lerp(goal, 1 - Math.exp(-dt * 38));
-    // Aim the knuckles at the grip as an extension of the forearm.
-    const dir = hand.tip.clone().sub(shoulder);
-    const dist = dir.length();
-    dir.divideScalar(dist || 1);
     const adjustment = profile[side], mirror = side === 'L' ? 1 : -1;
-    const gripDist = clamp(dist - (STICK - ARM_REFERENCE_GRIP), 0.18, 0.36);
-    const grip = shoulder.clone().addScaledVector(dir, gripDist);
-    const elbow = b['LowerArm' + side], wrist = b['Wrist' + side];
-    // The wrist hinge runs horizontally across the knuckles. Set the elbow below
-    // the line of aim so both the forearm and the stick lie in the strike plane.
-    const liftAxis = dir.clone().cross(UP);
-    if (liftAxis.lengthSq() < 1e-8) liftAxis.copy(R);
-    liftAxis.normalize();
-    if (adjustment.elbow) liftAxis.applyAxisAngle(dir, mirror * radians(adjustment.elbow) * w.drum);
-    const pole = dir.clone().cross(liftAxis);
-    twoBone(b['UpperArm' + side], elbow, wrist, grip, pole, w.drum, ARM_GRIP_OFFSET);
-    // The pose editor's upper arm and forearm: after the reach, the arm turns about the shoulder and
-    // the forearm about the elbow. Hand and stick go with them, so the aim and the hinge turn too.
-    const upper = b['UpperArm' + side];
-    const carry = (bone, axis, angle) => {
-      if (!angle) return;
-      const q = spin(axis, angle * w.drum);
-      turnBone(bone, q, 1);
-      dir.applyQuaternion(q);
-      liftAxis.applyQuaternion(q);
+    const stroke = strokeLift(hand, now);
+    const buttToGrip = adjustment.grip * 0.01, shaftLength = STICK - buttToGrip;
+    // The four places of one hand frame: the point of the held shaft the fist closes on, and the
+    // two ends of the shaft. A hit is the same hand, so keeping these from the resting pose and
+    // turning them with the hand keeps the stick in the grip wherever the hand goes.
+    const basis = (frame) => new THREE.Matrix4().makeBasis(frame.f, frame.n, V3().crossVectors(frame.f, frame.n));
+    const carry = (from, to) =>
+      new THREE.Quaternion().setFromRotationMatrix(basis(to).multiply(basis(from).transpose()));
+    // One solve of one arm: the reach, the pose editor's adjustments, the hand, the shaft in it.
+    // `aim` is the point the knuckles are pointed at; `reach` is how far the wrist may travel,
+    // which is the editor's own limit while the arm rests and longer while it strikes.
+    const solve = (aim, reach) => {
+      const dir = aim.clone().sub(shoulder);
+      const dist = dir.length();
+      dir.divideScalar(dist || 1);
+      const gripDist = clamp(dist - (STICK - ARM_REFERENCE_GRIP), 0.18, reach);
+      const grip = shoulder.clone().addScaledVector(dir, gripDist);
+      const elbow = b['LowerArm' + side], wrist = b['Wrist' + side];
+      // The wrist hinge runs horizontally across the knuckles. Set the elbow below
+      // the line of aim so both the forearm and the stick lie in the strike plane.
+      const liftAxis = dir.clone().cross(UP);
+      if (liftAxis.lengthSq() < 1e-8) liftAxis.copy(R);
+      liftAxis.normalize();
+      if (adjustment.elbow) liftAxis.applyAxisAngle(dir, mirror * radians(adjustment.elbow) * w.drum);
+      const pole = dir.clone().cross(liftAxis);
+      twoBone(b['UpperArm' + side], elbow, wrist, grip, pole, w.drum, ARM_GRIP_OFFSET);
+      // The pose editor's upper arm and forearm: after the reach, the arm turns about the shoulder and
+      // the forearm about the elbow. Hand and stick go with them, so the aim and the hinge turn too.
+      const upper = b['UpperArm' + side];
+      const carry = (bone, axis, angle) => {
+        if (!angle) return;
+        const q = spin(axis, angle * w.drum);
+        turnBone(bone, q, 1);
+        dir.applyQuaternion(q);
+        liftAxis.applyQuaternion(q);
+      };
+      carry(upper, R, radians(adjustment.upperRaise));
+      carry(upper, F, mirror * radians(adjustment.upperOut));
+      // The forearm swings in by turning the upper arm about its own length: the elbow stays a hinge.
+      const upperDir = at(elbow).sub(at(upper)).normalize();
+      carry(upper, upperDir.y > 0 ? upperDir.clone().negate() : upperDir, mirror * radians(adjustment.foreIn));
+      const hinge = upperDir.clone().cross(at(wrist).sub(at(elbow)));
+      carry(elbow, hinge.lengthSq() > 1e-10 ? hinge.normalize() : liftAxis.clone(), radians(adjustment.foreLift));
+      const fingers = at(wrist).sub(at(elbow)).normalize();
+      const palm = fingers.clone().cross(liftAxis);
+      orientHand(actor, side, fingers, palm, w.drum);
+      curl(actor, side, scaledFist(adjustment.curl ?? 80), w.drum);
+      const wristAngle = THREE.MathUtils.lerp(adjustment.wristLow, adjustment.wrist, stroke);
+      const swing = spin(liftAxis, radians(wristAngle) * w.drum);
+      turnBone(wrist, swing, 1);
+      dir.applyQuaternion(swing);
+      let frame = handFrame(actor, side);
+      if (adjustment.roll) {
+        const roll = spin(frame.f, mirror * radians(adjustment.roll) * w.drum);
+        turnBone(wrist, roll, 1);
+        dir.applyQuaternion(roll);
+        frame = handFrame(actor, side);
+      }
+      if (adjustment.wristSide) {
+        // Sideways in the plane of the palm; positive towards the thumb, which is the index side of the knuckles.
+        const radial = at(b['Index2' + side]).sub(at(b['Pinky2' + side]));
+        const toThumb = frame.n.clone().cross(frame.f).dot(radial) >= 0 ? 1 : -1;
+        const bend = spin(frame.n, toThumb * radians(adjustment.wristSide) * w.drum);
+        turnBone(wrist, bend, 1);
+        dir.applyQuaternion(bend);
+        frame = handFrame(actor, side);
+      }
+      // Oppose the thumb to the curled index finger in the hand's frame.
+      const palmLength = at(b['Middle2' + side]).distanceTo(at(wrist));
+      const thumbPad = at(b['Index4' + side]).addScaledVector(frame.n, 0.05 * palmLength);
+      twoBone(b['Thumb2' + side], b['Thumb3' + side], b['Thumb3' + side + '_end'], thumbPad, frame.n, w.drum);
+      const across = frame.f.clone().cross(frame.n).multiplyScalar(-mirror);
+      const fist = at(wrist).addScaledVector(frame.f, 0.80 * palmLength)
+        .addScaledVector(frame.n, 0.23 * palmLength).addScaledVector(across, -0.05 * palmLength);
+      // Only the shaft turns across the palm. Its orientation must not feed back into the arm IK.
+      dir.applyAxisAngle(frame.n, mirror * radians(adjustment.stickYaw));
+      if (adjustment.stickPitch) {
+        const pitchAxis = dir.clone().cross(UP);
+        if (pitchAxis.lengthSq() < 1e-8) pitchAxis.copy(liftAxis);
+        dir.applyAxisAngle(pitchAxis.normalize(), radians(adjustment.stickPitch));
+      }
+      return { fist, line: dir };
     };
-    carry(upper, R, radians(adjustment.upperRaise));
-    carry(upper, F, mirror * radians(adjustment.upperOut));
-    // The forearm swings in by turning the upper arm about its own length: the elbow stays a hinge.
-    const upperDir = at(elbow).sub(at(upper)).normalize();
-    carry(upper, upperDir.y > 0 ? upperDir.clone().negate() : upperDir, mirror * radians(adjustment.foreIn));
-    const hinge = upperDir.clone().cross(at(wrist).sub(at(elbow)));
-    carry(elbow, hinge.lengthSq() > 1e-10 ? hinge.normalize() : liftAxis.clone(), radians(adjustment.foreLift));
-    const fingers = at(wrist).sub(at(elbow)).normalize();
-    const palm = fingers.clone().cross(liftAxis);
-    orientHand(actor, side, fingers, palm, w.drum);
-    curl(actor, side, scaledFist(adjustment.curl ?? 100), w.drum);
-    const wristAngle = THREE.MathUtils.lerp(adjustment.wristLow, adjustment.wrist, strokeLift(hand, now));
-    const swing = spin(liftAxis, radians(wristAngle) * w.drum);
-    turnBone(wrist, swing, 1);
-    dir.applyQuaternion(swing);
-    let frame = handFrame(actor, side);
-    if (adjustment.roll) {
-      const roll = spin(frame.f, mirror * radians(adjustment.roll) * w.drum);
-      turnBone(wrist, roll, 1);
-      dir.applyQuaternion(roll);
-      frame = handFrame(actor, side);
+    // The pose the editor tuned is the resting one. A hit takes the same hand with the same grip and
+    // carries it to the head: the arm reaches, the wrist turns the hand and the shaft together, and
+    // both come back the way they went.
+    const rest = solve(hand.tip, 0.36);
+    const tuned = actor.strikeBones[side].map(([bone]) => bone.quaternion.clone());
+    const frame = handFrame(actor, side), wristReady = at(b['Wrist' + side]);
+    const fromFist = rest.fist.clone(), fromLine = rest.line.clone();
+    clearThumb(fromFist, fromLine, STICK_RADIUS, actor.thumbSkin[side]);
+    const fromButt = fromFist.clone().addScaledVector(fromLine, -buttToGrip);
+    const fromTip = fromFist.clone().addScaledVector(fromLine, shaftLength);
+    if (stroke > 0.999) {
+      placeStick(stick, fromButt, fromTip);
+      continue;
     }
-    if (adjustment.wristSide) {
-      // Sideways in the plane of the palm; positive towards the thumb, which is the index side of the knuckles.
-      const radial = at(b['Index2' + side]).sub(at(b['Pinky2' + side]));
-      const toThumb = frame.n.clone().cross(frame.f).dot(radial) >= 0 ? 1 : -1;
-      const bend = spin(frame.n, toThumb * radians(adjustment.wristSide) * w.drum);
-      turnBone(wrist, bend, 1);
-      dir.applyQuaternion(bend);
-      frame = handFrame(actor, side);
+    const touch = pad.anchor.clone().addScaledVector(pad.normal, STICK_RADIUS);
+    const upper = b['UpperArm' + side], elbow = b['LowerArm' + side], wrist = b['Wrist' + side];
+    const gripHold = fromFist.clone().sub(wristReady), buttHold = fromButt.clone().sub(wristReady);
+    const tipHold = fromTip.clone().sub(wristReady);
+    const reachArm = at(upper).distanceTo(at(elbow)) + at(elbow).distanceTo(wristReady);
+    // The wrist travels as far as the arm allows towards the head; the shaft covers the rest of the
+    // way, so the wrist sits on the circle that leaves exactly one shaft between it and the head.
+    const toHead = touch.clone().sub(shoulder);
+    const span = toHead.length(), held = tipHold.length();
+    const unit = toHead.clone().divideScalar(span || 1);
+    const axis = V3().crossVectors(unit, UP);
+    if (axis.lengthSq() < 1e-8) axis.copy(R);
+    axis.normalize();
+    const alpha = Math.acos(clamp((span * span + reachArm * reachArm - held * held) / (2 * span * reachArm), -1, 1));
+    const low = unit.clone().applyAxisAngle(axis, alpha), high = unit.clone().applyAxisAngle(axis, -alpha);
+    const wristGoal = shoulder.clone().addScaledVector(low.y >= high.y ? low : high, reachArm * 0.999);
+    let target = wristGoal.clone().addScaledVector(unit, ARM_GRIP_OFFSET);
+    for (let i = 0; i < 3; i += 1) {
+      const dir = target.clone().sub(shoulder).normalize();
+      const hinge = V3().crossVectors(dir, UP);
+      if (hinge.lengthSq() < 1e-8) hinge.copy(R);
+      hinge.normalize();
+      if (adjustment.elbow) hinge.applyAxisAngle(dir, mirror * radians(adjustment.elbow) * w.drum);
+      twoBone(upper, elbow, wrist, target, V3().crossVectors(dir, hinge), w.drum, ARM_GRIP_OFFSET);
+      // The hand goes with the forearm, as it does at rest: fingers down the forearm, palm across.
+      const fingers = at(wrist).sub(at(elbow)).normalize();
+      orientHand(actor, side, fingers, V3().crossVectors(fingers, hinge), w.drum);
+      actor.group.updateMatrixWorld(true);
+      const miss = wristGoal.clone().sub(at(wrist));
+      if (miss.length() < 0.002) break;
+      target.add(miss);
     }
-    // Oppose the thumb to the curled index finger in the hand's frame.
-    const palmLength = at(b['Middle2' + side]).distanceTo(at(wrist));
-    const thumbPad = at(b['Index4' + side]).addScaledVector(frame.n, 0.05 * palmLength);
-    twoBone(b['Thumb2' + side], b['Thumb3' + side], b['Thumb3' + side + '_end'], thumbPad, frame.n, w.drum);
-    const across = frame.f.clone().cross(frame.n).multiplyScalar(-mirror);
-    const fist = at(wrist).addScaledVector(frame.f, 0.80 * palmLength)
-      .addScaledVector(frame.n, 0.23 * palmLength).addScaledVector(across, -0.05 * palmLength);
-    // Only the shaft turns across the palm. Its orientation must not feed back into the arm IK.
-    dir.applyAxisAngle(frame.n, mirror * radians(adjustment.stickYaw));
-    if (adjustment.stickPitch) {
-      const pitchAxis = dir.clone().cross(UP);
-      if (pitchAxis.lengthSq() < 1e-8) pitchAxis.copy(liftAxis);
-      dir.applyAxisAngle(pitchAxis.normalize(), radians(adjustment.stickPitch));
+    const wristNow = at(wrist);
+    // What the arm alone already did to the held shaft, then the turn that puts its tip on the head.
+    const carried = tipHold.clone().applyQuaternion(carry(frame, handFrame(actor, side)));
+    let bend = new THREE.Quaternion().setFromUnitVectors(carried.normalize(), touch.clone().sub(wristNow).normalize());
+    const bendAngle = 2 * Math.acos(Math.min(1, Math.abs(bend.w)));
+    if (bendAngle > radians(75)) bend = new THREE.Quaternion().slerp(bend, radians(75) / bendAngle);
+    turnBone(wrist, bend, 1);
+    actor.group.updateMatrixWorld(true);
+    // Halfway through the stroke the arm is halfway between the two poses, in step with the hand.
+    const landing = actor.strikeBones[side].map(([bone]) => bone.quaternion.clone());
+    for (let i = 0; i < landing.length; i += 1) {
+      actor.strikeBones[side][i][0].quaternion.copy(tuned[i]).slerp(landing[i], 1 - stroke);
     }
-    const buttToGrip = adjustment.grip * 0.01;
-    clearThumb(fist, dir, STICK_RADIUS, actor.thumbSkin[side]);
-    placeStick(stick, fist.clone().addScaledVector(dir, -buttToGrip), fist.clone().addScaledVector(dir, STICK - buttToGrip));
+    actor.group.updateMatrixWorld(true);
+    // The stick hangs off the hand, so it is placed from the hand as it now is, never on its own.
+    const heldTurn = carry(frame, handFrame(actor, side));
+    const ride = (offset) => offset.clone().applyQuaternion(heldTurn).add(at(wrist));
+    const fist = ride(gripHold), line = ride(tipHold).sub(ride(buttHold)).normalize();
+    clearThumb(fist, line, STICK_RADIUS, actor.thumbSkin[side]);
+    placeStick(stick, fist.clone().addScaledVector(line, -buttToGrip), fist.clone().addScaledVector(line, shaftLength));
   }
 
   if (w.look > 0.001) {

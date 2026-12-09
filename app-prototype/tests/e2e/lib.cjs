@@ -59,15 +59,27 @@ async function withApp(appDir, port, fn, options = {}) {
 async function newPage(browser, viewport, extra) {
   const app = await newFirstVisitPage(browser, viewport, extra);
   await app.page.addInitScript(() => {
-    if (location.hostname === '127.0.0.1') localStorage.setItem('beatlab-play-guide-seen', '1');
+    if (location.hostname === '127.0.0.1') {
+      localStorage.setItem('beatlab-play-guide-seen-3', '1');
+      localStorage.setItem('beatlab-piano-guide-seen-1', '1');
+    }
   });
   return app;
 }
 
 // As newPage, with nothing seen yet: the 演奏指导 shows before the first play-along.
+// A first visit opens a song's settings on 跟手 (it waits for you, nothing is judged on time); the checks that
+// time their hits and read the score expect 跟拍, so the page starts on 跟拍 unless `extra.followMode` says
+// otherwise ('hand', or null for the app's own first-visit choice). A mode chosen during the check is kept.
 async function newFirstVisitPage(browser, viewport = { width: 1440, height: 1000 }, extra = {}) {
-  const context = await browser.newContext(Object.assign({ viewport }, extra));
+  const { followMode = 'tap', ...contextOptions } = extra || {};
+  const context = await browser.newContext(Object.assign({ viewport }, contextOptions));
   const page = await context.newPage();
+  if (followMode) {
+    await page.addInitScript(mode => {
+      if (location.hostname === '127.0.0.1' && !localStorage.getItem('beatlab-follow-mode')) localStorage.setItem('beatlab-follow-mode', mode);
+    }, followMode);
+  }
   const problems = [];
   page.on('pageerror', error => problems.push('pageerror: ' + error.message));
   page.on('console', message => {
@@ -94,7 +106,15 @@ async function newReturningPlayerPage(browser, viewport, extra) {
   return app;
 }
 
+// 自由演奏 first asks 架子鼓 or 钢琴 (app.js freeModeDialog); choose one when the chooser is actually showing.
+// The buttons stay in the closed dialog's markup, so ask for visibility, not for the element's existence.
+async function chooseFreeMode(page, mode = 'drum') {
+  const card = page.locator(`[data-free-mode="${mode}"]`);
+  if (await card.isVisible()) { await card.click(); await sleep(350); }
+}
+
 async function openFreeControls(page) {
+  await chooseFreeMode(page);
   const opener = page.locator('[data-action="free-controls"]');
   if (await opener.getAttribute('aria-expanded') !== 'true') await opener.click();
   await page.locator('#free-stage-panel').waitFor();
@@ -115,4 +135,4 @@ async function passPlayPrompts(page) {
   }
 }
 
-module.exports = { withApp, newPage, newFirstVisitPage, newReturningPlayerPage, openFreeControls, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };
+module.exports = { withApp, newPage, newFirstVisitPage, newReturningPlayerPage, openFreeControls, chooseFreeMode, sleep, portFree, loadPlaywright, passPlayPrompts, BROWSER, PYTHON };

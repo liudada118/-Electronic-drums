@@ -95,6 +95,35 @@
     return { notes: notes, duration: bars * 4 * beat };
   }
 
+  // A course lesson whose cues are written out (course-data.js, notesFor): steps are
+  // [positionInBeats, pad, velocity] counted from the first beat of the lesson. The chart lasts
+  // `bars` bars of four beats; a cue outside them, on an unknown pad or repeated is left out.
+  function createLessonChart(steps, options) {
+    options = options || {};
+    var bpm = numberInRange(options.bpm, 90, 40, 180);
+    var bars = Math.round(numberInRange(options.bars, 4, 1, 32));
+    var beat = 60 / bpm;
+    var beats = bars * 4;
+    var notes = [];
+    var occupied = new Set();
+    (Array.isArray(steps) ? steps : []).forEach(function (step) {
+      if (!Array.isArray(step)) return;
+      var position = Number(step[0]);
+      var pad = step[1];
+      if (PADS.indexOf(pad) === -1 || !(position >= 0) || position >= beats) return;
+      var time = Math.round(position * beat * 1e6) / 1e6;
+      var key = pad + ':' + time;
+      if (occupied.has(key)) return;
+      occupied.add(key);
+      notes.push({ pad: pad, time: time, velocity: numberInRange(step[2], 0.75, 0.05, 1) });
+    });
+    notes.sort(function (a, b) {
+      return a.time - b.time || PADS.indexOf(a.pad) - PADS.indexOf(b.pad);
+    });
+    notes.forEach(function (note, index) { note.id = 'n' + index; });
+    return { notes: notes, duration: beats * beat };
+  }
+
   // Cue list for a full recording, built from a bar-by-bar arrangement. Times are seconds on the
   // recording's own timeline (bar 1 starts at spec.downbeat), so the cues stay locked to the audio.
   // spec.easy / spec.normal list [firstBar, lastBar, patternName, ...]; with several names the bars
@@ -364,7 +393,7 @@
   }
 
   return {
-    PADS: PADS.slice(), createChart: createChart, createSongChart: createSongChart, createJudge: createJudge,
+    PADS: PADS.slice(), createChart: createChart, createLessonChart: createLessonChart, createSongChart: createSongChart, createJudge: createJudge,
     beatTime: beatTime, beatIndex: beatIndex, startsBar: startsBar
   };
 });

@@ -27,7 +27,7 @@ body.play-guide-open{overflow:hidden}
 .pg-x:hover{background:#ffffff14}
 
 /* ---- the stage: the road (drawn on the canvas inside this box) and the printed mat ---- */
-.pg-road{position:absolute;top:92px;bottom:118px;left:44%;right:4%;z-index:1;pointer-events:none}
+.pg-road{position:absolute;top:92px;bottom:118px;left:47%;right:4%;z-index:1;pointer-events:none}
 .pg-judge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(20px,2vw,28px);font-weight:900;letter-spacing:.02em;white-space:nowrap;opacity:0;
   text-shadow:0 0 24px currentColor,0 2px 12px #000}
 .pg-judge.show{animation:pg-pop .9s ease forwards}
@@ -37,9 +37,42 @@ body.play-guide-open{overflow:hidden}
 .pg-judge.info{color:var(--muted)}
 @keyframes pg-pop{0%{opacity:0;transform:translate(-50%,-30%) scale(.92)}14%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}24%{transform:translate(-50%,-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%)}}
 
-.pg-side{position:absolute;left:5vw;top:100px;width:min(440px,34vw);z-index:2}
+.pg-side{position:absolute;left:5vw;top:100px;width:min(500px,36vw);z-index:2}
 .pg-card{position:relative;margin:0;border-radius:18px;box-shadow:0 0 0 1px #ffffff24,0 30px 80px #000c,0 0 60px #2f4bff26}
 .pg-card img{display:block;width:100%;height:auto;border-radius:18px;user-select:none;-webkit-user-select:none}
+
+/* the free page's 3D kit (guide.js → BeatFreeKit) over the printed mat: each drum labelled, clickable */
+.pg-kit{position:absolute;inset:0;border-radius:18px;overflow:hidden;pointer-events:none;visibility:hidden;
+  background:radial-gradient(ellipse at 50% 33%,#30253d 0%,#17121f 50%,#0c0a11 100%)}
+.pg-card.kit-ready .pg-kit{pointer-events:auto;visibility:visible}
+.pg-card.kit-ready .pg-zones{display:none}
+.pg-kit .dg-canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;transition:opacity .35s ease}
+.pg-kit.has3d .dg-canvas{opacity:1;pointer-events:auto;touch-action:none;cursor:pointer}
+/* the piano's canvas (piano-3d.js) the same way: it sizes only its pixels, the box is the host's */
+.pg-kit .pk-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;pointer-events:none}
+.pg-kit.has3d .pk-canvas{opacity:1;pointer-events:auto;touch-action:none;cursor:pointer}
+/* the fallback's note stays readable over the printed mat */
+.pg-kit .free-kit-status{position:absolute;left:0;right:0;bottom:0;padding:5px 10px;border-radius:0 0 18px 18px;background:#0b0a14d9;
+  font-size:11.5px;line-height:1.5;color:var(--muted);text-align:center;visibility:visible}
+.pg-kit-pad{position:absolute;left:var(--x,50%);top:var(--y,50%);transform:translate(-50%,-50%);z-index:1;
+  display:inline-flex;align-items:center;gap:3px;min-height:21px;padding:2px 7px;border-radius:999px;
+  background:#110e1bcc;border:1px solid color-mix(in srgb,var(--c) 58%,transparent);color:#fff;
+  font-size:10.5px;font-weight:750;line-height:1.2;white-space:nowrap;cursor:pointer;touch-action:manipulation;
+  transition:background .16s,box-shadow .2s,opacity .2s}
+.pg-kit-pad:hover{background:#241d33e6;border-color:var(--c)}
+.pg-kit-pad.target{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 20px color-mix(in srgb,var(--c) 65%,transparent);animation:pg-breathe 1.6s ease-in-out infinite}
+.pg-kit-pad.found{border-color:var(--c);color:var(--c)}
+.pg-kit-pad.found::after{content:"✓";font-size:10px}
+.pg-kit-pad.dim{opacity:.38}
+.pg-kit-pad.lit{background:color-mix(in srgb,var(--c) 48%,#110e1b);box-shadow:0 0 14px var(--c)}
+.pg-kit-pad.miss{background:#ff6b5738;animation:pg-shake .32s ease}
+/* in the card a label carries the short name; on step 1's full stage the name and the key, as on the free page */
+.pg-kit-pad .pg-kit-name,.pg-kit-pad kbd{display:none}
+.pg-kit-pad kbd{font:700 10px/1 Outfit,var(--font);color:var(--c)}
+.pg[data-step="1"] .pg-kit-pad{min-height:27px;padding:3px 11px;gap:6px;font-size:12px;border-radius:16px;box-shadow:0 3px 10px #0007}
+.pg[data-step="1"] .pg-kit-pad .pg-kit-short{display:none}
+.pg[data-step="1"] .pg-kit-pad :is(.pg-kit-name,kbd){display:inline}
+.pg[data-step="1"] .pg-kit-pad.found::after{font-size:11px}
 .pg-zones{position:absolute;inset:0}
 .pg-zone{position:absolute;padding:0;display:grid;place-items:center;background:transparent;border:1.5px solid transparent;border-radius:12%/20%;
   touch-action:none;user-select:none;-webkit-user-select:none;transition:background .15s,border-color .2s,box-shadow .2s}
@@ -58,6 +91,27 @@ body.play-guide-open{overflow:hidden}
 @keyframes pg-breathe{0%,100%{box-shadow:0 0 0 1px var(--c),0 0 18px color-mix(in srgb,var(--c) 45%,transparent),inset 0 0 16px color-mix(in srgb,var(--c) 25%,transparent)}
   50%{box-shadow:0 0 0 1px var(--c),0 0 34px color-mix(in srgb,var(--c) 75%,transparent),inset 0 0 26px color-mix(in srgb,var(--c) 40%,transparent)}}
 @keyframes pg-shake{0%,100%{translate:0}25%{translate:-4px}50%{translate:4px}75%{translate:-2px}}
+
+/* the piano (.pg.piano): a row of eight keys in place of the printed mat, the same size, so the 3D keyboard of
+   piano-3d.js lies over it the way the 3D kit lies over the mat; without WebGL the keys themselves are played */
+.pg-keys{display:none}
+.pg.piano .pg-mat,.pg.piano .pg-zones{display:none}
+.pg.piano .pg-keys{display:flex;gap:1.4%;aspect-ratio:2048/1176;padding:9% 4% 7%;border-radius:18px;
+  background:radial-gradient(ellipse at 50% 0%,#2a2340 0%,#17121f 60%,#0c0a11 100%)}
+.pg.piano .pg-card.kit-ready .pg-keys{visibility:hidden}   /* keeps the card's size under the 3D keyboard */
+.pg-key{flex:1;min-width:0;padding:0 0 10px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+  border-radius:4px 4px 10px 10px;background:linear-gradient(#fbf9f4,#e9e4da);color:#16122a;
+  box-shadow:inset 0 -5px 0 var(--c),0 3px 0 #0007;touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:transform .08s,background .15s,box-shadow .2s,opacity .2s}
+.pg-key b{font:800 clamp(13px,1.4vw,19px)/1 Outfit,var(--font)}
+.pg-key span{font-size:10px;font-weight:650;color:#5b5570}
+.pg-key:hover{background:linear-gradient(#fff,#efe9df)}
+.pg-key.target{box-shadow:inset 0 -5px 0 var(--c),0 0 0 2px var(--c),0 0 24px color-mix(in srgb,var(--c) 70%,transparent);animation:pg-breathe 1.6s ease-in-out infinite}
+.pg-key.found b{color:var(--c)}
+.pg-key.found span::after{content:" ✓"}
+.pg-key.dim{opacity:.4}
+.pg-key.lit{transform:translateY(3px);background:linear-gradient(color-mix(in srgb,var(--c) 35%,#fff),#e9e4da)}
+.pg-key.miss{background:#ffd9d2;animation:pg-shake .32s ease}
 
 /* step 3: the mat gives way to four short reminders; the road plays a groove by itself */
 .pg[data-step="3"] .pg-card{display:none}
@@ -98,10 +152,29 @@ body.play-guide-open{overflow:hidden}
 .pg-back{min-height:48px;padding:0 19px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-line);color:var(--text);font-size:13px;font-weight:650}
 .pg-back:hover{background:#ffffff14}
 
+/* step 1: the kit alone fills the stage, as in free play; step 2 sends it back into the card beside the road,
+   and the road fades in. Until the 3D scene is up (or without WebGL) step 1 shows the flat picture, large. */
+.pg-canvas{transition:opacity .45s ease .3s}
+.pg[data-step="1"] .pg-canvas{opacity:0;transition:none}
+@media(min-width:981px){
+  .pg-side{transition:left .6s cubic-bezier(.22,.8,.24,1),top .6s cubic-bezier(.22,.8,.24,1),width .6s cubic-bezier(.22,.8,.24,1),height .6s cubic-bezier(.22,.8,.24,1)}
+  .pg[data-step="2"] .pg-side{height:calc(min(500px,36vw) * 1176 / 2048)}
+  .pg[data-step="1"] .pg-side{--w:min(760px,56vw,calc((100vh - 380px) * 1.7415));left:calc(50vw - var(--w) / 2);top:96px;width:var(--w);height:calc(var(--w) * 1176 / 2048)}
+  .pg.kit-ready[data-step="1"] .pg-side{left:0;top:0;width:100vw;height:100vh}
+  .pg.kit-ready[data-step="1"] .pg-card{height:100%;border-radius:0;box-shadow:none}
+  .pg.kit-ready[data-step="1"] .pg-kit{border-radius:0;background:radial-gradient(ellipse at 50% 40%,#30253d 0%,#17121f 50%,#07060e 100%)}
+  .pg[data-step="1"] .pg-road{top:96px;bottom:auto;left:0;right:0;height:0;z-index:4}   /* only the verdict, up top */
+  .pg[data-step="1"] .pg-judge{top:34px}
+  .pg[data-step="1"] .pg-copy{text-shadow:0 2px 14px #000}
+}
+
 /* a low desktop window: a smaller mat, the words a little lower */
 @media(min-width:981px) and (max-height:720px){
   .pg-road{top:80px;bottom:104px}
-  .pg-side{top:84px;width:min(360px,30vw)}
+  .pg-side{top:84px;width:min(420px,33vw)}
+  .pg[data-step="2"] .pg-side{height:calc(min(420px,33vw) * 1176 / 2048)}
+  .pg[data-step="1"] .pg-side{top:80px}
+  .pg[data-step="1"] .pg-road{top:80px}
   .pg-copy{bottom:92px}
   .pg-tips{gap:12px}
   .pg-tips p{line-height:1.55}
@@ -119,6 +192,10 @@ body.play-guide-open{overflow:hidden}
   .pg[data-step="3"] .pg-road{height:clamp(120px,20vh,220px)}
   .pg-side{position:relative;left:auto;top:auto;width:min(100%,calc(26vh * 1.7415));margin:0 auto}
   .pg[data-step="3"] .pg-side{width:100%}
+  .pg[data-step="1"] .pg-road{height:0;z-index:4}   /* step 1: no road, the verdict over the top of the kit */
+  .pg[data-step="1"] .pg-judge{top:26px}
+  .pg[data-step="1"] .pg-side{width:100%}
+  .pg.kit-ready[data-step="1"] .pg-card{height:clamp(260px,50vh,560px)}
   .pg-card,.pg-card img{border-radius:14px}
   .pg-tag{font-size:10.5px;padding:2px 7px}
   .pg-tips{gap:12px}
@@ -146,6 +223,6 @@ body.play-guide-open{overflow:hidden}
   .pg-next{padding:0 18px}
 }
 @media(prefers-reduced-motion:reduce){
-  .pg,.pg-dots i,.pg-zone,.pg-tag{transition:none}
+  .pg,.pg-dots i,.pg-zone,.pg-tag,.pg-side,.pg-canvas{transition:none}
   .pg-next.ready,.pg-zone.miss,.pg-zone.target{animation:none}
 }

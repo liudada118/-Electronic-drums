@@ -97,6 +97,9 @@ h3 { font-size: 13px; font-weight: 600; }
 .group-title { display: flex; align-items: center; gap: 9px; }
 .group-title::before { content: ""; width: 3px; height: 12px; border-radius: 3px; background: var(--accent); }
 .group-note { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.side-title { margin: 14px 0 -4px; color: #ffc9b9; font-size: 12px; font-weight: 600; }
+.side-title + .field { margin-top: 8px; }
+.field + .side-title { margin-top: 18px; padding-top: 12px; border-top: 1px dashed #34383e; }
 .field { margin-top: 12px; }
 .field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .field label { font-size: 13px; cursor: pointer; }
