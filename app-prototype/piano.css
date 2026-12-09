@@ -52,6 +52,9 @@
 .free-piano .pk-canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
 .free-piano.has3d .pk-canvas{opacity:1;pointer-events:auto;touch-action:none;cursor:pointer;animation:pk-in .5s ease both}
 @keyframes pk-in{from{opacity:0}}
+/* the keyboard back from the 琴键引导 (piano-3d.js mount with a handoff) was on screen all along: no fade-in; while the guide has it, the page's flat keys stay hidden under the guide coming in */
+.free-piano.has3d.handoff .pk-canvas{animation:none}
+.free-piano.lent > .piano-key{visibility:hidden}
 /* over the 3D piano the keys become small name tags under each key, as the drum pads do */
 .free-piano.has3d{padding:0}
 .free-piano.has3d > .piano-key{position:absolute;z-index:1;left:var(--x,50%);top:var(--y,50%);transform:translate(-50%,0);height:auto;flex-direction:row;gap:6px;padding:4px 10px;border:1px solid color-mix(in srgb,var(--pad-color) 60%,#211b2c);border-radius:999px;background:#110e1bd9;color:#fff;box-shadow:0 3px 10px #0007;white-space:nowrap}
@@ -60,7 +63,7 @@
 .free-piano.has3d > .piano-key .ko{display:none}
 .free-piano.has3d > .piano-key kbd{margin:0;border-color:#ffffff2e;color:var(--pad-color)}
 .free-piano.has3d > .piano-key.hit{transform:translate(-50%,2px);background:color-mix(in srgb,var(--pad-color) 40%,#110e1b);box-shadow:0 0 18px var(--pad-color)}
-.free-stage-view.piano-mode .free-guide{display:none}
+/* the piano's own 琴键引导 now has a button here, as the drums' 鼓位引导 does */
 .free-stage-view.piano-mode .free-stage-hit::before{background:#57c7ff}
 
 /* ---- the drum / piano switch in the free page's top bar ---- */

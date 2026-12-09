@@ -9,7 +9,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { withApp, newPage, openFreeControls, sleep } = require('./lib.cjs');
+const { withApp, newPage, openFreeControls, chooseFreeMode, sleep } = require('./lib.cjs');
 const APP = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
 const PORT = process.argv[3] || '8851';
 
@@ -245,6 +245,7 @@ withApp(APP, PORT, async ({browser, base}) => {
     await page.waitForFunction(() => !!window.BeatGuide);
     assert.equal(await page.evaluate(() => BeatGuide.isOpen), false);
     await page.locator('[data-nav="free"]').click();
+    await chooseFreeMode(page);   // 自由演奏 first asks 架子鼓 or 钢琴
     await stepOne(page);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), seenKey), null, 'opening the tour does not mark it done');
     await page.locator(guide + '.has3d').waitFor();
@@ -305,6 +306,7 @@ withApp(APP, PORT, async ({browser, base}) => {
     await page.locator('.free-stage-view [data-nav="library"]').click();
     await page.waitForFunction(() => BeatLab.getState().page === 'library');
     await page.locator('[data-nav="free"]').first().click();
+    await chooseFreeMode(page);
     await checkStage(page);
     assert.equal(await page.evaluate(() => BeatGuide.isOpen), false);
     assert.deepEqual(desktop.problems, []);

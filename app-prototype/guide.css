@@ -90,6 +90,7 @@ body.guide-open{overflow:hidden}
 .dg-brand span{color:var(--muted);font-size:11px;letter-spacing:.1em}
 .dg-progress{display:flex;gap:20px;list-style:none;margin:0 0 0 auto;padding:0}
 .dg-progress li{display:flex;align-items:center;gap:8px;color:var(--subtle);font-size:11.5px;letter-spacing:.03em}
+.dg-progress li[hidden]{display:none}   /* 04 对应鼓轨 belongs to the play mode alone */
 .dg-progress i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);
   font:700 10px Outfit,var(--font);font-style:normal;color:var(--subtle)}
 .dg-progress li.on{color:var(--text)}
@@ -121,8 +122,57 @@ body.guide-open{overflow:hidden}
 .dg-back:hover{background:#ffffff14}
 .dg-back[hidden],.dg-next[hidden]{display:none}
 
+/* ---- play mode, step 4 对应鼓轨 (guide.js openPlay): the mat at the top left, the game's road beside it, each
+   pattern under its own lane with its name and key; a note waits on the line of the lane to strike ---- */
+.dg-pill kbd{display:none}
+.dg-road{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
+.dg.lanes .dg-road{display:block}
+.dg.lanes .dg-canvas{opacity:.16}
+.dg.lanes .dg-veil{background:linear-gradient(90deg,#07060ecc 0%,#07060e66 45%,#07060e33 100%)}
+.dg-judge{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;opacity:0;
+  font-size:clamp(18px,2vw,26px);font-weight:900;letter-spacing:.02em;white-space:nowrap;text-shadow:0 4px 18px #000c}
+.dg-judge.show{animation:dg-pop .9s ease forwards}
+.dg-judge.perfect{color:var(--mint)}
+.dg-judge.bad{color:#ffb4a8}
+.dg-judge.info{color:var(--muted)}
+@keyframes dg-pop{0%{opacity:0;transform:translate(-50%,-30%) scale(.92)}14%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}
+  24%{transform:translate(-50%,-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%)}}
+.dg-song,.dg-status{margin:0}
+.dg-song:empty,.dg-status:empty{display:none}
+.dg-song{margin-top:10px;color:var(--accent);font-size:12.5px;font-weight:700}
+.dg-status{margin-top:12px;min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:var(--muted);font-size:12.5px;line-height:1.6}
+.dg-status.done{color:var(--mint);font-weight:700}
+.dg-dots{display:inline-flex;gap:5px}
+.dg-dots i{width:9px;height:9px;border-radius:50%;background:#ffffff1c;box-shadow:inset 0 0 0 1px #ffffff14;transition:background .2s,box-shadow .2s}
+.dg-dots i.on{background:var(--c,var(--mint));box-shadow:0 0 10px var(--c,var(--mint))}
+.dg.lanes .dg-copy{max-width:min(440px,32vw)}
+/* the mat is small here: its caption goes into the blue strip so it leaves the 踩镲 zone uncovered */
+.dg.lanes .dg-card figcaption{left:2%;top:3.5%;max-width:17.5%;box-sizing:border-box;padding:3px 4px;
+  text-align:center;font-size:8.5px;letter-spacing:.04em;line-height:1.35}
+/* the zone to strike, outlined on the mat */
+.dg-mark{position:absolute;border-radius:10px;pointer-events:none;box-shadow:0 0 0 2px var(--c),0 0 22px var(--c);animation:dg-breathe 1.2s ease-in-out infinite}
+.dg-mark.round{border-radius:50%}
+.dg-mark[hidden]{display:none}
+@keyframes dg-breathe{50%{box-shadow:0 0 0 2px var(--c),0 0 6px var(--c)}}
+/* each pattern under its lane: the printed ink, and its short name and key under it; the whole slot can be struck */
+.dg.lanes .dg-chip .dg-pill{left:0;right:auto;top:calc(var(--crop-height) / -2 - 4px);bottom:auto;transform:translateX(-50%);
+  width:max(var(--crop-width),46px);height:calc(var(--crop-height) + 30px);flex-direction:column;justify-content:flex-end;gap:0;padding:0 0 1px;
+  background:none;border:0;border-radius:8px;box-shadow:none;backdrop-filter:none;pointer-events:auto;cursor:pointer;font:700 11px/1.2 var(--font)}
+.dg.lanes .dg-pill b{display:none}
+.dg.lanes .dg-pill i{display:inline;color:#f4f2ff;font-size:11px}
+.dg.lanes .dg-pill kbd{display:inline;font:700 10px Outfit,var(--font);color:var(--c)}
+.dg.lanes .dg-chip.target .dg-pill i{color:var(--c)}
+.dg.lanes .dg-chip.target .dg-tile{filter:brightness(3.2) drop-shadow(0 0 6px var(--c))}
+.dg.lanes .dg-chip.lit .dg-tile{filter:brightness(3.5) drop-shadow(0 0 4px var(--c))}
+.dg.lanes .dg-chip .dg-pill:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.dg.lanes .dg-next.ready{animation:dg-ready 1.4s ease-in-out infinite}
+@keyframes dg-ready{50%{box-shadow:0 0 0 6px #ff5e9c2e,0 14px 36px #ff5e9c66}}
+
 /* the page's own heading gets the guide button next to 试一下声音 */
 .page-heading .heading-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+/* 使用指导 on a page: on the right of the source tabs, or in the heading beside the pill */
+.library-sources .guide-link{margin-left:auto;min-height:44px}
+.heading-actions .guide-link{min-height:44px;color:var(--mint)}
 
 @media(max-width:980px){
   .dg-top{gap:10px;padding:13px 14px}
@@ -130,6 +180,8 @@ body.guide-open{overflow:hidden}
   .dg-progress span{display:none}
   .dg-copy{left:6vw;right:6vw;max-width:none;bottom:104px}
   .dg.mapping .dg-copy{bottom:76px}
+  .dg.lanes .dg-copy{max-width:none;bottom:78px}
+  .dg.lanes .dg-veil{background:linear-gradient(180deg,#07060ecc,#07060e99)}
   .dg-copy h2{font-size:22px}
   .dg-text{font-size:12.5px}
   .dg-foot{left:0;right:0;bottom:16px;justify-content:center;gap:12px}
@@ -150,9 +202,64 @@ body.guide-open{overflow:hidden}
   .dg.mapping .dg-pill i{display:inline}
   .dg.merge .dg-pill b{display:none}
   .dg.merge .dg-pill i{display:inline;font-size:10.5px;padding:1px 4px}
+  .dg.lanes .dg-text{display:none}
+  .dg.lanes .dg-pill i{font-size:10px}
+  .dg.lanes .dg-chip .dg-pill{width:max(var(--crop-width),40px)}
 }
 @media(max-height:600px){
   .dg-copy{bottom:86px}
   .dg-copy h2{font-size:19px}
   .dg-text{display:none}
+}
+
+/* ---- 琴键引导 (piano-guide.js): the piano side of free play, the same stage as the drums' 鼓位引导 with the
+   电子琴 face of the mat (assets/piano/piano-face.webp) in front and the 3D keyboard of piano-3d.js behind ---- */
+/* the 3D keyboard's canvas covers the screen and never changes size (that would blank it); piano-guide.js
+   placeStage() has piano-3d.js frame the keyboard in the room beside the mat with its camera */
+.pgk-stage{position:absolute;inset:0}
+.pgk-stage > .pk-canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.pgk-stage.has3d > .pk-canvas{opacity:1;pointer-events:auto;touch-action:none;cursor:pointer}
+.pgk-stage .free-kit-status{position:absolute;top:16%;inset-inline:8px;color:var(--muted);text-align:center;font-size:12px}
+.pgk-stage .free-kit-status:empty{display:none}
+/* a key's name sits under its front edge on the 3D keyboard, kept inside the screen */
+.dg.piano .dg-dot{display:none}
+.dg.piano .dg-pill kbd{font:700 10px Outfit,var(--font);color:var(--c)}
+.dg.piano.mapping .dg-pill{left:var(--sx);right:auto;top:var(--pill-top,14px);bottom:auto;transform:translateX(-50%);
+  flex-direction:row;gap:5px;min-width:0;min-height:34px;padding:4px 9px}
+.dg.piano.mapping .dg-pill i{display:inline;order:-1;color:var(--c);font-weight:800}
+.dg.piano.mapping .dg-pill kbd{display:inline}
+.dg.piano.mapping .dg-chip.lit .dg-pill{transform:translateX(-50%) scale(1.06)}
+/* keys too close for the whole name (a phone): just the number */
+.dg.piano.tight.mapping .dg-pill{min-width:30px;min-height:30px;padding:3px 7px;justify-content:center}
+.dg.piano.tight.mapping .dg-pill :is(b,kbd){display:none}
+/* merged: the key cap is covered by its button; only the keyboard letter shows, over the printed number */
+.dg.piano.merge .dg-pill{justify-content:flex-end;padding:0 0 7%}
+.dg.piano.merge .dg-pill :is(b,i){display:none}
+.dg.piano.merge .dg-pill kbd{display:grid;place-items:center;min-width:22px;height:22px;padding:0 4px;border-radius:999px;
+  position:absolute;right:-8px;bottom:-8px;
+  background:#0b0a14f2;border:1px solid color-mix(in srgb,var(--c) 65%,transparent);color:#fff}
+.dg.piano.merge .dg-chip.lit .dg-pill kbd,.dg.piano.merge .dg-pill:focus-visible kbd{border-color:var(--c);box-shadow:0 0 8px var(--c)}
+.dg.piano .dg-next.ready{animation:dg-ready 1.4s ease-in-out infinite}
+/* one keyboard for the free page and the guide (piano-3d.js mount with a handoff), as the drums share one kit:
+   opening, the keyboard stays on screen while the guide brings its backdrop, mat and words in around it; closing,
+   the guide drops its backdrop at once (.dg.handoff above) and the free stage starts from it (.from-guide above) */
+.dg.piano.from-page{opacity:1;transition:none;background:none}
+.dg.piano.from-page::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(55% 45% at 30% 0%,#8b5cf62e,transparent 70%),radial-gradient(40% 40% at 100% 22%,#ff5e9c1f,transparent 70%),radial-gradient(50% 42% at 0% 100%,#57c7ff12,transparent 70%),#07060e;
+  animation:dg-handoff-in .35s ease both}
+.dg.piano.from-page > :not(.pgk-stage){animation:dg-handoff-in .35s ease backwards}
+.from-guide .free-piano.has3d > .piano-key{animation:dg-handoff-in .7s ease .35s both}
+/* 演奏指导 of a piano play-along (piano-guide.js openPlay), step 4 对应琴轨: the road of guide.css .lanes above, the
+   keyboard dimmed behind it, each key cap under its lane with its name and keyboard letter */
+.dg.piano .pgk-stage{transition:opacity .6s ease}
+.dg.piano.lanes .pgk-stage{opacity:.16}
+/* the key cap already says its name and number: under it, its keyboard letter */
+.dg.piano.lanes .dg-pill :is(b,i){display:none}
+.dg.piano.lanes .dg-pill kbd{font-size:11.5px}
+.dg.piano.lanes .dg-card figcaption{left:auto;right:2.2%;top:3.5%;max-width:17%;box-sizing:border-box;padding:3px 4px;
+  text-align:center;font-size:8.5px;letter-spacing:.04em;line-height:1.35}
+@media(max-width:640px){
+  /* the piano mat's blank strip is on the right: its caption goes there, clear of the 1 key */
+  .dg.piano .dg-card figcaption,.dg.piano.merge .dg-card figcaption{left:auto;right:2.2%;top:3.5%;max-width:17%;box-sizing:border-box;
+    padding:3px 4px;text-align:center;letter-spacing:.04em;line-height:1.35}
 }
