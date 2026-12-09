@@ -15,11 +15,10 @@ const catalog = JSON.parse(JSON.stringify(sandbox.window.BeatFullTrackCatalog));
 const expand = (id, difficulty) => createSongChart(charts[id], { difficulty, duration: catalog.find(t => t.id === id).duration });
 
 // What differs from song to song. The two open-licence songs keep time on a cymbal throughout and
-// have many short sections; 天外来物 follows the sparse drum part of its recording.
+// have many short sections.
 const SONGS = {
   funkorama: { crashes: 9, hatBars: 20, rideBars: 20, backBeat: true },
-  carefree: { crashes: 9, hatBars: 20, rideBars: 20, backBeat: true },
-  tianwailaiwu: { crashes: 5, hatBars: 20, rideBars: 10, backBeat: false }
+  carefree: { crashes: 9, hatBars: 20, rideBars: 20, backBeat: true }
 };
 
 // Where a cue is in the music: bar (from 1) and beats into that bar, on an even grid or a tempo map.
@@ -214,44 +213,5 @@ test('Funkorama rests where the recording stops and Carefree ends on its final c
     const { notes } = expand('carefree', difficulty);
     const last = notes[notes.length - 1];
     assert.ok(Math.abs(last.time - (charts.carefree.downbeat + 80 * 4 * 60 / charts.carefree.bpm)) < 1e-4, 'last cue on beat 1 of bar 81');
-  }
-});
-
-test('天外来物 follows its recording: the tempo map, the verse and chorus figures, the rests', () => {
-  const spec = charts.tianwailaiwu;
-  // Bar starts worked out by hand from the tempo map: a bar is 240 / bpm seconds, a half bar half that.
-  const verse = 240 / 68, chorus = 240 / 67.7;
-  const starts = { 2: spec.downbeat + verse, 23: spec.downbeat + 22 * verse };
-  starts[33] = starts[23] + 10 * chorus;
-  starts[46] = starts[33] + 13 * verse;
-  starts[47] = starts[46] + verse / 2;
-  starts[68] = starts[47] + 21 * chorus;
-  starts[69] = starts[68] + chorus / 2;
-  starts[72] = starts[69] + 2 * verse + 240 / 67.14;
-  for (const difficulty of ['easy', 'normal']) {
-    const chart = expand('tianwailaiwu', difficulty), place = placer(chart);
-    const inBar = bar => chart.notes.filter(n => place(n.time).bar === bar).map(n => [n.pad, Number(place(n.time).position.toFixed(3))]);
-    const drums = bar => inBar(bar).filter(([pad]) => pad === 'kick' || pad === 'snare');
-    for (const [bar, start] of Object.entries(starts)) {
-      assert.ok(Math.abs(chart.beatTimes[chart.barBeats[bar - 1]] - start) < 1e-5, `bar ${bar} starts at ${start}`);
-    }
-    // nothing in the intro bar; the two half bars have two beats and no cue
-    assert.deepEqual(inBar(1), []);
-    for (const bar of [46, 68]) {
-      assert.equal(chart.barBeats[bar] - chart.barBeats[bar - 1], 2, `bar ${bar} has two beats`);
-      assert.deepEqual(inBar(bar), []);
-    }
-    // verse, first and last time: kick on 1, snare on 2 and 4, as recorded
-    for (const bar of [2, 12, 20, 34, 70]) assert.deepEqual(drums(bar), [['kick', 0], ['snare', 1], ['snare', 3]], `verse bar ${bar}`);
-    // chorus: kick on 1, snare on 2 and 4
-    for (const bar of [24, 28, 59, 65]) {
-      const has = (pad, at) => drums(bar).some(step => step[0] === pad && step[1] === at);
-      assert.ok(has('kick', 0) && has('snare', 1) && has('snare', 3), `chorus bar ${bar}: ${JSON.stringify(drums(bar))}`);
-    }
-    // bridge: the recording has no drums there; the cues keep a kick on beats 1 and 3
-    for (const bar of [48, 51, 54]) assert.deepEqual(inBar(bar), [['kick', 0], ['kick', 2]], `bridge bar ${bar}`);
-    // the last cue is the closing kick on beat 1 of bar 72
-    const last = chart.notes[chart.notes.length - 1];
-    assert.deepEqual([last.pad, place(last.time).bar, Number(place(last.time).position.toFixed(3))], ['kick', 72, 0]);
   }
 });

@@ -314,6 +314,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
     await check('zones: a strike on each of the eight zones plays its own drum, with the page\'s sound', async () => {
       await closePanel(page);
       await page.locator('[data-nav="free"]').first().click();
+      await page.locator('[data-free-mode="drum"]').click();   // 自由演奏 asks: drums or piano
       await page.locator('.dg-x').click();
       await page.evaluate(() => {
         window.__voiced = [];
@@ -667,6 +668,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       // keys and touch still play
       await plain.page.locator('#sensor-panel [data-sp="close"]').click();
       await plain.page.locator('[data-nav="free"]').first().click();
+      await plain.page.locator('[data-free-mode="drum"]').click();
       await plain.page.locator('.dg-x').click();
       await plain.page.keyboard.press('k');
       await plain.page.waitForFunction(() => document.querySelector('#last-pad').textContent.includes('底鼓'));

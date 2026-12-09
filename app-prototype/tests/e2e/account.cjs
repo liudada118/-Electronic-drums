@@ -192,6 +192,7 @@ async function main({ browser, base }) {
 
   // ---- drum keys belong to the page, not to the dialog --------------------------------------------------------
   await second.page.click('[data-nav="free"]');
+  await second.page.click('[data-free-mode="drum"]');   // 自由演奏 asks: drums or piano
   await second.page.locator('.dg-x').click();
   await second.page.keyboard.press('KeyK');
   await second.page.waitForFunction(() => /底鼓/.test(document.querySelector('#last-pad').textContent));

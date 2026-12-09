@@ -25,7 +25,9 @@
   var MIN_PAYLOAD = 2 * Math.ceil(WIRE / 128);    // the shortest run of repeat commands
   var MAX_RECORD = HEADER_SIZE + MAX_PAYLOAD;
   var ATTITUDE_LENGTHS = [0, 16, 36, 52];
-  var SERVICE_UUID = 'fff0', NOTIFY_UUID = 'fff1';
+  // Full 128-bit form throughout: requestDevice rejects the bare 4-digit alias ("Invalid Service name").
+  var SERVICE_UUID = '0000fff0-0000-1000-8000-00805f9b34fb',
+    NOTIFY_UUID = '0000fff1-0000-1000-8000-00805f9b34fb';
 
   var CRC_TABLE = new Uint32Array(256);
   (function () {

@@ -7,6 +7,8 @@
 
 # Contains the internal demo track (tianwailaiwu.mp3), which is not licensed for distribution
 /存档/app-prototype.zip
+# The track itself, taken out of the app on 2026-12-07 and kept here only
+/存档/天外来物-下架-20261207/
 
 # Python environments and caches
 .venv/

@@ -60,9 +60,12 @@
     return known ? { name: known[0], short: known[1], color: known[2] } : { name: pad, short: pad, color: '#a9a4c6' };
   }
   // The side of the mat being read, and a zone of it (or of the side a strike was read on).
-  const layout = () => pipeline.layout;
+  // A BeatSensor without sides (an older copy, or a stand-in in a test) is the drum side alone.
+  const DRUM_SIDE = sensor.LAYOUTS ? sensor.LAYOUTS.drum : { name: 'drum', pads: sensor.ZONE_PADS, zoneOfCell: sensor.ZONE_OF_CELL, zoneCells: sensor.ZONE_CELLS };
+  const sideNamed = (name) => (sensor.LAYOUTS && sensor.LAYOUTS[name]) || DRUM_SIDE;
+  const layout = () => pipeline.layout || DRUM_SIDE;
   const piano = () => layout().name === 'piano';
-  const zoneInfo = (zone, side) => padInfo((side ? sensor.LAYOUTS[side] : layout()).pads[zone]);
+  const zoneInfo = (zone, side) => padInfo((side ? sideNamed(side) : layout()).pads[zone]);
 
   function loadSettings() {
     let saved = {};
@@ -158,7 +161,7 @@
         strike.energy = energy;
         strike.raw.set(pipeline.raw);
         strike.cells.set(pipeline.cells);
-        strike.position = sensor.locate(pipeline.cells, strike.baseline, sensor.LAYOUTS[strike.layout].zoneCells[strike.zone]) || strike.position;
+        strike.position = sensor.locate(pipeline.cells, strike.baseline, sideNamed(strike.layout).zoneCells[strike.zone]) || strike.position;
         infoStale = true;
       }
       if (strike.frames > STRIKE_FRAMES) strike.open = false;
@@ -415,8 +418,9 @@
     $('#sp-port-note', dialog).textContent = portsMessage;
   }
 
-  const place = (row, column, digits = 0) => `行 ${row.toFixed(digits)} · 列 ${column.toFixed(digits)}`;
-  const placeOfCell = (cell) => `${place(rowOf(cell), columnOf(cell))} · 通道 CH ${sensor.channelOf(cell)}`;
+  // A strike without a landing spot (nothing found in its zone) reads as —, rather than stopping the panel.
+  const place = (row, column, digits = 0) => (Number.isFinite(row) && Number.isFinite(column) ? `行 ${row.toFixed(digits)} · 列 ${column.toFixed(digits)}` : '—');
+  const placeOfCell = (cell) => (cell >= 0 ? `${place(rowOf(cell), columnOf(cell))} · 通道 CH ${sensor.channelOf(cell)}` : '—');
   const strikeName = (strike) => `第 ${strike.id} 次 · ${zoneLabel(strike.zone)} ${zoneInfo(strike.zone, strike.layout).name}`;
 
   /** The strike the picture is held on, or null while it shows the live data. */
@@ -463,7 +467,7 @@
           <p class="hint" id="sp-mode-note"></p>
           <div class="sp-row" id="sp-local-row"><label for="sp-port">串口</label><select id="sp-port"><option value="">选择鼓的串口</option></select><button type="button" class="btn ghost" data-sp="refresh" id="sp-refresh">刷新</button></div>
           <p class="hint" id="sp-port-note" role="status"></p>
-          <div class="sp-row" id="sp-baud-row"><label for="sp-baud">波特率</label><select id="sp-baud">${BAUD_RATES.map((value) => `<option value="${value}">${value}</option>`).join('')}</select><button type="button" class="btn" data-sp="connect" id="sp-connect">连接鼓</button></div>
+          <div class="sp-row" id="sp-baud-row"><label for="sp-baud" id="sp-baud-label">波特率</label><select id="sp-baud">${BAUD_RATES.map((value) => `<option value="${value}">${value}</option>`).join('')}</select><button type="button" class="btn" data-sp="connect" id="sp-connect">连接鼓</button></div>
         </div>
         <div class="sp-main">
           <h3>传感器数据</h3>
@@ -611,6 +615,7 @@
   /** The figures of one strike, at its strongest frame. */
   function strikeFigures(strike) {
     const position = strike.position;
+    if (!position) return { rawPeak: '—', processedPeak: '—', cell: -1, row: NaN, column: NaN, points: 0 };
     const cell = position.peakCell;
     return {
       rawPeak: strike.raw[sensor.RAW_INDEX[cell]], processedPeak: strike.cells[cell], cell,
@@ -705,9 +710,14 @@
         ? '由当前本机服务连接鼓，页面接收数据。'
         : 'CH341 在此电脑上曾在接收数据时蓝屏，建议使用本机连接。';
     renderPorts();
+    // The connect button sits in the baud row; over Bluetooth only the baud rate goes away, not the button.
+    const bluetoothTransport = settings.transport === 'bluetooth';
     const baudRow = $('#sp-baud-row', dialog);
-    if (baudRow) baudRow.hidden = settings.transport === 'bluetooth';
+    if (baudRow) baudRow.classList.toggle('sp-connect-only', bluetoothTransport);
+    const baudLabel = $('#sp-baud-label', dialog);
+    if (baudLabel) baudLabel.hidden = bluetoothTransport;
     const baud = $('#sp-baud', dialog);
+    baud.hidden = bluetoothTransport;
     baud.value = String(settings.baudRate);
     baud.disabled = busy;
     const button = $('#sp-connect', dialog);
@@ -733,7 +743,7 @@
     $('#sensor-panel-title', dialog).textContent = piano() ? '传感器鼓 · 琴键面' : '传感器鼓';
     $('#sp-side-choice', dialog).hidden = piano();
     $('#sp-zones-note', dialog).textContent = piano()
-      ? '现在读的是鼓垫背面的八个琴键（页面在钢琴模式）。横条是这个琴键处理后的压力总和，竖线是触发门槛；一个键响过以后要松开才会再响。'
+      ? '现在读的是鼓垫背面的八个琴键（要弹的是钢琴）。横条是这个琴键自己的压力：旁边琴键按下时压过来的那一点不算在里面。横条越过竖线（触发门槛）就响；响过以后要松开一半才会再响。'
       : '横条是这个鼓区处理后的压力总和，竖线是触发门槛：横条一下子跳过竖线那么多，就算敲了一下。';
     $('#sp-side-note', dialog).textContent = piano()
       ? '行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。琴键这面朝上时，看到的就是传感器正面：1 在左、1↑ 靠走线带，每个琴键占 4 列。帧里另外 320 个没有交叉点的位置不在图上。'
@@ -1017,16 +1027,19 @@
 
   // Which side of the mat is up is what the page is playing: the drums, or the piano on the back.
   // Changing it starts the detection afresh (drum-sensor.js) and redraws the zones of the panel.
+  // The strikes of the other side are dropped: the picture draws a strike on the zones and the view of
+  // the side being read, which are not the ones it was read on.
   function setLayout(name) {
     const next = name === 'piano' ? 'piano' : 'drum';
-    if (layout().name === next) return;
+    if (layout().name === next || !sensor.LAYOUTS) return;
     pipeline.configure({ layout: next });
     zoneHitAt.fill(0);
+    strikes = [];
     selected = null;
     infoStale = true;
     if (dialog && dialog.open) render();
   }
-  window.addEventListener('beatlab:instrument', (event) => setLayout(event.detail && event.detail.instrument));
+  if (typeof window.addEventListener === 'function') window.addEventListener('beatlab:instrument', (event) => setLayout(event.detail && event.detail.instrument));
   if (window.BeatLab && typeof window.BeatLab.instrument === 'function') setLayout(window.BeatLab.instrument());
 
   window.BeatDrumInput = {
@@ -1056,7 +1069,7 @@
         levels: Array.from(pipeline.levels), threshold: pipeline.threshold, fullScale: pipeline.fullScale, recordedBytes: recordFilled,
         /** Which strike the picture is held on, or 'live'. */
         showing: held ? held.id : 'live',
-        strikes: strikes.map((strike) => Object.assign({ id: strike.id, zone: strike.zone, pad: strike.pad, velocity: strike.velocity, rise: strike.rise, peakRow: rowOf(strike.position.peakCell), peakColumn: columnOf(strike.position.peakCell) }, strikeFigures(strike))),
+        strikes: strikes.map((strike) => Object.assign({ id: strike.id, zone: strike.zone, pad: strike.pad, velocity: strike.velocity, rise: strike.rise, peakRow: strike.position ? rowOf(strike.position.peakCell) : null, peakColumn: strike.position ? columnOf(strike.position.peakCell) : null }, strikeFigures(strike))),
       };
     },
   };

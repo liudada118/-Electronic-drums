@@ -34,6 +34,9 @@ html[data-sensor="error"] .connection-pill[data-action="device"] .dot{background
 #sensor-panel select:disabled,#sensor-panel .btn:disabled{opacity:.5}
 #sensor-panel .sp-row .btn{flex:none;min-width:112px}
 #sensor-panel .sp-transport-row{grid-template-columns:64px minmax(0,1fr)}
+/* Bluetooth has no baud rate: the label and the select go, the connect button stays in its own row. */
+#sensor-panel .sp-row.sp-connect-only{grid-template-columns:1fr}
+#sensor-panel .sp-row.sp-connect-only .btn{justify-self:start}
 #sensor-panel .sp-row[hidden]{display:none}
 
 /* The monitor: what the picture shows, the picture, and the figures under it. */

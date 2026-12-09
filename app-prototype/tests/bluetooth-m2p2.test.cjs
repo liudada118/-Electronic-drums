@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { M2P2Parser, crc32IEEE, createClient } = require('../drum-bluetooth.js');
+const { M2P2Parser, crc32IEEE, createClient, SERVICE_UUID, NOTIFY_UUID } = require('../drum-bluetooth.js');
 
 const UART = [0xaa, 0x55, 0x03, 0x99];
 const SAMPLE_HEADER = [0x4d, 0x32, 0x50, 0x32, 0x01, 0x00, 0x15, 0x00, 0x01, 0x00, 0x00, 0x00, 0xcd, 0x38, 0x29, 0x8c];
@@ -135,28 +135,28 @@ function fakeBluetooth() {
   const listeners = new Set();
   const state = { started: 0, stopped: 0, disconnected: 0 };
   const notify = {
-    uuid: 'fff1', properties: { notify: true }, value: null,
+    uuid: NOTIFY_UUID, properties: { notify: true }, value: null,
     addEventListener(type, fn) { if (type === 'characteristicvaluechanged') listeners.add(fn); },
     removeEventListener(type, fn) { if (type === 'characteristicvaluechanged') listeners.delete(fn); },
     async startNotifications() { state.started += 1; return this; },
     async stopNotifications() { state.stopped += 1; return this; },
   };
   const service = {
-    uuid: 'fff0',
-    async getCharacteristic(uuid) { assert.equal(uuid, 'fff1'); return notify; },
+    uuid: SERVICE_UUID,
+    async getCharacteristic(uuid) { assert.equal(uuid, NOTIFY_UUID); return notify; },
   };
   const gatt = {
     connected: true,
     async connect() { return this; },
     disconnect() { state.disconnected += 1; },
-    async getPrimaryService(uuid) { assert.equal(uuid, 'fff0'); return service; },
+    async getPrimaryService(uuid) { assert.equal(uuid, SERVICE_UUID); return service; },
   };
   const device = { name: 'test-drum', gatt, addEventListener() {}, removeEventListener() {} };
   const environment = {
     secure: true,
     bluetooth: {
       async requestDevice(options) {
-        assert.deepEqual(options, { acceptAllDevices: true, optionalServices: ['fff0'] });
+        assert.deepEqual(options, { acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
         return device;
       },
     },
@@ -178,7 +178,7 @@ test('client: connect subscribes, notifications become 8-bit UART frames without
     onSixteenBit: frame => sixteen.push(frame),
   });
   const info = await client.connect();
-  assert.deepEqual(info, { name: 'test-drum', serviceUuid: 'fff0', notifyUuid: 'fff1' });
+  assert.deepEqual(info, { name: 'test-drum', serviceUuid: SERVICE_UUID, notifyUuid: NOTIFY_UUID });
   assert.equal(fake.state.started, 1);
 
   const tail = new Array(52).fill(0x5a);

@@ -245,6 +245,7 @@ withApp(APP, PORT, async ({browser, base}) => {
     await page.waitForFunction(() => !!window.BeatGuide);
     assert.equal(await page.evaluate(() => BeatGuide.isOpen), false);
     await page.locator('[data-nav="free"]').click();
+    await page.locator('[data-free-mode="drum"]').click();   // 自由演奏 asks: drums or piano
     await stepOne(page);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), seenKey), null, 'opening the tour does not mark it done');
     await page.locator(guide + '.has3d').waitFor();
@@ -305,6 +306,7 @@ withApp(APP, PORT, async ({browser, base}) => {
     await page.locator('.free-stage-view [data-nav="library"]').click();
     await page.waitForFunction(() => BeatLab.getState().page === 'library');
     await page.locator('[data-nav="free"]').first().click();
+    await page.locator('[data-free-mode="drum"]').click();
     await checkStage(page);
     assert.equal(await page.evaluate(() => BeatGuide.isOpen), false);
     assert.deepEqual(desktop.problems, []);

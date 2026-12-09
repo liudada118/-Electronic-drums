@@ -164,7 +164,11 @@
   // One way to sound a pad or a key, scheduled or now.
   function playSound(id,velocity,when){const k=pianoKeys.find(k=>k.id===id);return k?audio.piano(k.midi,velocity,when):audio.hit(id,velocity,when);}
   // What the pads and keys play right now: the piano on its own pages, the drums everywhere else.
-  function currentInstrument(){if(['game','result'].includes(state.page)&&state.session)return state.session.item.piano?'piano':'drum';if(state.page==='free')return state.freeMode;if(state.page==='piano')return'piano';return'drum';}
+  // pendingItem: the song or lesson being set up (its dialog, the reminders before it, the sensor panel opened from
+  // them), from openItem() until it starts, the page is left, or its dialog is closed without starting.
+  // The drum play guide (play-guide.js) is always drums, whatever page it opens on.
+  let pendingItem=null;
+  function currentInstrument(){if(window.BeatPlayGuide?.isOpen)return'drum';if(['game','result'].includes(state.page)&&state.session)return state.session.item.piano?'piano':'drum';if(pendingItem)return pendingItem.piano?'piano':'drum';if(state.page==='free')return state.freeMode;if(state.page==='piano')return'piano';return'drum';}
   // The sensor reads the side of the mat that is being played (drum-input.js listens); said once per change.
   let announcedInstrument=null;
   function announceInstrument(){const now=currentInstrument();if(now===announcedInstrument)return;announcedInstrument=now;window.dispatchEvent(new CustomEvent('beatlab:instrument',{detail:{instrument:now}}));}
@@ -363,13 +367,14 @@
     if(!window.BeatPlayGuide||window.BeatPlayGuide.isOpen)return false;
     const speed=Number(options.speed)||1;
     playGuidePage=state.page;
-    return window.BeatPlayGuide.open({mode,item:{title:item.title,fullTrack:!!item.fullTrack},
+    const opened=window.BeatPlayGuide.open({mode,item:{title:item.title,fullTrack:!!item.fullTrack},
       setting:`${item.lesson?'关卡练习':options.difficulty==='normal'?'进阶谱面':'基础谱面'} · ${speed===1?'原速':`${speed}×`}`,
       bpm:Math.round((item.fullTrack?item.chart?.bpm:item.bpm)||90),
       pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS,velocity:state.strength,icon,
       sound:(pad,velocity)=>{if(audio.ready)audio.hit(pad,velocity);},
       tick:(delay,accent)=>{if(audio.ready)audio.tick(audio.now+delay,accent);},
       onClose:reason=>{
+        queueMicrotask(announceInstrument);   // the guide is closed by then
         if(reason==='leave')return;
         playGuideSeenThisVisit=true;
         try{localStorage.setItem(playGuideSeenKey,'1');}catch{/* private browsing: remember for this visit */}
@@ -377,6 +382,8 @@
         if(reason==='start'||reason==='skip'){startGame(item,{...options,guided:true},false);return;}
         if(dialogItem===item&&state.page===playGuidePage&&!['game','result'].includes(state.page))itemDialog();
       }});
+    if(opened)announceInstrument();   // the guide is drums: the sensor reads the drum side while it is open
+    return opened;
   }
   async function openFullTrack(id){
     if(!window.BeatFullTracks||!(window.BeatFullTrackCatalog||[]).some(track=>track.id===id))return;
@@ -505,7 +512,7 @@
   let dialogOpenedAt=0,dialogOpener=null,lastClick=null;
   function showDialog(html){const d=$('#dialog');d.innerHTML=`<div class="dialog-body">${html}</div>`;if(!d.open){d.showModal();dialogOpenedAt=performance.now();dialogOpener=lastClick;}}
   function closeDialog(){$('#dialog').close();}
-  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;dialogGuest=asGuest;modalOptions={difficulty:'easy',speed:1};dialogBoardPeriod='all';resetDialogCircle();const ask=playPrompt(asGuest);if(ask){promptDialog(ask);return;}itemDialog();}
+  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;pendingItem=item;announceInstrument();dialogGuest=asGuest;modalOptions={difficulty:'easy',speed:1};dialogBoardPeriod='all';resetDialogCircle();const ask=playPrompt(asGuest);if(ask){promptDialog(ask);return;}itemDialog();}
   // Before the settings of a playable item, two reminders, each with a way past it: sign in (where there is an
   // account service and nobody is signed in), then connect the sensor drum (where this browser can reach one and
   // none is connected). Playing as a guest and playing with keys or touch stay possible.
@@ -534,7 +541,7 @@
     showDialog(`<div class="dialog-top"><h2 id="dialog-title">${item.lesson?'准备好这一小步':'找到舒服的速度'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><div class="eyebrow" style="color:var(--muted);font-size:9px">${item.lesson?'SMALL STEPS / BIG RHYTHM':item.en}</div><h3>${item.title}</h3><p>${item.desc}</p></div></div><div class="field"><span class="field-title">谱面难度</span><div class="segmented">${[['easy','基础 · 慢慢找到感觉'],['normal','进阶 · 多一点挑战']].map(([v,t])=>`<button data-difficulty="${v}" class="${modalOptions.difficulty===v?'active':''}" aria-pressed="${modalOptions.difficulty===v}">${t}</button>`).join('')}</div></div><div class="field"><span class="field-title">演奏速度 · ${Math.round(item.bpm*modalOptions.speed)} BPM</span><div class="segmented">${[.75,1,1.25].map(v=>`<button data-speed="${v}" class="${modalOptions.speed===v?'active':''}" aria-pressed="${modalOptions.speed===v}">${v===1?'原速':v===.75?'慢一点 · 0.75×':'快一点 · 1.25×'}</button>`).join('')}</div></div>${itemBoardHTML(item)}${dialogCircleHTML()}<p class="hint">${icon('keys')} 使用 ${padKeys} 或点击屏幕鼓面，八个鼓的排列与鼓垫一致。首次开始会启用声音。</p><div class="dialog-footer"><button class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button class="btn" data-action="start-play">${icon('play')}开始演奏</button></div>${item.fullTrack?`<button class="small-link example-link" data-full-track="${esc(item.fullTrack)}">不看提示，自由跟打 ${icon('arrow')}</button><p class="hint">整首 ${formatTime(item.duration)}，鼓点方块落到判定线时敲对应的鼓。鼓点提示由 JQTempo 按录音的拍子编配，不是原曲的官方鼓谱。<br>“${esc(item.title)}” ${esc(item.artist)}${item.creditSite?` (${esc(item.creditSite)})`:''} · ${item.notice?esc(item.notice):`Licensed under ${esc(item.licenseName)}`}</p>`:''}`);loadItemLeaderboard(item);loadDialogCircle();}
   function deviceDialog(){if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">输入与声音</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="device-visual">${icon('keys')}<span class="device-line"></span>${icon('phone')}<span class="device-line"></span>${icon('speaker')}</div><h3>先用双手，试试这段节奏。</h3><p class="device-copy" style="margin-top:10px">${window.BeatDrumInput?'可以用键盘和触控模拟鼓面，也可以把传感器鼓插到这台电脑的 USB 口上直接敲。声音在本机浏览器生成，无需联网。':'当前是可交互原型，使用键盘和触控模拟鼓面输入，尚未连接真实传感器。声音在本机浏览器生成，无需联网。'}</p>${window.BeatDrumInput?`<div class="device-state"><span>传感器鼓 · ${esc(window.BeatDrumInput.statusText())}</span><button class="btn secondary" data-sensor="open">连接与调试</button></div>`:''}<div class="device-state"><span>键盘 / 触控输入</span><button class="btn secondary" data-action="toggle-input">${state.input?'暂停输入':'恢复输入'}</button></div><div class="device-state"><span>本机音源</span><span style="color:var(--mint)" id="audio-status">${audio.ready?'已启用':'等待点击启用'}</span></div><div class="field" style="margin:20px 0 0"><div class="range-label"><label for="modal-volume">鼓声音量</label><output id="modal-volume-label">${Math.round(state.volume*100)}%</output></div><input type="range" id="modal-volume" min="0" max="100" value="${state.volume*100}"></div><p class="hint">建议先调低系统音量，再试敲。这里不代表真实传感延迟测试。</p><div class="dialog-footer"><button class="btn" data-action="test-sound">${icon('speaker')}试敲声音</button></div>`);}
   function stopActivities(){window.BeatFullTracks?.pause();state.session?.music?.dispose();cancelAnimationFrame(raf);cancelAnimationFrame(replayFrame);clearTimeout(replayTimer);clearInterval(recordingTimer);clearInterval(tickTimer);if(state.recording)stopRecording();state.replaying=false;state.metro=false;audio.stop();}
-  function go(page){leaveResult();stopActivities();state.session=null;state.page=page;render();window.scrollTo(0,0);}
+  function go(page){leaveResult();stopActivities();state.session=null;pendingItem=null;state.page=page;render();window.scrollTo(0,0);}
   // focus: what the leaderboard page shows first. It goes with the 离开 button of the prompt, so a prompt that is
   // declined (继续演奏, Esc) leaves nothing behind for a later visit.
   function navTo(page,focus){if(state.session&&state.page==='game'&&!state.session.ended){if(!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">先离开这段节奏？</h2></div><p class="device-copy">当前演奏尚未完成，不会保存为完整成绩。</p><div class="dialog-footer"><button class="btn secondary" data-action="keep-playing">继续演奏</button><button class="btn" data-leave="${page}"${focus?` data-focus="${esc(focus)}"`:''}>离开</button></div>`);}else if(page!==state.page){leaderboardFocus=focus||null;go(page);}else window.scrollTo(0,0);}
@@ -553,7 +560,7 @@
       if(openPlayGuide('start',item,options))return;
     }
     leaveResult();   // 再来一次 / 以更慢速度再练 / 听示范 from the result page
-    stopActivities();closeDialog();
+    stopActivities();pendingItem=null;closeDialog();
     if(item.fullTrack)return startSongGame(item,options,demo);
     const bpm=Math.max(40,Math.min(180,Math.round(item.bpm*(options.speed||1))));
     // A piano chart comes from its melody (piano.js); its notes are keys, which the judge is told about.
@@ -1266,6 +1273,9 @@
   document.addEventListener('change',e=>{if(e.target.id==='catalog-sort'){state.sort=e.target.value;refreshCatalog();}if(e.target.id==='kit-select'){state.kit=e.target.value;audio.setKit(state.kit);toast(state.kit==='studio'?'已切换原声鼓组':'已切换电子鼓组');}if(e.target.id==='piano-tone'){state.pianoTone=['grand','electric','musicbox'].includes(e.target.value)?e.target.value:'grand';audio.setPianoTone?.(state.pianoTone);if(audio.ready)audio.piano(Piano.keyOf('do').midi,.7);toast(state.pianoTone==='grand'?'已切换三角钢琴':state.pianoTone==='electric'?'已切换电钢琴':'已切换八音盒');}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){window.BeatFullTracks?.pause();if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();if(state.recording)stopRecording();stopReplay();clearInterval(tickTimer);state.metro=false;audio.stop();syncFree();}});
   $('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog')&&performance.now()-dialogOpenedAt>400)closeDialog();});
+  // A song's dialog closed without starting it: the sensor goes back to what the page plays. Not while the sensor
+  // panel opened from its reminder is up (it closed the dialog to open), nor while the dialog was only redrawn.
+  $('#dialog').addEventListener('close',()=>{if($('#dialog').open||document.getElementById('sensor-panel')?.open||window.BeatPlayGuide?.isOpen)return;pendingItem=null;announceInstrument();});
   window.addEventListener('resize',resizeCanvas);
   // Closing or reloading the page on an undecided result keeps the run in my records, as leaving it for another page
   // does; a page brought back from the browser's cache then shows the settled line instead of the choices.

@@ -93,6 +93,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const { context, page } = await newPage(browser);
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await page.locator('[data-free-mode="drum"]').click();   // 自由演奏 asks: drums or piano
       await openFreeControls(page);
       await page.waitForFunction(() => { const p = document.querySelector('#ft-progress'); return p && !p.disabled; }, null, { timeout: 15000 });
       const b = await bar(page);
@@ -892,6 +893,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       const { context, page, problems } = await newPage(browser);
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await page.locator('[data-free-mode="drum"]').click();
       await page.locator('.drum-pad[data-pad="snare"]').click();
       await page.waitForFunction(() => BeatLab.getState().drumSamples === 8, null, { timeout: 8000 });
       const v = await voiceLevels(page);
@@ -909,6 +911,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await page.route(/kick-01\.wav/, route => route.abort());
       await page.goto(base + '/');
       await page.locator('[data-nav="free"]').first().click();
+      await page.locator('[data-free-mode="drum"]').click();
       await page.locator('.drum-pad[data-pad="kick"]').click();
       await page.waitForFunction(() => BeatLab.getState().drumSamples === 7, null, { timeout: 8000 });
       const pad = await lastPad(page);

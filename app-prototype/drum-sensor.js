@@ -60,6 +60,13 @@
   var PIANO_SHAPES = PIANO_PADS.map(function (_, key) {
     return [4 * key, 0, 4 * key + 4, 0, 4 * key + 4, ROWS, 4 * key, ROWS];
   });
+  // The core of each key: its two middle columns, where a press on the key carries most of its weight
+  // (the capture: 60 to 75 %) and where the edge of a press on the next key does not reach.
+  var PIANO_CORES = PIANO_PADS.map(function (_, key) {
+    var cells = [];
+    for (var row = 0; row < ROWS; row += 1) cells.push(row * COLS + 4 * key + 1, row * COLS + 4 * key + 2);
+    return cells;
+  });
 
   // A cell is row * 32 + column, seen from the front of the sensor: row 0 at the top, column 0 on
   // the left. Its hardware channel is column * 32 + 22 - row, counted from one, so it sits one
@@ -78,19 +85,46 @@
         if (inShape(column + 0.5, row + 0.5, shapes[candidate])) { zoneOfCell[cell] = candidate; zoneCells[candidate].push(cell); break; }
       }
     }
-    return { name: name, pads: pads, zoneOfCell: zoneOfCell, zoneCells: zoneCells, hold: false, velocityScale: 1 };
+    return { name: name, pads: pads, zoneOfCell: zoneOfCell, zoneCells: zoneCells, keys: false };
   }
   // The two sides of the mat share the one sensor, so a press alone cannot say which side is up:
   // the page says it (createDetector / createPipeline: configure({ layout })).
   var LAYOUTS = { drum: layoutOf('drum', SHAPES, ZONE_PADS), piano: layoutOf('piano', PIANO_SHAPES, PIANO_PADS) };
-  // A key is pressed, not struck: the same capture shows each press climbing for about 100 ms to its
-  // full weight, staying there while the finger rests, and falling away on release. So a key that has
-  // played stays down (hold) until its weight has fallen below RELEASE of what the press added, and the
-  // first frame of a press, which is all that is waited for, rises less than a stick's: its strength is
-  // reckoned on a third of the drum's scale.
-  LAYOUTS.piano.hold = true;
-  LAYOUTS.piano.velocityScale = 1 / 3;
-  var RELEASE = 0.5;
+  // A key is pressed, not struck, and the same capture shows what that changes (one press of each key,
+  // piano side up, 2026-12-07): a press climbs for about 100 ms to its full weight, rests there while
+  // the finger stays, and falls away on release. It is three to five columns wide, about one key, and
+  // its edge reaches the next key: by up to 13 % of its own weight while it rises, 7 % at its full
+  // weight. So the keys have their own rules (presses); the drums keep theirs untouched.
+  //
+  // A key's weight is the sum of its own four columns. What plays it is its own weight (own): every
+  // frame, what the key gained, less KEY_SPILL of what its neighbour gained in the same frame. A
+  // neighbour's press reaching into the key is gained only while that neighbour gains more, so it
+  // does not add up; a hand resting still on the next key gains nothing, so it takes nothing away from
+  // a press beside it; two keys pressed together each keep most of theirs.
+  // And next to a key that carries more than it does, a key plays only when at least KEY_CORE of what
+  // it carries is on its core (PIANO_CORES), and only if it went down at KEY_PACE or faster at some
+  // moment since its own weight left zero: the edge of the other press, leaning or spreading as it
+  // rests, or reaching in from both sides between two presses, stays on the key's outer columns, and
+  // creeps in at a tenth of the pace of a press (while the other press goes down fast, its edge is
+  // taken away by KEY_SPILL, so its own weight starts only when the creeping does).
+  //   KEY_SPILL     the share of a neighbour's gain that may be its edge (13 % measured, with room)
+  //   KEY_CORE      the share of its weight a key carries on its core, at the least, to be pressed
+  //   KEY_PACE      the least gain in one frame of a key pressed beside a heavier one (the capture:
+  //                 presses gain 80 to 450 a frame as they go down, a neighbour's edge 10 to 45)
+  //   KEY_RELEASE   up again once the key's weight has fallen to half of the most it carried
+  //   KEY_REPRESS   pressed again while something still rests on it (it never came up): a fall of this
+  //                 share of what it carries, then a rise of KEY_AGAIN of it (real presses sway by at
+  //                 most 8 %, so a key held still never plays again)
+  //   KEY_CREEP     a key that is up drifts slowly towards a small load left on it
+  //   KEY_FALL      once up, the level it rests at follows what is left down by at most this a frame
+  //   KEY_FULL      how much a key's weight rises in one frame (about 10 ms) at full strength; the
+  //                 presses of the capture rose 210 to 450, which comes out at 0.45 to 0.7
+  // A frame that cannot be a reading of the mat is skipped: more than half of all points near full
+  // scale, or nearly nothing at all right after a frame that carried weight (a dropout in the middle of
+  // a press; a real release takes 15 to 20 frames). Only one frame in a row is skipped as a dropout.
+  LAYOUTS.piano.keys = true;
+  LAYOUTS.piano.cores = PIANO_CORES;
+  var KEY_SPILL = 0.25, KEY_CORE = 0.3, KEY_PACE = 50, KEY_RELEASE = 0.5, KEY_REPRESS = 0.35, KEY_AGAIN = 0.2, KEY_CREEP = 0.08, KEY_FALL = 0.7, KEY_FULL = 800;
   // The drum side, as before there were two.
   var ZONE_OF_CELL = LAYOUTS.drum.zoneOfCell;
   var ZONE_CELLS = LAYOUTS.drum.zoneCells;
@@ -292,9 +326,13 @@
     var rise = new Int32Array(ZONES), hitBase = new Int32Array(ZONES);
     var lastHit = new Float64Array(ZONES).fill(-Infinity);
     var framesSinceHit = new Float64Array(ZONES).fill(Infinity);
-    // Keys only (layout.hold): down since it played, and the most its zone has carried since then.
-    var down = new Uint8Array(ZONES), most = new Int32Array(ZONES);
     var frameMs = 0, seen = 0;
+    // Keys only: the key's weight, the level it rests at, its own weight above that (see above), what
+    // it gained this frame, and while down the most it has carried and the least since then.
+    var total = new Int32Array(ZONES), base = new Float64Array(ZONES), own = new Float64Array(ZONES), gain = new Int32Array(ZONES);
+    var core = new Int32Array(ZONES), coreBase = new Float64Array(ZONES), pace = new Float64Array(ZONES);
+    var down = new Uint8Array(ZONES), fell = new Uint8Array(ZONES), peak = new Int32Array(ZONES), valley = new Int32Array(ZONES);
+    var lastAll = 0, skipped = false;
 
     function configure(next) {
       if (!next) return;
@@ -303,11 +341,112 @@
       if (next.frameMs >= 0) frameMs = next.frameMs;
       if (LAYOUTS[next.layout] && LAYOUTS[next.layout] !== layout) { layout = LAYOUTS[next.layout]; reset(); }
     }
-    function reset() { seen = 0; energy.fill(0); previous.fill(0); earlier.fill(0); lastHit.fill(-Infinity); framesSinceHit.fill(Infinity); down.fill(0); most.fill(0); }
+    function reset() {
+      seen = 0; energy.fill(0); previous.fill(0); earlier.fill(0); lastHit.fill(-Infinity); framesSinceHit.fill(Infinity);
+      total.fill(0); base.fill(0); own.fill(0); gain.fill(0); core.fill(0); coreBase.fill(0); pace.fill(0); down.fill(0); fell.fill(0); peak.fill(0); valley.fill(0); lastAll = 0; skipped = false;
+    }
     configure(settings);
 
+    function quietAt(zone, time) {
+      return time - lastHit[zone] >= retriggerMs && (frameMs === 0 || framesSinceHit[zone] * frameMs >= retriggerMs);
+    }
+
+    // The drums: a zone whose energy jumps by at least the threshold (see above).
+    function strikes(time) {
+      var zone, hits = null, strongest = 0;
+      // What a zone that was just hit has risen to by now: spill-over is judged against that,
+      // not against the first, possibly partial, frame of the hit.
+      var reference = 0;
+      for (zone = 0; zone < ZONES; zone += 1) {
+        framesSinceHit[zone] += 1;
+        var sinceHit = time - lastHit[zone], sinceHitOnWire = framesSinceHit[zone] * frameMs;
+        var quiet = sinceHit >= retriggerMs && (frameMs === 0 || sinceHitOnWire >= retriggerMs);
+        var jump = energy[zone] - Math.min(previous[zone], earlier[zone]);
+        rise[zone] = jump >= threshold && quiet ? jump : 0;
+        if (rise[zone] > strongest) strongest = rise[zone];
+        if (sinceHit <= SPILL_WINDOW_MS || (frameMs > 0 && sinceHitOnWire <= SPILL_WINDOW_MS)) reference = Math.max(reference, energy[zone] - hitBase[zone]);
+      }
+      if (strongest > 0) {
+        var minimum = Math.max(reference, strongest) * CROSSTALK;
+        for (zone = 0; zone < ZONES; zone += 1) {
+          var found = rise[zone];
+          if (found === 0 || found < minimum) continue;
+          lastHit[zone] = time;
+          framesSinceHit[zone] = 0;
+          hitBase[zone] = energy[zone] - found;
+          (hits || (hits = [])).push({ zone: zone, pad: layout.pads[zone], layout: layout.name, velocity: velocityOf(found, fullScale), rise: found, time: time });
+        }
+      }
+      return hits;
+    }
+
+    // The keys (see KEY_* above). A key that is up plays once its own weight reaches the threshold,
+    // however fast or slowly it got there. While down it is followed on its whole weight: up again at
+    // KEY_RELEASE of the most it carried; still loaded, a fall and a rise of KEY_REPRESS play it again.
+    // The rise is looked at before the most it carried moves up, so that a second press deeper than the
+    // first still counts. Strength is how fast the key went down: its biggest gain in the last two frames.
+    function presses(time) {
+      var zone, hits = null;
+      for (zone = 0; zone < ZONES; zone += 1) gain[zone] = seen ? total[zone] - previous[zone] : 0;
+      for (zone = 0; zone < ZONES; zone += 1) {
+        framesSinceHit[zone] += 1;
+        var weight = total[zone];
+        rise[zone] = 0;
+        // its own weight: what it gained, less the share of a neighbour's gain that may be that neighbour's edge
+        var next = Math.max(zone > 0 ? gain[zone - 1] : 0, zone + 1 < ZONES ? gain[zone + 1] : 0, 0);
+        own[zone] = clamp(own[zone] + gain[zone] - KEY_SPILL * next, 0, Math.max(0, weight - base[zone]));
+        // pace: its fastest gain in one frame since its own weight left zero
+        pace[zone] = own[zone] > 0 ? Math.max(pace[zone], gain[zone]) : 0;
+        if (down[zone]) {
+          var carried = peak[zone] - base[zone];
+          if (weight < valley[zone]) valley[zone] = weight;
+          if (peak[zone] - valley[zone] >= Math.max(threshold, carried * KEY_REPRESS)) fell[zone] = 1;
+          if (fell[zone] && weight - valley[zone] >= Math.max(threshold, carried * KEY_AGAIN) && quietAt(zone, time)) rise[zone] = weight - valley[zone];
+          else if (weight - base[zone] <= carried * KEY_RELEASE) { down[zone] = 0; base[zone] = weight; coreBase[zone] = core[zone]; own[zone] = 0; }
+          else if (weight > peak[zone]) { peak[zone] = weight; valley[zone] = weight; fell[zone] = 0; }
+        } else {
+          if (weight < base[zone]) base[zone] = Math.max(weight, base[zone] * KEY_FALL);
+          else if (weight - base[zone] < threshold / 2) base[zone] += (weight - base[zone]) * KEY_CREEP;
+          if (core[zone] < coreBase[zone]) coreBase[zone] = Math.max(core[zone], coreBase[zone] * KEY_FALL);
+          else if (core[zone] - coreBase[zone] < threshold / 4) coreBase[zone] += (core[zone] - coreBase[zone]) * KEY_CREEP;
+          if (own[zone] >= threshold && quietAt(zone, time) && onCore(zone)) rise[zone] = Math.round(own[zone]);
+        }
+        energy[zone] = Math.round(own[zone]);
+      }
+      if (seen < WARM_UP) return null;
+      for (zone = 0; zone < ZONES; zone += 1) {
+        if (!rise[zone]) continue;
+        var speed = Math.max(gain[zone], previous[zone] - earlier[zone], 0);
+        down[zone] = 1; fell[zone] = 0; peak[zone] = total[zone]; valley[zone] = total[zone];
+        lastHit[zone] = time;
+        framesSinceHit[zone] = 0;
+        (hits || (hits = [])).push({ zone: zone, pad: layout.pads[zone], layout: layout.name, velocity: velocityOf(speed, KEY_FULL), rise: rise[zone], time: time });
+      }
+      return hits;
+    }
+
+    // Whether a key may be pressed for its core and its pace (see KEY_CORE, KEY_PACE): always, unless a
+    // neighbour carries more.
+    function onCore(zone) {
+      var carries = total[zone] - base[zone];
+      var more = (zone > 0 && total[zone - 1] - base[zone - 1] >= carries) || (zone + 1 < ZONES && total[zone + 1] - base[zone + 1] >= carries);
+      return !more || (core[zone] - coreBase[zone] >= KEY_CORE * carries && pace[zone] >= KEY_PACE);
+    }
+
+    // Whether a frame can be a reading of the mat (see above). Keys only: the drums are as they were.
+    function plausible(cells) {
+      var all = 0, full = 0;
+      for (var cell = 0; cell < CELLS; cell += 1) { all += cells[cell]; if (cells[cell] >= 200) full += 1; }
+      if (full > CELLS / 2) return false;
+      var dropout = !skipped && lastAll >= 2 * threshold && all < lastAll * 0.05;
+      skipped = dropout;
+      if (dropout) return false;
+      lastAll = all;
+      return true;
+    }
+
     return {
-      /** Energy of each zone in the frame processed last. */
+      /** Energy of each zone in the frame processed last; for keys, what it carries above its resting level. */
       levels: energy,
       get threshold() { return threshold; },
       get fullScale() { return fullScale; },
@@ -318,44 +457,28 @@
       reset: reset,
       /** `cells` are the processed values of one frame, `time` is in milliseconds. Returns the hits it shows. */
       process: function (cells, time) {
-        var zone, hits = null;
+        var zone, hits = null, keys = layout.keys;
+        if (keys && !plausible(cells)) return NONE;
         for (zone = 0; zone < ZONES; zone += 1) {
           var list = layout.zoneCells[zone], sum = 0;
           for (var index = 0; index < list.length; index += 1) sum += cells[list[index]];
-          energy[zone] = sum;
+          if (keys) total[zone] = sum; else energy[zone] = sum;
+          if (keys) { var inner = layout.cores[zone], mid = 0; for (var at = 0; at < inner.length; at += 1) mid += cells[inner[at]]; core[zone] = mid; }
         }
-        if (seen >= WARM_UP) {
-          var strongest = 0;
-          // What a zone that was just hit has risen to by now: spill-over is judged against that,
-          // not against the first, possibly partial, frame of the hit.
-          var reference = 0;
-          for (zone = 0; zone < ZONES; zone += 1) {
-            framesSinceHit[zone] += 1;
-            if (down[zone]) {
-              if (energy[zone] > most[zone]) most[zone] = energy[zone];
-              else if (energy[zone] - hitBase[zone] <= (most[zone] - hitBase[zone]) * RELEASE) down[zone] = 0;
-            }
-            var sinceHit = time - lastHit[zone], sinceHitOnWire = framesSinceHit[zone] * frameMs;
-            var quiet = !down[zone] && sinceHit >= retriggerMs && (frameMs === 0 || sinceHitOnWire >= retriggerMs);
-            var jump = energy[zone] - Math.min(previous[zone], earlier[zone]);
-            rise[zone] = jump >= threshold && quiet ? jump : 0;
-            if (rise[zone] > strongest) strongest = rise[zone];
-            if (sinceHit <= SPILL_WINDOW_MS || (frameMs > 0 && sinceHitOnWire <= SPILL_WINDOW_MS)) reference = Math.max(reference, energy[zone] - hitBase[zone]);
-          }
-          if (strongest > 0) {
-            var minimum = Math.max(reference, strongest) * CROSSTALK;
-            for (zone = 0; zone < ZONES; zone += 1) {
-              var found = rise[zone];
-              if (found === 0 || found < minimum) continue;
-              lastHit[zone] = time;
-              framesSinceHit[zone] = 0;
-              hitBase[zone] = energy[zone] - found;
-              if (layout.hold) { down[zone] = 1; most[zone] = energy[zone]; }
-              (hits || (hits = [])).push({ zone: zone, pad: layout.pads[zone], layout: layout.name, velocity: velocityOf(found, fullScale * layout.velocityScale), rise: found, time: time });
-            }
-          }
+        // Keys at the first frame (a connection, or the page turning to the piano): a key already
+        // loaded is taken as down, so a press under way when it started does not play on its own.
+        if (keys && seen === 0) for (zone = 0; zone < ZONES; zone += 1) {
+          base[zone] = 0; own[zone] = 0; coreBase[zone] = core[zone];
+          down[zone] = total[zone] >= threshold / 2 ? 1 : 0;
+          if (!down[zone]) base[zone] = total[zone];
+          peak[zone] = total[zone]; valley[zone] = total[zone]; fell[zone] = 0;
         }
-        for (zone = 0; zone < ZONES; zone += 1) { earlier[zone] = previous[zone]; previous[zone] = energy[zone]; }
+        if (keys) hits = presses(time);
+        else if (seen >= WARM_UP) hits = strikes(time);
+        for (zone = 0; zone < ZONES; zone += 1) {
+          earlier[zone] = previous[zone];
+          previous[zone] = keys ? total[zone] : energy[zone];
+        }
         seen += 1;
         return hits || NONE;
       }
@@ -395,7 +518,9 @@
       for (var index = 0; index < hits.length; index += 1) {
         var hit = hits[index];
         hit.baseline = Uint8Array.from(zoneSum(earlier, hit.zone) < zoneSum(before, hit.zone) ? earlier : before);
-        hit.position = locate(cells, hit.baseline, detector.layout.zoneCells[hit.zone]);
+        // A key pressed slowly may have gained nothing in the frames the baseline comes from: then it
+        // is where the key's whole weight is.
+        hit.position = locate(cells, hit.baseline, detector.layout.zoneCells[hit.zone]) || locate(cells, null, detector.layout.zoneCells[hit.zone]);
         hitCount += 1;
         if (options.onHit) options.onHit(hit);
       }
@@ -436,6 +561,7 @@
     ROWS: ROWS, COLS: COLS, CELLS: CELLS, FRAME: FRAME, ZONES: ZONES,
     MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), DEFAULTS: Object.assign({}, DEFAULTS),
     RAW_INDEX: RAW_INDEX, ZONE_OF_CELL: ZONE_OF_CELL, ZONE_CELLS: ZONE_CELLS, LAYOUTS: LAYOUTS,
+    KEY: { SPILL: KEY_SPILL, CORE: KEY_CORE, PACE: KEY_PACE, RELEASE: KEY_RELEASE, REPRESS: KEY_REPRESS, AGAIN: KEY_AGAIN, CREEP: KEY_CREEP, FALL: KEY_FALL, FULL: KEY_FULL },
     thresholdFor: thresholdFor, velocityOf: velocityOf, encodeFrame: encodeFrame, channelOf: channelOf, locate: locate,
     createFrameReader: createFrameReader, createProcessor: createProcessor, createDetector: createDetector, createPipeline: createPipeline
   };

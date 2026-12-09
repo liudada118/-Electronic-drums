@@ -58,21 +58,6 @@
   }
   var careRidePhrases = [17, 33, 49, 65];   // first bars of the phrases that keep time on the ride
 
-  // 天外来物 (internal demo; the app plays the recording with its drums removed). The cues follow the
-  // drum part that was on the recording, measured from the separated drum track:
-  //   bar 1 intro; 2-20 verse (kick on 1, snare on 2 and 4, nothing else); 21 break, 22 fill;
-  //   23-31 chorus (hi-hat eighths, kick on 1 and "3 and", snare on 2 and 4), 32 two closing accents;
-  //   33-43 second verse (from bar 36 with a kick on "3 and"), 44 stop, 45 fill, 46 a two-beat bar;
-  //   47-54 bridge without drums; 55-56 build, 57 fill; 58-66 chorus, 67 closing accents,
-  //   68 a two-beat bar; 69-71 the verse figure again; last kick on beat 1 of bar 72.
-  // The tempo is not constant: 68 BPM in the verses, 67.7 from each chorus on, and the last bar slows
-  // down; the two-beat bars are in the map as well. The cymbals of the normal level are BEATLAB's
-  // addition where the recording had none: hi-hat on the beats in the first verse, ride in the second.
-  var skyVerse = [[0, K, 0.9], [1, S, 0.8], [3, S, 0.8]];
-  var skyVerseKick = [[0, K, 0.9], [1, S, 0.8], [2.5, K, 0.75], [3, S, 0.8]];   // also the chorus figure
-  var skyPulse = [[0, K, 0.8], [2, K, 0.7]];
-  var skyBuild = [[0, S, 0.7], [1, S, 0.75], [2, S, 0.8], [3, S, 0.85]];
-
   var charts = {
     funkorama: {
       bpm: 101, beatsPerBar: 4, downbeat: 0.0135, swing: 0.5, lastEvent: 198.45,
@@ -155,66 +140,6 @@
         careRidePhrases.map(function (bar) { return [bar + 7, bar + 7, 'nRideFill']; }),
         [[81, 81, 'nEnd']]
       )
-    },
-
-    tianwailaiwu: {
-      bpm: 68, beatsPerBar: 4, downbeat: 0.834, swing: 0.5, lastEvent: 254,
-      tempo: [[1, 68], [23, 67.7], [33, 68], [46, 68, 2], [47, 67.7, 4], [68, 67.7, 2], [69, 68, 4], [71, 67.14]],
-      patterns: {
-        // Easy. Beat 3 stays free in the verses: the recorded kick, where there is one, is on "3 and".
-        eVerse: [[0, K, 0.9], [1, S, 0.75], [3, S, 0.75]],
-        eVerseAlt: [[0, K, 0.9], [1, S, 0.75], [2, S, 0.75]],
-        eBreak: [[1, S, 0.75], [3, S, 0.75]],
-        eFill: [[0, S, 0.8], [1, T1, 0.8], [2, T2, 0.8], [3, T3, 0.8]],
-        eChorus: [[0, K, 0.9], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
-        eChorusOpen: [[0, C, 0.85], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
-        eChorusTurn: [[0, K, 0.9], [1, S, 0.75], [2, T1, 0.8], [3, T3, 0.8]],
-        eClose: [[0, C, 0.85], [2, K, 0.85]],
-        eStop: [[0, K, 0.9]],
-        eShortFill: [[0, S, 0.8], [1, T1, 0.8], [2, T3, 0.8]],
-        ePulse: skyPulse,
-        ePulseOpen: [[0, C, 0.8], [2, K, 0.7]],
-        eBuild: skyBuild,
-        eBuildOn: [[0, K, 0.9], [3, S, 0.8]],
-        // Normal.
-        nVerse: keep(H, QUARTERS).concat(skyVerse),
-        nVerseAlt: keep(H, QUARTERS).concat([[0, K, 0.9], [1, S, 0.8], [2, S, 0.8]]),
-        nBreak: keep(H, QUARTERS).concat([[1, S, 0.8], [3, S, 0.8]]),
-        nFill: [[0, S, 0.8], [0.5, S, 0.75], [1, T1, 0.8], [1.5, T1, 0.75], [2, T2, 0.8], [3, T3, 0.85]],
-        nChorus: keep(H, EIGHTHS).concat(skyVerseKick),
-        nChorusOpen: opening(keep(H, EIGHTHS).concat(skyVerseKick)),
-        nChorusTurn: keep(H, [0, 0.5, 1, 1.5]).concat([[0, K, 0.9], [1, S, 0.8], [2, T1, 0.8], [2.5, T1, 0.75], [3, T2, 0.8], [3.5, T3, 0.85]]),
-        nClose: [[0, K, 0.9], [0, C, 0.85], [2, K, 0.85]],
-        nVerseRide: keep(R, QUARTERS).concat(skyVerse),
-        nVerseRideKick: keep(R, QUARTERS).concat(skyVerseKick),
-        nStop: [[0, K, 0.9]],
-        nShortFill: [[0, S, 0.8], [0.5, T1, 0.8], [1, T1, 0.8], [1.5, T2, 0.8], [2, T3, 0.85]],
-        nPulse: skyPulse,
-        nPulseOpen: [[0, K, 0.8], [0, C, 0.8], [2, K, 0.7]],
-        nBuild: skyBuild,
-        nBuildOn: [[0, K, 0.9], [1.5, S, 0.8], [2.5, K, 0.8], [3, S, 0.8], [3.5, S, 0.8]],
-        nFillLong: [[0, S, 0.8], [0.5, S, 0.75], [1, T1, 0.8], [1.5, T1, 0.75], [2, T2, 0.8], [2.5, T2, 0.75], [3, T3, 0.85], [3.5, T3, 0.8]]
-      },
-      easy: [
-        [2, 20, 'eVerse'], [13, 13, 'eVerseAlt'], [21, 21, 'eBreak'], [22, 22, 'eFill'],
-        [23, 31, 'eChorus'], [23, 23, 'eChorusOpen'], [31, 31, 'eChorusTurn'], [32, 32, 'eClose'],
-        [33, 43, 'eVerse'], [44, 44, 'eStop'], [45, 45, 'eShortFill'],
-        [47, 54, 'ePulse'], [47, 47, 'ePulseOpen'],
-        [55, 55, 'eBuild'], [56, 56, 'eBuildOn'], [57, 57, 'eFill'],
-        [58, 66, 'eChorus'], [58, 58, 'eChorusOpen'], [66, 66, 'eChorusTurn'], [67, 67, 'eClose'],
-        [69, 71, 'eVerse'], [72, 72, 'eStop']
-      ],
-      normal: [
-        [2, 20, 'nVerse'], [13, 13, 'nVerseAlt'], [21, 21, 'nBreak'], [22, 22, 'nFill'],
-        [23, 31, 'nChorus'], [23, 23, 'nChorusOpen'], [31, 31, 'nChorusTurn'], [32, 32, 'nClose'],
-        // In bars 36, 37 and 39 the recorded kick comes a sixteenth later, off the eighth-note grid.
-        [33, 35, 'nVerseRide'], [36, 43, 'nVerseRideKick'], [36, 37, 'nVerseRide'], [39, 39, 'nVerseRide'],
-        [44, 44, 'nStop'], [45, 45, 'nShortFill'],
-        [47, 54, 'nPulse'], [47, 47, 'nPulseOpen'],
-        [55, 55, 'nBuild'], [56, 56, 'nBuildOn'], [57, 57, 'nFillLong'],
-        [58, 66, 'nChorus'], [58, 58, 'nChorusOpen'], [66, 66, 'nChorusTurn'], [67, 67, 'nClose'],
-        [69, 71, 'nVerse'], [72, 72, 'nStop']
-      ]
     }
   };
 
