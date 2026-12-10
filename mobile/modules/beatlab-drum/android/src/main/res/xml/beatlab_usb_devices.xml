@@ -7,4 +7,12 @@
     <usb-device vendor-id="6790" product-id="29986" />
     <!-- 0x5523 CH341 in serial mode -->
     <usb-device vendor-id="6790" product-id="21795" />
+    <!-- 0x55D3 CH343: the drum's own USB port (CDC-ACM) -->
+    <usb-device vendor-id="6790" product-id="21971" />
+    <!-- 0x55D4 CH9102 -->
+    <usb-device vendor-id="6790" product-id="21972" />
+    <!-- 0x55D2 CH342, 0x55D5 CH344, 0x55D8 CH9101 -->
+    <usb-device vendor-id="6790" product-id="21970" />
+    <usb-device vendor-id="6790" product-id="21973" />
+    <usb-device vendor-id="6790" product-id="21976" />
 </resources>

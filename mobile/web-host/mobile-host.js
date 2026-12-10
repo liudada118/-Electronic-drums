@@ -147,11 +147,21 @@
       return `已连接 · 每秒 ${Math.round(stats.framesPerSecond)} 帧${host.nativeSound ? '' : ' · 原生鼓声不可用，改由页面发声'}`;
     }
     if (isBluetooth()) return bluetoothLine();
-    if (host.status === 'connecting') return '正在连接…如果弹出 USB 授权，请选“确定”。';
+    // The Android app reaches the drum either way: Bluetooth, or a cable through an OTG adapter.
+    if (host.status === 'connecting') return '正在连接…如果弹出蓝牙（附近的设备）或 USB 授权，请选“允许”。';
     if (host.message) return host.message;
-    if (!host.devices.length) return '没有发现鼓。用 OTG 转接头把鼓插到手机上，再点“刷新”。OPPO、一加、vivo 等手机要先在系统设置里打开“OTG 连接”。';
+    if (!host.devices.length) return androidEmptyLine();
     if (!host.devices.some((device) => device.hasPermission)) return '已发现鼓，还没有授权。点“连接鼓”，在弹窗里选“确定”。';
     return '已发现鼓，点“连接鼓”开始。';
+  }
+
+  function androidEmptyLine() {
+    const cable = '也可以用 OTG 转接头把鼓插到手机上（OPPO、一加、vivo 等要先在系统设置里打开“OTG 连接”）。';
+    if (host.adapter === 'unauthorized') return `点“连接鼓”搜索蓝牙鼓，第一次会请你允许“附近的设备”。${cable}`;
+    if (host.adapter === 'poweredOff') return `手机蓝牙已关闭。打开蓝牙后点“连接鼓”。${cable}`;
+    if (host.adapter === 'location') return `这台手机搜索蓝牙需要打开“定位服务”。打开后点“连接鼓”。${cable}`;
+    if (host.adapter === 'unsupported') return '这台设备不支持蓝牙低功耗。请用 OTG 转接头把鼓插到手机上，再点“刷新”。';
+    return `正在搜索蓝牙鼓…请打开鼓的电源并靠近手机，不需要在系统设置里配对。${cable}`;
   }
 
   function bluetoothLine() {

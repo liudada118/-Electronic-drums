@@ -4,7 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
-import { describeError, drumBridge, type DrumSurface } from './src/drumBridge';
+import { adapterFromAndroid, describeError, drumBridge, type DrumSurface } from './src/drumBridge';
 import { WebChannel, parseHostCommand, type HostCommand, type HostState } from './src/hostControl';
 
 const colors = { background: '#111315', text: '#f4f4ee', muted: '#b0b3bc', error: '#ffb1a8' };
@@ -42,10 +42,10 @@ function DrumWorkspace() {
     if (!drumBridge) return;
     try {
       // Android: look for a Bluetooth drum too, so the list carries both a cable and a wireless one.
-      if (drumBridge.startBluetoothScan) await drumBridge.startBluetoothScan().catch(() => undefined);
+      const android = drumBridge.startBluetoothScan ? await drumBridge.startBluetoothScan().catch(() => undefined) : undefined;
       const devices = await drumBridge.listDevices();
-      // iOS: whether Bluetooth is on and allowed, so the panel can say what to do when no drum shows.
-      const adapter = drumBridge.adapterState ? await drumBridge.adapterState() : undefined;
+      // Whether Bluetooth is on and allowed, so the panel can say what to do when no drum shows.
+      const adapter = drumBridge.adapterState ? await drumBridge.adapterState() : adapterFromAndroid(android);
       publish(adapter ? { devices, adapter } : { devices });
     } catch (error) {
       publish({ message: describeError(error) });

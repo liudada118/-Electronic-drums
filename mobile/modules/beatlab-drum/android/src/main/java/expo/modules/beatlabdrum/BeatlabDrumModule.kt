@@ -17,6 +17,7 @@ import expo.modules.beatlabdrum.detect.DetectorConfig
 import expo.modules.beatlabdrum.detect.SensorMap
 import expo.modules.beatlabdrum.protocol.FrameMode
 import expo.modules.beatlabdrum.usb.Ch340Baud
+import expo.modules.beatlabdrum.usb.CdcAcmSerial
 import expo.modules.beatlabdrum.usb.Ch340Serial
 import expo.modules.beatlabdrum.web.AndroidAssetSource
 import expo.modules.beatlabdrum.web.AssetHttpServer
@@ -118,12 +119,10 @@ class BeatlabDrumModule : Module() {
 
     AsyncFunction("startBluetoothScan") { promise: Promise ->
       control.execute {
-        try {
-          bluetoothLink().startScan()
-          promise.resolve(null)
-        } catch (error: Exception) {
-          promise.reject("ERR_BLE_SCAN", error.message ?: "无法开始蓝牙搜索", error)
-        }
+        val state = bluetoothState()
+        // Scanning beside a connection costs the radio time the drum's notifications need.
+        if (state == "ready" && session == null) bluetoothLink().startScan()
+        promise.resolve(state)
       }
     }
 
@@ -231,12 +230,21 @@ class BeatlabDrumModule : Module() {
     return created
   }
 
-  /** "ready", "off", "permission", "unsupported": the page turns it into a sentence. */
+  /** "ready", "off", "permission", "location" or "unsupported": the page turns it into a sentence. */
   private fun bluetoothState(): String {
     val link = bluetoothLink()
-    if (!link.isSupported()) return "unsupported"
+    val state = link.state()
+    if (state != "ready") return state
     if (!hasBluetoothPermission()) return "permission"
-    return link.state()
+    // Up to Android 11 a scan returns nothing while the location service is off.
+    if (Build.VERSION.SDK_INT < 31 && !locationOn()) return "location"
+    return "ready"
+  }
+
+  private fun locationOn(): Boolean {
+    val location = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return true
+    return if (Build.VERSION.SDK_INT >= 28) location.isLocationEnabled
+    else location.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || location.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
   }
 
   private fun neededPermissions(): Array<String> =
@@ -249,40 +257,39 @@ class BeatlabDrumModule : Module() {
     ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
   }
 
+  /** Asks for the Bluetooth permission and waits for the answer. Runs on the Bluetooth worker. */
+  private fun askBluetoothPermission(): Boolean {
+    if (hasBluetoothPermission()) return true
+    val activity = appContext.currentActivity ?: return false
+    activity.runOnUiThread { ActivityCompat.requestPermissions(activity, neededPermissions(), BLE_PERMISSION_REQUEST) }
+    var waited = 0L
+    while (!hasBluetoothPermission() && waited < PERMISSION_TIMEOUT_SECONDS * 1000) {
+      Thread.sleep(250)
+      waited += 250
+    }
+    return hasBluetoothPermission()
+  }
+
   private fun connectBluetooth(options: ConnectOptions, promise: Promise) {
     val link = bluetoothLink()
     when (link.state()) {
-      "unsupported" -> {
-        promise.reject("ERR_BLE_UNSUPPORTED", "这台设备不支持蓝牙低功耗，只能用触控演奏", null)
-        return
-      }
-      "off" -> {
-        promise.reject("ERR_BLE_OFF", "手机蓝牙已关闭。请打开蓝牙，再点“连接鼓”", null)
-        return
-      }
+      "unsupported" -> return promise.reject("ERR_BLE_UNSUPPORTED", "这台设备不支持蓝牙低功耗，只能用触控演奏", null)
+      "off" -> return promise.reject("ERR_BLE_OFF", "手机蓝牙已关闭。请打开蓝牙，再点“连接鼓”", null)
     }
     bleWork.execute {
       try {
-        if (!hasBluetoothPermission()) {
-          val activity = appContext.currentActivity
-          if (activity == null) {
-            promise.reject("ERR_BLE_PERMISSION", "现在无法弹出蓝牙权限请求，请稍后再试", null)
-            return@execute
-          }
-          activity.runOnUiThread { ActivityCompat.requestPermissions(activity, neededPermissions(), BLE_PERMISSION_REQUEST) }
-          var waited = 0
-          while (!hasBluetoothPermission() && waited < PERMISSION_TIMEOUT_SECONDS * 1000) {
-            Thread.sleep(250)
-            waited += 250
-          }
-          if (!hasBluetoothPermission()) {
-            promise.reject("ERR_BLE_PERMISSION", "没有蓝牙权限。请在系统设置里允许 BEATLAB 使用附近的设备（蓝牙），再点“连接鼓”", null)
-            return@execute
-          }
+        if (!askBluetoothPermission()) {
+          promise.reject("ERR_BLE_PERMISSION", "没有蓝牙权限。请在 设置 → 应用 → BEATLAB → 权限 里允许“附近的设备”，再点“连接鼓”", null)
+          return@execute
         }
-        control.execute { release() }
-        // With no device chosen, look for the drum for a few seconds and take the nearest one.
+        if (Build.VERSION.SDK_INT < 31 && !locationOn()) {
+          promise.reject("ERR_BLE_LOCATION", "这台手机搜索蓝牙需要打开“定位服务”。请在下拉菜单里打开定位，再点“连接鼓”", null)
+          return@execute
+        }
+        // Close what is open first, and wait for it: the link may be the one about to be reopened.
+        control.submit { release() }.get()
         val address = options.deviceId?.takeIf { it.isNotBlank() } ?: run {
+          // No drum chosen: look for one for a few seconds and take the strongest.
           link.startScan()
           var waited = 0
           while (link.devices().isEmpty() && waited < SCAN_WAIT_MS) {
@@ -292,7 +299,7 @@ class BeatlabDrumModule : Module() {
           link.devices().firstOrNull()?.address
         }
         if (address == null) {
-          promise.reject("ERR_DRUM_NOT_FOUND", "没有搜到蓝牙鼓。确认鼓已开机、离手机不远，再点“连接鼓”", null)
+          promise.reject("ERR_DRUM_NOT_FOUND", "没有搜到蓝牙鼓。确认鼓已开机、离手机不远，再点“连接鼓”。不需要在系统设置里配对", null)
           return@execute
         }
         val failure = link.open(address)
@@ -308,9 +315,11 @@ class BeatlabDrumModule : Module() {
   }
 
   private fun openBluetoothSession(link: BleDrumLink, address: String, options: ConnectOptions, promise: Promise) {
-    release()
+    val previous = session
+    if (previous != null && previous.stream !== link) release()
     val nativeSound = ensureMixer()
-    val created = DrumSession(link, detectorConfig, frameMode, options.connectionId, address, sessionListener, "bluetooth")
+    // Every decoded record starts with the marker: nothing for the frame mode to guess.
+    val created = DrumSession(link, detectorConfig, FrameMode.PREFIX, options.connectionId, address, sessionListener, "bluetooth")
     created.monitor = monitor
     session = created
     created.start()
@@ -330,14 +339,17 @@ class BeatlabDrumModule : Module() {
 
   // region USB
 
-  private fun supported(device: UsbDevice) = device.vendorId == VENDOR_WCH && device.productId in PRODUCTS
+  private fun supported(device: UsbDevice) = device.vendorId == VENDOR_WCH && (device.productId in PRODUCTS || device.productId in CDC_PRODUCTS)
+
+  /** CH343 / CH9102 and their kin are CDC-ACM devices; the CH340 family needs WCH's vendor requests. */
+  private fun isCdc(device: UsbDevice) = device.productId in CDC_PRODUCTS
 
   private fun listDevices(): List<Map<String, Any?>> {
     val manager = usb
     val wired = manager.deviceList.values.filter(::supported).map { device ->
       mapOf<String, Any?>(
         "id" to device.deviceName,
-        "name" to (device.productName ?: "CH340"),
+        "name" to (device.productName ?: if (isCdc(device)) "CH343" else "CH340"),
         "vendorId" to device.vendorId,
         "productId" to device.productId,
         "hasPermission" to manager.hasPermission(device),
@@ -390,12 +402,13 @@ class BeatlabDrumModule : Module() {
   }
 
   private fun connect(options: ConnectOptions, promise: Promise) {
-    if (options.transport == "bluetooth") {
+    val wired = usb.deviceList.values.any(::supported)
+    if (options.transport == "bluetooth" || (options.transport == null && options.deviceId == null && !wired)) {
       connectBluetooth(options, promise)
       return
     }
     try {
-      if (Ch340Baud.registers(options.baudRate) == null) throw IOException("波特率应在 115200–1000000 之间")
+      if (options.baudRate !in 115200..1000000) throw IOException("波特率应在 115200–1000000 之间")
       val manager = usb
       val devices = manager.deviceList.values.filter(::supported)
       // A drum that dropped off the bus comes back under a new name, so a name that is gone means
@@ -441,12 +454,25 @@ class BeatlabDrumModule : Module() {
   private fun open(device: UsbDevice, options: ConnectOptions, promise: Promise) {
     release()
     val connection = usb.openDevice(device) ?: throw IOException("无法打开 USB 设备，请重新插拔后再试")
-    val serial = Ch340Serial(device, connection)
-    try {
-      serial.open(options.baudRate)
-    } catch (error: Exception) {
-      serial.close()
-      throw error
+    val serial: DrumStream = if (isCdc(device)) {
+      val cdc = CdcAcmSerial(device, connection)
+      try {
+        cdc.open(options.baudRate)
+      } catch (error: Exception) {
+        cdc.close()
+        throw error
+      }
+      cdc
+    } else {
+      if (Ch340Baud.registers(options.baudRate) == null) throw IOException("CH340 不支持波特率 ${options.baudRate}")
+      val ch340 = Ch340Serial(device, connection)
+      try {
+        ch340.open(options.baudRate)
+      } catch (error: Exception) {
+        ch340.close()
+        throw error
+      }
+      ch340
     }
     val nativeSound = ensureMixer()
     val created = DrumSession(serial, detectorConfig, frameMode, options.connectionId, device.deviceName, sessionListener, "usb")
@@ -551,7 +577,7 @@ class BeatlabDrumModule : Module() {
     session?.configure(config)
     FrameMode.from(settings.frameMode)?.let {
       frameMode = it
-      session?.setFrameMode(it)
+      session?.takeIf { current -> current.source != "bluetooth" }?.setFrameMode(it)
     }
     settings.monitor?.let {
       monitor = it
@@ -713,6 +739,8 @@ class BeatlabDrumModule : Module() {
     private const val WEB_ROOT = "beatlab-web"
     private const val VENDOR_WCH = 0x1a86
     private val PRODUCTS = setOf(0x7523, 0x7522, 0x5523)
+    /** CH343 (the drum's own board), CH9102, CH342/CH344 ports: standard CDC-ACM. */
+    private val CDC_PRODUCTS = setOf(0x55d3, 0x55d4, 0x55d5, 0x55d2, 0x55d8)
     /** Fixed, so the pages keep one origin and with it their saved records. */
     private val PORTS = intArrayOf(38765, 38766, 38767, 38768, 38769)
     private const val STATS_INTERVAL_MS = 500L

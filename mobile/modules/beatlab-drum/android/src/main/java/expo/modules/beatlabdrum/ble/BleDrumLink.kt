@@ -10,43 +10,51 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
-import android.os.ParcelUuid
+import android.os.SystemClock
 import expo.modules.beatlabdrum.DrumStream
-import java.io.Closeable
-import java.util.ArrayDeque
+import expo.modules.beatlabdrum.protocol.M2P2Parser
 import java.util.UUID
 
 /**
- * The sensor drum over Bluetooth LE, the same link DrumBluetooth.swift opens on iOS:
- * service FFF0, notify characteristic FFF1, no start command (the mat streams on its own).
+ * The sensor drum over Bluetooth LE: the Android counterpart of DrumBluetooth.swift.
  *
- * The GATT callbacks arrive on binder threads; read() is a blocking drain of what they delivered,
- * so DrumSession's frame reader does not know which transport it has.
+ * - Scans without a service filter, as iOS does: the mat is known to advertise its name ("JQ-…"),
+ *   whether it lists FFF0 in the advertisement is not. FFF0 alone is not taken as a drum either:
+ *   many generic BLE modules use that number.
+ * - Connects, enables notifications on FFF1 and decodes the M2P2 records they carry. Every 8-bit
+ *   record becomes `AA 55 03 99` + 1024 pressure bytes, the same frame the USB line carries, so
+ *   DrumSession's reader does not know which transport it has.
  */
-@SuppressLint("MissingPermission")   // the module asks for BLUETOOTH_SCAN / BLUETOOTH_CONNECT first
+@SuppressLint("MissingPermission")   // the module checks BLUETOOTH_SCAN / BLUETOOTH_CONNECT before calling in
 class BleDrumLink(private val context: Context) : DrumStream {
   companion object {
     val SERVICE: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
     val NOTIFY: UUID = UUID.fromString("0000fff1-0000-1000-8000-00805f9b34fb")
     private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-    /** The name the drums advertise with; the service UUID is the stronger signal when it is advertised. */
+    /** The name the drums advertise with (DrumBluetooth.namePrefix). */
     const val NAME_PREFIX = "JQ-"
     private const val READY_TIMEOUT_MS = 20_000L
-    private const val MAX_QUEUED = 1 shl 20
+    /** A drum not heard for this long has been switched off or carried away (iOS: staleSeconds). */
+    private const val STALE_MS = 6_000L
+    /** At most one list update per this interval, besides a newly found drum. */
+    private const val LIST_INTERVAL_MS = 1_500L
+    private const val MAX_QUEUED = 64 * M2P2Parser.WIRE
+    private const val KNOWN_STORE = "beatlab.drum.bluetooth"
+    private const val KNOWN_KEY = "known"
   }
 
   /** What the module shows in its device list. */
-  data class Found(val address: String, val name: String, val rssi: Int)
+  data class Found(val address: String, val name: String, val rssi: Int, val lastSeen: Long)
 
   interface Listener {
-    /** A device appeared or went away; the module re-emits its list. */
+    /** The list of drums changed; the module re-emits it. */
     fun onDevices(link: BleDrumLink)
-    /** The link dropped or failed after a successful open. */
+    /** The link dropped after a successful open. */
     fun onLost(link: BleDrumLink, message: String)
   }
 
@@ -54,53 +62,71 @@ class BleDrumLink(private val context: Context) : DrumStream {
 
   private val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
   private val adapter: BluetoothAdapter? = manager?.adapter
+  private val prefs = context.getSharedPreferences(KNOWN_STORE, Context.MODE_PRIVATE)
 
+  // ---- stream state, guarded by `lock` ----
   private val lock = Object()
-  private val pending = ArrayDeque<Byte>()
+  private val queue = ByteArray(MAX_QUEUED)
+  private var head = 0
+  private var size = 0
   private var closed = false
   private var failure: String? = null
+  private var ready = false
+  @Volatile private var opened = false
 
   private var gatt: BluetoothGatt? = null
-  private var ready = false
-  private var opened = false
-  private var notify: BluetoothGattCharacteristic? = null
+  private val parser = M2P2Parser { frame, width, _ -> onRecord(frame, width) }
 
-  private var scanning = false
+  /** Records decoded / rejected, for the stats line. */
+  val records: Long get() = parser.frames
+  val rejected: Long get() = parser.invalidFrames + sixteenBit
+  @Volatile var sixteenBit = 0L; private set
+
+  // ---- scan state ----
+  @Volatile private var scanning = false
   private val found = LinkedHashMap<String, Found>()
+  private var lastList = 0L
 
-  /** The devices seen since the scan started, strongest first. */
-  fun devices(): List<Found> = synchronized(found) { found.values.sortedByDescending { it.rssi } }
+  fun isSupported(): Boolean =
+    adapter != null && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
 
-  fun isSupported(): Boolean = adapter != null
-
-  /** Off / no permission / no adapter, as a code the module turns into a sentence. */
+  /** "unsupported", "off" or "ready". Permission is checked by the module. */
   fun state(): String = when {
-    adapter == null -> "unsupported"
-    !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE) -> "unsupported"
-    !adapter.isEnabled -> "off"
+    !isSupported() -> "unsupported"
+    adapter?.isEnabled != true -> "off"
     else -> "ready"
   }
 
-  fun startScan() {
-    val ble = adapter?.bluetoothLeScanner ?: return
-    if (scanning) return
-    scanning = true
-    synchronized(found) { found.clear() }
-    val filters = listOf(
-      ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
-    )
+  /** Drums heard in the last few seconds, strongest signal first. */
+  fun devices(): List<Found> {
+    val now = SystemClock.elapsedRealtime()
+    return synchronized(found) {
+      found.values.removeAll { now - it.lastSeen > STALE_MS }
+      found.values.sortedByDescending { it.rssi }
+    }
+  }
+
+  private fun known(): Set<String> = prefs.getStringSet(KNOWN_KEY, emptySet()) ?: emptySet()
+
+  private fun remember(address: String) {
+    val next = known().toMutableSet()
+    if (next.add(address)) prefs.edit().putStringSet(KNOWN_KEY, next).apply()
+  }
+
+  fun startScan(): Boolean {
+    val ble = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return false
+    if (scanning) return true
     val settings = ScanSettings.Builder()
       .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
       .build()
-    try {
-      ble.startScan(filters, settings, callback)
+    return try {
+      // No filter: see the class comment.
+      ble.startScan(null, settings, scanCallback)
+      scanning = true
+      true
     } catch (_: Exception) {
-      // Some stacks reject a filtered scan while another app holds the scanner; the unfiltered one still works.
-      try {
-        ble.startScan(emptyList(), settings, callback)
-      } catch (_: Exception) {
-        scanning = false
-      }
+      scanning = false
+      false
     }
   }
 
@@ -108,110 +134,115 @@ class BleDrumLink(private val context: Context) : DrumStream {
     if (!scanning) return
     scanning = false
     try {
-      adapter?.bluetoothLeScanner?.stopScan(callback)
+      adapter?.bluetoothLeScanner?.stopScan(scanCallback)
     } catch (_: Exception) {
       // the adapter may have gone away
     }
   }
 
   /**
-   * Opens the drum at [address] and waits for notifications to be enabled.
-   * Returns null when it is ready, or a message saying what went wrong.
+   * Connects to the drum at [address] and waits until its notifications are on.
+   * Returns null when ready, or a sentence saying what went wrong.
    */
   fun open(address: String, timeoutMs: Long = READY_TIMEOUT_MS): String? {
     val ble = adapter ?: return "这台设备没有蓝牙"
     val device: BluetoothDevice = try {
       ble.getRemoteDevice(address)
-    } catch (error: IllegalArgumentException) {
-      return "找不到这个蓝牙设备（${error.message ?: address}）"
+    } catch (_: IllegalArgumentException) {
+      return "找不到这个蓝牙设备"
     }
     stopScan()
     synchronized(lock) {
       closed = false
       failure = null
       ready = false
-      opened = false
-      pending.clear()
+      head = 0
+      size = 0
     }
+    opened = false
+    parser.reset()
+    sixteenBit = 0
     val created = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
       ?: return "无法连接这个蓝牙设备"
     gatt = created
-    // A larger MTU makes each notification carry more of the stream; the drum works with the default too.
-    try {
-      created.requestMtu(517)
-    } catch (_: Exception) {
-      // ignore: 23 bytes per notification still works
-    }
-    val deadline = System.currentTimeMillis() + timeoutMs
+    val deadline = SystemClock.elapsedRealtime() + timeoutMs
     synchronized(lock) {
-      while (!ready && failure == null && System.currentTimeMillis() < deadline) {
-        lock.wait(200)
-      }
-      failure?.let { message ->
-        close()
+      while (!ready && failure == null && SystemClock.elapsedRealtime() < deadline) lock.wait(200)
+      val message = failure ?: if (!ready) "连接蓝牙鼓超时。确认鼓已开机并靠近手机，再点“连接鼓”" else null
+      if (message != null) {
+        closeGatt()
         return message
-      }
-      if (!ready) {
-        close()
-        return "连接蓝牙鼓超时。确认鼓已开机并靠近手机，再点“连接鼓”"
       }
     }
     opened = true
+    remember(address)
     return null
   }
 
-  override val packetSize: Int get() = 20
+  // ---- DrumStream ----
+
+  override val packetSize: Int get() = 128
 
   override fun read(buffer: ByteArray, timeoutMs: Int): Int {
     synchronized(lock) {
-      if (closed && pending.isEmpty()) return -1
-      val deadline = System.currentTimeMillis() + timeoutMs
-      while (pending.isEmpty() && !closed && System.currentTimeMillis() < deadline) {
-        lock.wait(timeoutMs.toLong().coerceAtLeast(1))
+      val deadline = SystemClock.elapsedRealtime() + timeoutMs
+      while (size == 0 && !closed) {
+        val left = deadline - SystemClock.elapsedRealtime()
+        if (left <= 0) return 0
+        lock.wait(left)
       }
-      if (pending.isEmpty()) return if (closed) -1 else 0
-      var count = 0
-      while (count < buffer.size && pending.isNotEmpty()) {
-        buffer[count++] = pending.removeFirst()
-      }
+      if (size == 0) return -1
+      val count = minOf(buffer.size, size)
+      val first = minOf(count, queue.size - head)
+      System.arraycopy(queue, head, buffer, 0, first)
+      if (count > first) System.arraycopy(queue, 0, buffer, first, count - first)
+      head = (head + count) % queue.size
+      size -= count
       return count
     }
   }
 
   override fun close() {
     stopScan()
+    opened = false
+    closeGatt()
+  }
+
+  private fun closeGatt() {
     val current = gatt
     gatt = null
-    notify = null
     synchronized(lock) {
       closed = true
-      pending.clear()
+      size = 0
       lock.notifyAll()
     }
     if (current != null) {
-      try {
-        current.disconnect()
-      } catch (_: Exception) {
-        // already gone
-      }
-      try {
-        current.close()
-      } catch (_: Exception) {
-        // closing twice is harmless
-      }
+      try { current.disconnect() } catch (_: Exception) { /* already gone */ }
+      try { current.close() } catch (_: Exception) { /* closing twice is harmless */ }
     }
   }
 
-  // ---- GATT ----
+  // ---- records to frames ----
 
-  private fun enqueue(bytes: ByteArray, offset: Int, length: Int) {
+  private fun onRecord(frame: ByteArray, width: Int) {
+    if (width != 1) {
+      // Two bytes per point: decoded and checked, but the 8-bit detector cannot play it (as on iOS).
+      sixteenBit += 1
+      return
+    }
     synchronized(lock) {
       if (closed) return
-      if (pending.size + length > MAX_QUEUED) {
-        // Nothing is consuming the stream: drop the oldest instead of growing without bound.
-        repeat(length.coerceAtMost(pending.size)) { pending.removeFirst() }
+      // Nothing is reading: drop whole old frames rather than grow, so the reader stays on frame boundaries.
+      while (size + M2P2Parser.WIRE > queue.size) {
+        head = (head + M2P2Parser.WIRE) % queue.size
+        size -= M2P2Parser.WIRE
       }
-      for (index in 0 until length) pending.addLast(bytes[offset + index])
+      var tail = (head + size) % queue.size
+      for (index in 0 until M2P2Parser.WIRE) {
+        queue[tail] = frame[index]
+        tail = if (tail + 1 == queue.size) 0 else tail + 1
+      }
+      size += M2P2Parser.WIRE
       lock.notifyAll()
     }
   }
@@ -226,105 +257,82 @@ class BleDrumLink(private val context: Context) : DrumStream {
   private val gattCallback = object : BluetoothGattCallback() {
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
       if (newState == BluetoothProfile.STATE_CONNECTED) {
-        try {
-          gatt.discoverServices()
-        } catch (error: Exception) {
-          fail("蓝牙服务发现失败：${error.message ?: "未知原因"}")
-        }
+        // A larger MTU lets one notification carry a whole record; discovery follows the answer.
+        if (!gatt.requestMtu(247)) gatt.discoverServices()
         return
       }
       if (newState == BluetoothProfile.STATE_DISCONNECTED) {
         val wasOpen = opened
-        synchronized(lock) {
-          if (failure == null) failure = "鼓的蓝牙连接断开了"
-          lock.notifyAll()
+        fail(if (status == 133) "连不上这个鼓（133）。请重新打开鼓的电源再试" else "鼓的蓝牙连接断开了")
+        if (wasOpen) {
+          opened = false
+          listener?.onLost(this@BleDrumLink, "鼓的蓝牙连接断开了")
         }
-        if (wasOpen) listener?.onLost(this@BleDrumLink, "鼓的蓝牙连接断开了")
       }
     }
 
+    override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+      gatt.discoverServices()
+    }
+
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-      if (status != BluetoothGatt.GATT_SUCCESS) {
-        fail("读不到鼓的蓝牙服务（${status}）")
-        return
-      }
-      val service = gatt.getService(SERVICE)
-      if (service == null) {
-        fail("这个设备没有鼓的数据服务（FFF0），可能不是传感器鼓")
-        return
-      }
-      val characteristic = service.getCharacteristic(NOTIFY)
-      if (characteristic == null) {
-        fail("这个鼓没有通知特征（FFF1）")
-        return
-      }
-      notify = characteristic
-      if (!gatt.setCharacteristicNotification(characteristic, true)) {
-        fail("无法打开鼓的数据通知")
-        return
-      }
+      if (status != BluetoothGatt.GATT_SUCCESS) return fail("读不到鼓的蓝牙服务（$status）")
+      val characteristic = gatt.getService(SERVICE)?.getCharacteristic(NOTIFY)
+        ?: return fail("这个设备没有鼓的数据服务（FFF0 / FFF1），可能不是传感器鼓")
+      if (!gatt.setCharacteristicNotification(characteristic, true)) return fail("无法打开鼓的数据通知")
       val descriptor = characteristic.getDescriptor(CCCD)
       if (descriptor == null) {
-        fail("这个鼓没有通知开关（CCCD）")
+        // Some modules notify without a CCCD; take the link as ready and let the data say.
+        synchronized(lock) { ready = true; lock.notifyAll() }
         return
       }
-      if (Build.VERSION.SDK_INT >= 33) {
-        gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+      val written = if (Build.VERSION.SDK_INT >= 33) {
+        gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS
       } else {
         @Suppress("DEPRECATION")
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         @Suppress("DEPRECATION")
         gatt.writeDescriptor(descriptor)
       }
+      if (!written) fail("无法打开鼓的数据通知")
     }
 
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
       if (descriptor.uuid != CCCD) return
-      if (status != BluetoothGatt.GATT_SUCCESS) {
-        fail("鼓没有接受数据通知的开关（${status}）")
-        return
-      }
-      synchronized(lock) {
-        ready = true
-        lock.notifyAll()
-      }
+      if (status != BluetoothGatt.GATT_SUCCESS) return fail("鼓没有接受数据通知的开关（$status）")
+      synchronized(lock) { ready = true; lock.notifyAll() }
     }
 
-    // Android 13 changes the callback family; both feed the same queue.
+    // Android 13 added a second callback; older systems call only the first. Each feeds the parser once.
     @Deprecated("Deprecated in Java")
     override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-      if (characteristic.uuid != NOTIFY) return
+      if (Build.VERSION.SDK_INT >= 33 || characteristic.uuid != NOTIFY) return
       @Suppress("DEPRECATION")
       val value = characteristic.value ?: return
-      enqueue(value, 0, value.size)
+      synchronized(parser) { parser.push(value) }
     }
 
-    override fun onCharacteristicChanged(
-      gatt: BluetoothGatt,
-      characteristic: BluetoothGattCharacteristic,
-      value: ByteArray
-    ) {
+    override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
       if (characteristic.uuid != NOTIFY) return
-      enqueue(value, 0, value.size)
+      synchronized(parser) { parser.push(value) }
     }
   }
 
-  private val callback = object : ScanCallback() {
+  private val scanCallback = object : ScanCallback() {
     override fun onScanResult(callbackType: Int, result: ScanResult) {
       val device = result.device ?: return
-      val name = try {
-        result.scanRecord?.deviceName ?: device.name
-      } catch (_: SecurityException) {
-        result.scanRecord?.deviceName
-      }
-      val advertised = result.scanRecord?.serviceUuids?.any { it.uuid == SERVICE } == true
-      // Either the drum advertises FFF0, or it is one of ours by name; anything else is another phone's toy.
-      if (!advertised && (name == null || !name.startsWith(NAME_PREFIX))) return
-      val entry = Found(device.address, name ?: "JQ 鼓垫", result.rssi)
+      val name = result.scanRecord?.deviceName ?: try { device.name } catch (_: SecurityException) { null }
+      val isDrum = name?.startsWith(NAME_PREFIX) == true || device.address in known()
+      if (!isDrum) return
+      val now = SystemClock.elapsedRealtime()
+      val isNew: Boolean
       synchronized(found) {
-        val before = found[device.address]
-        found[device.address] = entry
-        if (before == null || before.rssi != entry.rssi) listener?.onDevices(this@BleDrumLink)
+        isNew = !found.containsKey(device.address)
+        found[device.address] = Found(device.address, name ?: "JQ 鼓垫", result.rssi, now)
+      }
+      if (isNew || now - lastList >= LIST_INTERVAL_MS) {
+        lastList = now
+        listener?.onDevices(this@BleDrumLink)
       }
     }
 

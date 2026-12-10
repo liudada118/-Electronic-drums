@@ -92,7 +92,19 @@ export type DrumSettings = {
 export type DrumConnection = { connectionId: string; deviceId: string; baudRate: number; nativeSound: boolean; transport?: 'usb' | 'bluetooth' };
 
 /** Whether Bluetooth is on and allowed (iOS only; the Android module connects over USB). */
-export type BluetoothAdapter = 'unknown' | 'ready' | 'poweredOff' | 'unauthorized' | 'unsupported';
+export type BluetoothAdapter = 'unknown' | 'ready' | 'poweredOff' | 'unauthorized' | 'unsupported' | 'location';
+
+/** The Android module's words for the same states. */
+export function adapterFromAndroid(state: string | undefined): BluetoothAdapter | undefined {
+  switch (state) {
+    case 'ready': return 'ready';
+    case 'off': return 'poweredOff';
+    case 'permission': return 'unauthorized';
+    case 'location': return 'location';
+    case 'unsupported': return 'unsupported';
+    default: return undefined;
+  }
+}
 
 type Subscription = { remove(): void };
 
@@ -102,9 +114,10 @@ type DrumModule = {
   listDevices(): Promise<DrumDevice[]>;
   /** iOS only. */
   adapterState?(): Promise<BluetoothAdapter>;
-  /** Android: "ready" | "off" | "permission" | "unsupported". */
+  /** Android: "ready" | "off" | "permission" | "location" | "unsupported". */
   bluetoothState?(): Promise<string>;
-  startBluetoothScan?(): Promise<void>;
+  /** Android: starts looking for Bluetooth drums when allowed; answers with the same state. */
+  startBluetoothScan?(): Promise<string>;
   stopBluetoothScan?(): Promise<void>;
   connect(options: { deviceId?: string; baudRate: number; connectionId: string; transport?: 'usb' | 'bluetooth' }): Promise<DrumConnection>;
   disconnect(): Promise<void>;
