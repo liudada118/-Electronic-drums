@@ -1,0 +1,21 @@
+// Reads Maven Central from a mirror for this build when BEATLAB_CENTRAL_MIRROR is set to the mirror's URL.
+// From this network Maven Central itself timed out on the 279 MB React Native archive.
+// Passed to Gradle by scripts/gradle.mjs; nothing in the generated android/ project is changed.
+def mirror = System.getenv('BEATLAB_CENTRAL_MIRROR')
+if (mirror) {
+  def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+  def redirect = { handler ->
+    handler.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repository ->
+      def url = repository.url?.toString()?.replaceAll('/+$', '')
+      if (central.contains(url)) repository.url = new URI(mirror)
+    }
+  }
+  gradle.beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+  }
+  gradle.allprojects { project ->
+    redirect(project.buildscript.repositories)
+    redirect(project.repositories)
+  }
+}

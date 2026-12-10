@@ -1,0 +1,33 @@
+{
+  "name": "beatlab-mobile",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.ts",
+  "dependencies": {
+    "expo": "~57.0.27",
+    "expo-keep-awake": "~57.0.2",
+    "expo-status-bar": "~57.0.1",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-webview": "13.16.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "~19.2.2",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "prestart": "npm run build:web",
+    "start": "node scripts/dev.mjs",
+    "prebuild:android": "npm run build:web && expo prebuild --platform android --no-install",
+    "prebuild:ios": "npm run build:web && expo prebuild --platform ios",
+    "apk": "node scripts/gradle.mjs assembleRelease",
+    "test": "node --experimental-strip-types --test src/hostControl.test.ts plugins/withBeatlabAndroid.test.cjs scripts/build-web.test.mjs scripts/dev.test.mjs",
+    "test:native": "node scripts/gradle.mjs :beatlab-drum:testDebugUnitTest",
+    "test:web": "node tests/web-host.browser.cjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "private": true
+}

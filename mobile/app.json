@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "BEATLAB",
+    "slug": "beatlab-mobile",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#111315",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "plugins": [
+      "./plugins/withBeatlabAndroid.cjs"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.beatlab.drum",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "BEATLAB 用蓝牙连接传感器电子鼓，把你敲的每一下变成鼓声和练习成绩。",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.beatlab.drum",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundColor": "#ff825f"
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    }
+  }
+}

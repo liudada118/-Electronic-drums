@@ -1,0 +1,33 @@
+Drum recordings in android/src/main/res/raw
+===========================================
+
+Pearl Master Studio Pack 1
+Author: enoe
+Source: https://oramics.github.io/sampled/DRUMS/pearl-master-studio/
+License: Creative Commons Attribution 3.0 (CC BY 3.0)
+License URL: https://creativecommons.org/licenses/by/3.0/
+
+Eight of the pack's WAV files are distributed with this module. Their contents are unmodified,
+byte for byte; only the file names were changed, because Android resource names may not contain
+a hyphen:
+
+  crash-01.wav      ->  crash_01.wav
+  tom-01.wav        ->  tom_01.wav
+  ride-01.wav       ->  ride_01.wav
+  snare-01.wav      ->  snare_01.wav
+  tom-02.wav        ->  tom_02.wav
+  hihat-closed.wav  ->  hihat_closed.wav
+  kick-01.wav       ->  kick_01.wav
+  tom-03.wav        ->  tom_03.wav
+
+They were taken from the fabric drum workbench (client/public/samples/pearl-master-studio, source
+commit 4a04fbb), which distributes the original files unchanged. The pack's hihat-open.wav is not
+used and not included.
+
+When a drum is played, the app converts the recording to the device's sample rate in memory, skips
+leading near-silence and fades the first 0.5 ms and the last 3 ms. The distributed files are not
+changed by this.
+
+These are generic acoustic drum samples, not the factory sound bank of any electronic drum product.
+The electronic kit is synthesised in the app from the parameters of the same workbench and uses no
+recordings.

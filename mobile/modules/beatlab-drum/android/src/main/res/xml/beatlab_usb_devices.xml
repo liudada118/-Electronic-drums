@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WCH serial bridges that speak the CH340 protocol (vendor 0x1A86). -->
+<resources>
+    <!-- 0x7523 CH340 -->
+    <usb-device vendor-id="6790" product-id="29987" />
+    <!-- 0x7522 CH340K -->
+    <usb-device vendor-id="6790" product-id="29986" />
+    <!-- 0x5523 CH341 in serial mode -->
+    <usb-device vendor-id="6790" product-id="21795" />
+</resources>

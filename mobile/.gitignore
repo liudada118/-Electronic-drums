@@ -1,0 +1,44 @@
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+
+# typescript
+*.tsbuildinfo
+
+# generated native project (npm run prebuild:android)
+/android
+
+# web pages copied from the BEATLAB prototype (npm run build:web)
+/modules/beatlab-drum/android/src/main/assets/
+/modules/beatlab-drum/android/build/
+
+# copies of prototype files taken before they were edited
+/backup/
+
+# audio files supplied for internal demos (not licensed for distribution)
+/music/
+
+# the same pages, copied for the iOS module (npm run build:web)
+/modules/beatlab-drum/ios/Resources/beatlab-web/
+
+# generated native project (npx expo prebuild --platform ios)
+/ios
