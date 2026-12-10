@@ -51,7 +51,7 @@ final class VoiceBank {
 /// to be mixed. A port of `DrumVoices.kt`. The studio kit plays the workbench's recordings
 /// ("Pearl Master Studio Pack 1" by enoe, CC BY 3.0); the electronic kit is its 808-style synthesis.
 enum DrumVoices {
-  /// Pad n is the sound of zone n on the mat: top row, the two large middle zones, bottom row.
+  /// The pads. Which zone of the mat plays which is DetectorConfig.defaultZonePads.
   static let pads = 8
   static let studio = 0
   static let electronic = 1

@@ -43,10 +43,10 @@ class HitDetectorTest {
     for (zone in 0 until 8) {
       val hit = run(HitDetector(), listOf(blank(), blank(), pressZone(blank(), zone, 200))).single()
       assertEquals(zone, hit.zone)
-      assertEquals(zone, hit.pad)
+      assertEquals(DetectorConfig.DEFAULT_ZONE_PADS[zone], hit.pad)
       assertEquals(9 * (200 - 8), hit.rise)
     }
-    assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), DetectorConfig.DEFAULT_ZONE_PADS)
+    assertEquals(listOf(2, 0, 5, 4, 1, 7, 6, 3), DetectorConfig.DEFAULT_ZONE_PADS)
     assertEquals(DrumVoices.PADS, DetectorConfig.DEFAULT_ZONE_PADS.size)
   }
 
@@ -59,7 +59,7 @@ class HitDetectorTest {
     val hits = run(detector, frames)
     assertEquals(1, hits.size)
     assertEquals(0, hits[0].zone)
-    assertEquals(DrumVoices.CRASH, hits[0].pad)
+    assertEquals(DrumVoices.RIDE, hits[0].pad)
     assertEquals(3 * frameNanos, hits[0].time)
     assertEquals(9 * (180 - 8), hits[0].rise)
   }
@@ -121,7 +121,7 @@ class HitDetectorTest {
     val both = pressZone(pressZone(blank(), 0, 200), 7, 170)
     val hits = run(HitDetector(), listOf(blank(), blank(), both))
     assertEquals(setOf(0, 7), hits.map { it.zone }.toSet())
-    assertEquals(setOf(DrumVoices.CRASH, DrumVoices.TOM_LO), hits.map { it.pad }.toSet())
+    assertEquals(setOf(DrumVoices.RIDE, DrumVoices.SNARE), hits.map { it.pad }.toSet())
   }
 
   @Test

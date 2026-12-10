@@ -76,6 +76,23 @@ object SensorMap {
     (0 until POINTS).filter { ZONE_OF_CELL[it] == zone }.map { RAW_INDEX[it] }.toIntArray()
   }
 
+  /**
+   * The back of the mat is a piano: eight keys side by side along the 32 columns, Do at column 0.
+   * Key k (from 0) is columns 4k to 4k + 3, all 22 rows (PIANO_SHAPES of the pages' drum-sensor.js).
+   * Frame offsets of the cells of each key.
+   */
+  val KEY_RAW: Array<IntArray> = Array(ZONES) { key ->
+    (0 until POINTS).filter { (it % COLS) / 4 == key }.map { RAW_INDEX[it] }.toIntArray()
+  }
+
+  /**
+   * Frame offsets of the core of each key: its two middle columns, 4k + 1 and 4k + 2, all rows
+   * (PIANO_CORES of drum-sensor.js), where the edge of a press on the next key does not reach.
+   */
+  val KEY_CORE_RAW: Array<IntArray> = Array(ZONES) { key ->
+    (0 until POINTS).filter { it % COLS == 4 * key + 1 || it % COLS == 4 * key + 2 }.map { RAW_INDEX[it] }.toIntArray()
+  }
+
   /** What the page needs to draw the surface and to place a frame's bytes on it. */
   fun describe(pads: List<String>, zonePads: List<String>): Map<String, Any> = mapOf(
     "rows" to ROWS,

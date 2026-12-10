@@ -1,10 +1,11 @@
-import type { BluetoothAdapter, DrumDevice, DrumSettings, DrumSurface, FrameMode, Kit, ZonePad } from './drumBridge.ts';
+import type { BluetoothAdapter, DrumDevice, DrumSettings, DrumSurface, FrameMode, Instrument, Kit, ZonePad } from './drumBridge.ts';
 
 /** What a zone of the mat may be set to: one of the eight pads, or nothing. */
 const ZONE_PADS: readonly ZonePad[] = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo', 'off'];
 const ZONES = 8;
 const KITS: readonly Kit[] = ['studio', 'electronic'];
 const FRAME_MODES: readonly FrameMode[] = ['auto', 'prefix', 'suffix'];
+const INSTRUMENTS: readonly Instrument[] = ['drum', 'piano'];
 const MAX_COMMAND_LENGTH = 2048;
 // The two Unicode line separators end a line of JavaScript source, so they must not reach the
 // injected script as they are. Built from their code points to keep this file plain ASCII.
@@ -83,6 +84,10 @@ function parseSettings(value: unknown): DrumSettings {
   if (raw.monitor !== undefined) {
     if (typeof raw.monitor !== 'boolean') throw new Error('监视开关无效');
     settings.monitor = raw.monitor;
+  }
+  if (raw.instrument !== undefined) {
+    if (!INSTRUMENTS.includes(raw.instrument as Instrument)) throw new Error('乐器应为架子鼓（drum）或钢琴（piano）');
+    settings.instrument = raw.instrument as Instrument;
   }
   return settings;
 }

@@ -45,10 +45,10 @@ final class HitDetectorTests: XCTestCase {
       let hits = run(HitDetector(), [blank(), blank(), pressZone(blank(), zone, 200)])
       XCTAssertEqual(hits.count, 1)
       XCTAssertEqual(hits[0].zone, zone)
-      XCTAssertEqual(hits[0].pad, zone)
+      XCTAssertEqual(hits[0].pad, DetectorConfig.defaultZonePads[zone])
       XCTAssertEqual(hits[0].rise, 9 * (200 - 8))
     }
-    XCTAssertEqual(DetectorConfig.defaultZonePads, [0, 1, 2, 3, 4, 5, 6, 7])
+    XCTAssertEqual(DetectorConfig.defaultZonePads, [2, 0, 5, 4, 1, 7, 6, 3])
   }
 
   func testOneStrikeIsOneHitOnTheFrameItAppears() {

@@ -76,6 +76,8 @@ const statsOf = (nativeNow, extra) => ({
 });
 
 const PADS = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo'];
+// Pad of each zone by default (ZONE_PADS in mobile-host.js and the native module).
+const ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
 // Outlines of the eight zones in sensing coordinates (x = column 0-32, y = row 0-22), seen from the front of the sensor.
 const OUTLINES = [
   [[1.8, 1.6], [10.2, 1.6], [10.2, 4.6], [4.3, 4.6], [4.3, 5.3], [1.8, 5.3]],
@@ -98,7 +100,7 @@ function inside(x, y, points) {
 }
 const cells = Array.from({ length: 22 * 32 }, (_, cell) => ({ row: Math.floor(cell / 32), col: cell % 32 }));
 const SURFACE = {
-  type: 'host.surface', version: 1, rows: 22, cols: 32, pads: PADS, zonePads: PADS,
+  type: 'host.surface', version: 1, rows: 22, cols: 32, pads: PADS, zonePads: ZONE_PADS,
   zoneOfCell: cells.map(({ row, col }) => OUTLINES.findIndex((points) => inside(col + 0.5, row + 0.5, points))),
   rawIndex: cells.map(({ row, col }) => col * 32 + 21 - row),
 };
@@ -141,7 +143,7 @@ async function open(browser, viewport, before) {
       const configure = all.find((m) => m.action === 'configure');
       expect(configure, 'no configure command');
       const s = configure.settings;
-      expect(s.layout === undefined && s.zonePads.join() === PADS.join() && s.frameMode === 'auto' && s.sensitivity === 0.6 && s.retriggerMs === 55 && s.noiseFloor === 8 && s.monitor === false, JSON.stringify(s));
+      expect(s.layout === undefined && s.zonePads.join() === ZONE_PADS.join() && s.frameMode === 'auto' && s.sensitivity === 0.6 && s.retriggerMs === 55 && s.noiseFloor === 8 && s.monitor === false && s.instrument === 'drum', JSON.stringify(s));
       expect(s.kit === 'studio' && s.volume === 0.68, JSON.stringify(s));
       expect(typeof configure.requestId === 'string' && configure.requestId.length > 0, 'request id missing');
     });
@@ -201,16 +203,16 @@ async function open(browser, viewport, before) {
       await receive(SURFACE);
       expect(await page.evaluate(() => BeatLabHost.getState().surface) === true, 'surface not accepted');
       const cards = await page.locator('.dh-zone').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return { zone: Number(item.dataset.zone), pad: item.dataset.pad, x: box.left, y: box.top, w: box.width, value: item.querySelector('select').value }; }));
-      expect(cards.length === 8 && cards.every((card) => card.pad === PADS[card.zone] && card.value === card.pad), JSON.stringify(cards));
+      expect(cards.length === 8 && cards.every((card) => card.pad === ZONE_PADS[card.zone] && card.value === card.pad), JSON.stringify(cards));
       // as the player sees the drum side: zone 03 top left, 01 top right; 05 and 04 in the middle; 08 bottom left, 06 bottom right
       const rows = [...new Set(cards.map((card) => Math.round(card.y)))].sort((a, b) => a - b).map((y) => cards.filter((card) => Math.round(card.y) === y).sort((a, b) => a.x - b.x).map((card) => card.zone));
       expect(JSON.stringify(rows) === '[[2,1,0],[4,3],[7,6,5]]', JSON.stringify(rows));
       expect(cards.every((card) => card.w >= 88), `cards too narrow: ${cards.map((card) => Math.round(card.w))}`);
       const options = await page.locator('[data-zone-pad="0"] option').evaluateAll((items) => items.map((item) => item.value + ':' + item.textContent));
       expect(options.join() === 'crash:碎音镲,tomHi:高音通鼓,ride:叮叮镲,snare:军鼓,tomMid:中音通鼓,hat:踩镲,kick:底鼓,tomLo:低音通鼓,off:关闭', options.join());
-      // an outline is drawn where a zone ends: the snare zone (04) covers sensor columns 4-13, shown mirrored at 18-27
+      // an outline is drawn where a zone ends: zone 04 (the mid tom) covers sensor columns 4-13, shown mirrored at 18-27
       const outline = await page.locator('#dh-map').evaluate((canvas) => Array.from(canvas.getContext('2d').getImageData(215, 61, 1, 1).data));
-      expect(outline[1] > 150 && outline[0] < outline[1], `no snare outline at the top of zone 04: ${outline}`);
+      expect(outline[2] > 200 && outline[1] < outline[0] && outline[0] < outline[2], `no mid tom outline at the top of zone 04: ${outline}`);
       // a surface that does not describe a 22 x 32 mat is ignored
       await receive({ ...SURFACE, zoneOfCell: SURFACE.zoneOfCell.slice(1) });
       await receive({ ...SURFACE, rawIndex: SURFACE.rawIndex.map(() => 4096) });
@@ -287,15 +289,15 @@ async function open(browser, viewport, before) {
       expect(await page.locator('[data-host="reset-zones"]').isDisabled(), 'reset offered although nothing was changed');
       await page.locator('[data-zone-pad="5"]').selectOption('ride');
       let sent = (await posted({ action: 'configure' })).pop().settings;
-      expect(sent.zonePads.join() === 'crash,tomHi,ride,snare,tomMid,ride,kick,tomLo', JSON.stringify(sent));
+      expect(sent.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,snare', JSON.stringify(sent));
       await page.locator('[data-zone-pad="7"]').selectOption('off');
       sent = (await posted({ action: 'configure' })).pop().settings;
-      expect(sent.zonePads.join() === 'crash,tomHi,ride,snare,tomMid,ride,kick,off', JSON.stringify(sent));
+      expect(sent.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,off', JSON.stringify(sent));
       expect(await page.locator('.dh-zone[data-zone="7"]').getAttribute('data-pad') === 'off', 'card not marked as off');
       await page.screenshot({ path: path.join(OUT, 'panel-portrait.png') });
       await page.locator('[data-host="reset-zones"]').click();
       sent = (await posted({ action: 'configure' })).pop().settings;
-      expect(sent.zonePads.join() === PADS.join(), JSON.stringify(sent));
+      expect(sent.zonePads.join() === ZONE_PADS.join(), JSON.stringify(sent));
       await page.locator('[data-zone-pad="5"]').selectOption('ride');
       await page.locator('#dh-frame').selectOption('prefix');
       sent = (await posted({ action: 'configure' })).pop().settings;
@@ -308,7 +310,7 @@ async function open(browser, viewport, before) {
       sent = (await posted({ action: 'configure' })).pop().settings;
       expect(sent.retriggerMs === 90, JSON.stringify(sent));
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-host')));
-      expect(saved.layout === undefined && saved.zonePads.join() === 'crash,tomHi,ride,snare,tomMid,ride,kick,tomLo' && saved.frameMode === 'prefix' && saved.sensitivity === 0.85 && saved.retriggerMs === 90, JSON.stringify(saved));
+      expect(saved.layout === undefined && saved.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,snare' && saved.frameMode === 'prefix' && saved.sensitivity === 0.85 && saved.retriggerMs === 90, JSON.stringify(saved));
       await page.locator('[data-host="reset-zones"]').click();
       await page.locator('#dh-frame').selectOption('auto');
     });
@@ -477,7 +479,7 @@ async function open(browser, viewport, before) {
       const connect = await fresh.posted({ action: 'connect' });
       expect(connect.length === 1 && connect[0].deviceId === DEVICE.id && connect[0].baudRate === 1000000, JSON.stringify(connect));
       await fresh.receive(CONNECTED);
-      expect((await fresh.posted({ action: 'configure' })).pop().settings.zonePads.join() === PADS.join(), 'settings not sent after connecting');
+      expect((await fresh.posted({ action: 'configure' })).pop().settings.zonePads.join() === ZONE_PADS.join(), 'settings not sent after connecting');
       await fresh.receive(SURFACE);
       // the user disconnects: the same drum must not be reconnected behind their back
       await fresh.page.locator('.connection-pill').first().click();
@@ -499,7 +501,7 @@ async function open(browser, viewport, before) {
     });
     await check('settings saved by the four-block version do not break the eight zones', async () => {
       const s = (await old.posted({ action: 'configure' }))[0].settings;
-      expect(s.zonePads.join() === PADS.join() && s.layout === undefined && s.frameMode === 'auto', JSON.stringify(s));
+      expect(s.zonePads.join() === ZONE_PADS.join() && s.layout === undefined && s.frameMode === 'auto', JSON.stringify(s));
       expect(s.sensitivity === 0.8 && s.retriggerMs === 70, JSON.stringify(s));
       await old.receive(stateOf({ devices: [DEVICE] }));
       expect((await old.posted({ action: 'connect' })).length === 0, 'auto-connect was switched back on');

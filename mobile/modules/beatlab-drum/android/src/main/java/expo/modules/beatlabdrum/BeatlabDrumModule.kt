@@ -14,6 +14,7 @@ import expo.modules.beatlabdrum.audio.DrumMixer
 import expo.modules.beatlabdrum.ble.BleDrumLink
 import expo.modules.beatlabdrum.audio.DrumVoices
 import expo.modules.beatlabdrum.detect.DetectorConfig
+import expo.modules.beatlabdrum.detect.HitDetector
 import expo.modules.beatlabdrum.detect.SensorMap
 import expo.modules.beatlabdrum.protocol.FrameMode
 import expo.modules.beatlabdrum.usb.Ch340Baud
@@ -54,6 +55,8 @@ class DrumSettings : Record {
   /** "auto", "prefix" or "suffix": where the frame marker sits. */
   @Field val frameMode: String? = null
   @Field val monitor: Boolean? = null
+  /** "drum" or "piano": the side of the mat the page plays. */
+  @Field val instrument: String? = null
 }
 
 /**
@@ -133,7 +136,7 @@ class BeatlabDrumModule : Module() {
       }
     }
 
-    AsyncFunction<Map<String, Any>>("describeSurface") { SensorMap.describe(DrumVoices.PAD_NAMES, DrumVoices.PAD_NAMES) }
+    AsyncFunction<Map<String, Any>>("describeSurface") { SensorMap.describe(DrumVoices.PAD_NAMES, DetectorConfig.DEFAULT_ZONE_PADS.map { DrumVoices.PAD_NAMES[it] }) }
 
     AsyncFunction("connect") { options: ConnectOptions, promise: Promise ->
       control.execute { connect(options, promise) }
@@ -288,30 +291,56 @@ class BeatlabDrumModule : Module() {
         }
         // Close what is open first, and wait for it: the link may be the one about to be reopened.
         control.submit { release() }.get()
-        val address = options.deviceId?.takeIf { it.isNotBlank() } ?: run {
-          // No drum chosen: look for one for a few seconds and take the strongest.
-          link.startScan()
-          var waited = 0
-          while (link.devices().isEmpty() && waited < SCAN_WAIT_MS) {
-            Thread.sleep(250)
-            waited += 250
+        // The drum asked for, else the best one found. A peripheral that turns out to be another
+        // kind of JQ sensor (or stays silent) is skipped and the next best is tried.
+        val skipped = HashSet<String>()
+        var address: String? = options.deviceId?.takeIf { it.isNotBlank() }
+        var lastFailure: BleDrumLink.OpenFailure? = null
+        while (true) {
+          val target = address ?: findDrum(link, skipped)
+          if (target == null) {
+            val message = when {
+              lastFailure == null -> "没有搜到蓝牙鼓。确认鼓已开机、离手机不远，再点“连接鼓”。不需要在系统设置里配对"
+              lastFailure.notDrum -> "附近只找到其他 JQ 传感器，没有找到鼓。确认鼓已开机并靠近手机，再点“连接鼓”"
+              else -> lastFailure.message
+            }
+            promise.reject("ERR_DRUM_NOT_FOUND", message, null)
+            return@execute
           }
-          link.devices().firstOrNull()?.address
+          val failure = link.open(target)
+          if (failure == null) {
+            control.execute { openBluetoothSession(link, target, options, promise) }
+            return@execute
+          }
+          if (!failure.tryAnother) {
+            promise.reject("ERR_DRUM_CONNECT", failure.message, null)
+            return@execute
+          }
+          skipped += target
+          lastFailure = failure
+          address = null
         }
-        if (address == null) {
-          promise.reject("ERR_DRUM_NOT_FOUND", "没有搜到蓝牙鼓。确认鼓已开机、离手机不远，再点“连接鼓”。不需要在系统设置里配对", null)
-          return@execute
-        }
-        val failure = link.open(address)
-        if (failure != null) {
-          promise.reject("ERR_DRUM_CONNECT", failure, null)
-          return@execute
-        }
-        control.execute { openBluetoothSession(link, address, options, promise) }
       } catch (error: Exception) {
         promise.reject("ERR_DRUM_CONNECT", error.message ?: "连接蓝牙鼓失败", error)
       }
     }
+  }
+
+  /**
+   * Scans until a drum not in [skipped] shows up, then a moment longer so that a better one that
+   * advertises a little later (the one used last, one that lists FFF0) can still come first.
+   */
+  private fun findDrum(link: BleDrumLink, skipped: Set<String>): String? {
+    link.startScan()
+    val candidate = { link.devices().firstOrNull { it.address !in skipped }?.address }
+    var waited = 0
+    while (candidate() == null && waited < SCAN_WAIT_MS) {
+      Thread.sleep(250)
+      waited += 250
+    }
+    if (candidate() == null) return null
+    Thread.sleep(SCAN_SETTLE_MS)
+    return candidate()
   }
 
   private fun openBluetoothSession(link: BleDrumLink, address: String, options: ConnectOptions, promise: Promise) {
@@ -511,13 +540,15 @@ class BeatlabDrumModule : Module() {
 
   private val sessionListener = object : DrumSession.Listener {
     override fun onHit(session: DrumSession, zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, sequence: Long) {
-      mixer?.trigger(pad, velocity, timeNanos)
+      // A key of the piano side is played by the page; the mixer only has the drums.
+      val key = pad - HitDetector.KEY_PAD
+      if (key < 0) mixer?.trigger(pad, velocity, timeNanos)
       emit(
         "onHit",
         mapOf(
           "source" to session.source,
           "connectionId" to session.connectionId,
-          "pad" to DrumVoices.PAD_NAMES[pad],
+          "pad" to if (key >= 0) HitDetector.KEY_NAMES[key] else DrumVoices.PAD_NAMES[pad],
           "zone" to zone,
           "velocity" to velocity.toDouble(),
           "rise" to rise,
@@ -573,6 +604,7 @@ class BeatlabDrumModule : Module() {
     settings.sensitivity?.let { config = config.withSensitivity(it) }
     settings.retriggerMs?.let { config = config.copy(retriggerNanos = (it.coerceIn(20.0, 200.0) * 1e6).toLong()) }
     settings.noiseFloor?.let { if (it.isFinite()) config = config.withNoiseFloor(it.roundToInt()) }
+    settings.instrument?.let { config = config.copy(piano = it == "piano") }
     detectorConfig = config
     session?.configure(config)
     FrameMode.from(settings.frameMode)?.let {
@@ -735,6 +767,7 @@ class BeatlabDrumModule : Module() {
   companion object {
     private const val BLE_PERMISSION_REQUEST = 0x0B1E
     private const val SCAN_WAIT_MS = 8_000
+    private const val SCAN_SETTLE_MS = 700L
     private const val ACTION_PERMISSION = "expo.modules.beatlabdrum.USB_PERMISSION"
     private const val WEB_ROOT = "beatlab-web"
     private const val VENDOR_WCH = 0x1a86

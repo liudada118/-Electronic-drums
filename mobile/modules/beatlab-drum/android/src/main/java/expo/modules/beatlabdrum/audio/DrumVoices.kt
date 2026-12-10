@@ -23,7 +23,7 @@ class VoiceBank(val voices: Array<Array<Voice>>, val sampled: BooleanArray) {
  * CC BY 3.0, see SAMPLES-ATTRIBUTION.txt); the electronic kit is its 808-style synthesis.
  */
 object DrumVoices {
-  /** Pad n is the sound of zone n on the mat: top row, the two large middle zones, bottom row. */
+  /** The pads. Which zone of the mat plays which is DetectorConfig.DEFAULT_ZONE_PADS. */
   const val CRASH = 0
   const val TOM_HI = 1
   const val RIDE = 2

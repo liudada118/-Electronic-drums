@@ -31,10 +31,11 @@ test('connect needs a whole baud rate in range and a sane device id', () => {
 
 test('configure keeps only known, valid settings', () => {
   const zonePads = ['ride', 'tomHi', 'crash', 'off', 'snare', 'tomLo', 'kick', 'hat'];
-  const settings = { kit: 'electronic', volume: 0.5, zonePads, sensitivity: 0.8, retriggerMs: 60, noiseFloor: 12, frameMode: 'suffix', monitor: true };
+  const settings = { kit: 'electronic', volume: 0.5, zonePads, sensitivity: 0.8, retriggerMs: 60, noiseFloor: 12, frameMode: 'suffix', monitor: true, instrument: 'piano' };
   // an unknown field is dropped, and so is the block layout of the four-pad version
   assert.deepEqual(settingsOf(command({ action: 'configure', settings: { ...settings, unknown: 1, layout: 'quad' } })), settings);
   for (const frameMode of ['auto', 'prefix', 'suffix']) assert.deepEqual(settingsOf(command({ action: 'configure', settings: { frameMode } })), { frameMode });
+  for (const instrument of ['drum', 'piano']) assert.deepEqual(settingsOf(command({ action: 'configure', settings: { instrument } })), { instrument });
   assert.deepEqual(settingsOf(command({ action: 'configure', settings: {} })), {});
   for (const noiseFloor of [0, 255]) assert.deepEqual(settingsOf(command({ action: 'configure', settings: { noiseFloor } })), { noiseFloor });
   for (const noiseFloor of [-1, 256, 7.5, '8', null]) assert.throws(() => parseHostCommand(command({ action: 'configure', settings: { noiseFloor } })), /底噪/);
@@ -44,6 +45,7 @@ test('configure keeps only known, valid settings', () => {
     { frameMode: 'middle' }, { frameMode: 1 }, { sensitivity: -0.1 }, { retriggerMs: 5 }, { monitor: 'yes' },
   ];
   for (const settings of bad) assert.throws(() => parseHostCommand(command({ action: 'configure', settings })));
+  for (const instrument of ['guitar', 'Piano', 1, null, true]) assert.throws(() => parseHostCommand(command({ action: 'configure', settings: { instrument } })), /乐器/);
   for (const settings of [null, [], 'x', undefined]) assert.throws(() => parseHostCommand(command({ action: 'configure', settings })), /鼓设置/);
 });
 

@@ -5,9 +5,17 @@
   const native = window.ReactNativeWebView;
   if (!native || typeof native.postMessage !== 'function') return;
 
-  // The eight zones of the mat in the native module's order (zone 0 … 7), with the names and colours
-  // used until the pages' own list (BeatLab.pads) is there.
+  // The eight pads in the native module's order, with the names and colours used until the pages'
+  // own list (BeatLab.pads) is there.
   const PADS = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo'];
+  // Pad of each zone (01 … 08), as ZONE_PADS in the pages' drum-sensor.js. The zones run left to right
+  // on the sensor face and each row is mirrored on the playing side: top hat, crash, ride (A S D),
+  // middle tomHi, tomMid (F H), bottom snare, kick, tomLo (J K L).
+  const ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
+  // The default before the mirroring: a saved copy of it is the old default, not a choice.
+  const OLD_ZONE_PADS = PADS;
+  // The eight keys on the piano side of the mat, as the pages name them (piano.js KEYS), key 0 … 7.
+  const PIANO_KEYS = ['do', 're', 'mi', 'fa', 'sol', 'la', 'si', 'doHi'];
   const PAD_INFO = {
     crash: ['碎音镲', '碎镲', '#e8ebf0'], tomHi: ['高音通鼓', '高通', '#f0a8cf'], ride: ['叮叮镲', '叮镲', '#86cdea'], snare: ['军鼓', '军鼓', '#a5dbca'],
     tomMid: ['中音通鼓', '中通', '#bdacf0'], hat: ['踩镲', '踩镲', '#e7cf90'], kick: ['底鼓', '底鼓', '#ff8968'], tomLo: ['低音通鼓', '低通', '#8fa4ee'],
@@ -21,7 +29,7 @@
   const CELL = 10;             // canvas pixels per sensing point
   const NOISE_MAX = 100;       // top of the noise slider; a reading is 0-255
   const defaults = {
-    zonePads: PADS.slice(),
+    zonePads: ZONE_PADS.slice(),
     sensitivity: 0.6,
     retriggerMs: 55,
     noiseFloor: 8,
@@ -49,7 +57,8 @@
     try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (_) { saved = {}; }
     const settings = JSON.parse(JSON.stringify(defaults));
     if (Array.isArray(saved.zonePads) && saved.zonePads.length === PADS.length && saved.zonePads.every((pad) => pad === 'off' || PADS.includes(pad))) {
-      settings.zonePads = saved.zonePads.slice();
+      const old = saved.zonePads.every((pad, zone) => pad === OLD_ZONE_PADS[zone]);
+      if (!old) settings.zonePads = saved.zonePads.slice();
     }
     if (Number.isFinite(saved.sensitivity)) settings.sensitivity = clamp(saved.sensitivity, 0, 1);
     if (Number.isFinite(saved.retriggerMs)) settings.retriggerMs = clamp(saved.retriggerMs, 30, 150);
@@ -63,12 +72,18 @@
   const settings = loadSettings();
   const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (_) { /* storage full or blocked */ } };
   const sound = { kit: 'studio', volume: 0.68 };
+  // The side of the mat the pages play, so the native module reads the drum zones or the piano keys.
+  // Not saved: the pages say it again when they load.
+  let instrument = 'drum';
+  let announced = false;
   let host = { available: true, status: 'idle', message: '', devices: [], deviceId: null, connectionId: null, baudRate: settings.baudRate, nativeSound: false };
   let stats = null;
   let surface = null;          // the mat as the native module describes it
   let requestId = 0;
   let manualOff = false;       // the user disconnected on purpose: do not reconnect behind their back
   let autoTried = '';          // the drum the last automatic connection was for: one that fails is not tried in a loop
+  let autoTimer = null;
+  const AUTO_SETTLE_MS = 800;
   let chosenDevice = null;
   let dialog = null;
   let bypassPill = false;
@@ -82,8 +97,19 @@
   }
   const configure = (part) => send('configure', { settings: part });
   function pushSettings() {
-    configure({ kit: sound.kit, volume: sound.volume, zonePads: settings.zonePads, sensitivity: settings.sensitivity, retriggerMs: settings.retriggerMs, noiseFloor: settings.noiseFloor, frameMode: settings.frameMode, monitor: !!(dialog && dialog.open) });
+    configure({ kit: sound.kit, volume: sound.volume, zonePads: settings.zonePads, sensitivity: settings.sensitivity, retriggerMs: settings.retriggerMs, noiseFloor: settings.noiseFloor, frameMode: settings.frameMode, monitor: !!(dialog && dialog.open), instrument });
   }
+
+  // Anything but the piano is the drums, as in the pages' drum-input.js.
+  const instrumentOf = (value) => (value === 'piano' ? 'piano' : 'drum');
+  function setInstrument(value) {
+    const next = instrumentOf(value);
+    if (next === instrument) return;
+    instrument = next;
+    // Before the page has reported ready, pushSettings() carries it.
+    if (announced) configure({ instrument });
+  }
+  window.addEventListener('beatlab:instrument', (event) => setInstrument(event.detail && event.detail.instrument));
 
   // The native drum sound follows the kit and volume chosen in the pages.
   const voice = window.BeatAudio && window.BeatAudio.prototype;
@@ -220,7 +246,7 @@
         if (host.status === 'connected' || host.status === 'connecting') { manualOff = true; send('disconnect'); }
         else connect();
       } else if (action === 'reset-zones') {
-        settings.zonePads = PADS.slice();
+        settings.zonePads = ZONE_PADS.slice();
         saveSettings();
         configure({ zonePads: settings.zonePads });
         render();
@@ -354,7 +380,9 @@
       : '延迟只算手机内部：从读到这一帧数据到声音交给扬声器。传感器扫描、USB 传输和扬声器本身不在内，整条链路要用外部设备测。';
     const button = $('#dh-connect', dialog);
     button.textContent = host.status === 'connected' ? '断开' : host.status === 'connecting' ? '取消' : '连接鼓';
-    button.disabled = !host.available || (!busy && !host.devices.length);
+    // Usable with an empty list too: on Android the first press is what asks for the Bluetooth
+    // permission and starts the search, and nothing can be listed before that.
+    button.disabled = !host.available;
     $('[data-host="test"]', dialog).disabled = !host.available;
     dialog.querySelectorAll('.dh-zone').forEach((card) => {
       const pad = settings.zonePads[Number(card.dataset.zone)];
@@ -362,7 +390,7 @@
       card.style.setProperty('--pad-color', padInfo(pad).color);
       card.querySelector('select').value = pad;
     });
-    $('[data-host="reset-zones"]', dialog).disabled = settings.zonePads.every((pad, zone) => pad === PADS[zone]);
+    $('[data-host="reset-zones"]', dialog).disabled = settings.zonePads.every((pad, zone) => pad === ZONE_PADS[zone]);
     $('#dh-auto', dialog).checked = settings.autoConnect;
     renderSliders();
     renderPeak();
@@ -503,13 +531,28 @@
     // A drum that is plugged in and allowed is connected without being asked, and again every time
     // it comes back: one that dropped off the bus returns under a new id. The id that was connected
     // or tried last is left alone until it has gone, so a drum that fails is not tried in a loop.
-    const only = host.devices.length === 1 && host.devices[0].hasPermission ? host.devices[0] : null;
+    // Several drums may be listed; the native side puts the best first (the one used last, then
+    // drums used before, then the nearest) and skips sensors that turn out not to be drums.
+    const best = autoBest();
     if (host.status === 'connected' && host.deviceId) autoTried = host.deviceId;
-    else if (!only) autoTried = '';
-    else if (settings.autoConnect && !manualOff && (host.status === 'idle' || host.status === 'error') && autoTried !== only.id) {
-      autoTried = only.id;
+    else if (!best) autoTried = '';
+    else if (autoWanted(best)) scheduleAuto();
+  }
+
+  const autoBest = () => (host.devices[0] && host.devices[0].hasPermission ? host.devices[0] : null);
+  const autoWanted = (best) => !!best && settings.autoConnect && !manualOff && (host.status === 'idle' || host.status === 'error') && autoTried !== best.id;
+
+  // A short wait before connecting by itself: a better drum that advertises a moment later (the one
+  // used last) can still take the first place on the list.
+  function scheduleAuto() {
+    if (autoTimer) return;
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      const best = autoBest();
+      if (!autoWanted(best)) return;
+      autoTried = best.id;
       connect();
-    }
+    }, AUTO_SETTLE_MS);
   }
 
   function onStats(message) {
@@ -519,12 +562,15 @@
   }
 
   function onHit(message) {
-    if (!PADS.includes(message.pad)) return;
+    // On the piano side the native module reports keys; it has not played them.
+    const key = PIANO_KEYS.includes(message.pad);
+    if (!key && !PADS.includes(message.pad)) return;
     noteTrip(message.time);
-    if (message.zone >= 0) flashZone(message.zone);
+    // The zone cards of the panel are drum zones, not keys.
+    if (!key && message.zone >= 0) flashZone(message.zone);
     if (!window.BeatLab) return;
-    // The app has already played this hit through the native output unless that could not be opened.
-    const silent = message.source === 'test' || host.nativeSound;
+    // The app has already played a drum hit through the native output unless that could not be opened.
+    const silent = message.source === 'test' || (!key && host.nativeSound);
     window.BeatLab.receiveHit({ pad: message.pad, velocity: clamp(Number(message.velocity) || 0.7, 0.05, 1), at: pageTime(message.time), silent });
   }
 
@@ -561,7 +607,7 @@
       else if (message.type === 'host.back') onBack();
     },
     open: openPanel,
-    getState: () => ({ host, settings, sound, stats, surface: !!surface, open: !!(dialog && dialog.open), clockSamples: trips.length }),
+    getState: () => ({ host, settings, sound, instrument, stats, surface: !!surface, open: !!(dialog && dialog.open), clockSamples: trips.length }),
   };
 
   // The pages' own "input and sound" pill becomes the way into the drum panel.
@@ -576,6 +622,8 @@
 
   document.documentElement.dataset.drum = 'idle';
   const announce = () => {
+    announced = true;
+    if (window.BeatLab && typeof window.BeatLab.instrument === 'function') instrument = instrumentOf(window.BeatLab.instrument());
     native.postMessage(JSON.stringify({ type: 'web.ready', version: 1 }));
     pushSettings();
   };

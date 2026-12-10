@@ -10,9 +10,15 @@ import Foundation
 /// The central manager is created on first use, not at launch: creating it is what makes iOS ask
 /// for Bluetooth permission, and that question should come when the player wants a drum.
 ///
-/// The page connects by itself when exactly one drum with permission is listed, and again when the
-/// list goes from empty to one drum. So a drum that stops advertising (switched off) leaves the
-/// list after a few seconds, and a drum that was lost is kept off the list for a moment.
+/// Other JQ sensors (e.g. 16 x 16 pads with an attitude sensor) advertise the same "JQ-" names and
+/// the same FFF0 / FFF1 numbers but stream another format. So a peripheral only counts as a drum
+/// once its notifications decode as M2P2: one that sends something else is dropped for the rest of
+/// the run and the attempt goes on to the next candidate by itself.
+///
+/// The list is ordered best first: the drum used last, drums used before, those that advertise
+/// FFF0, then the strongest signal. The page connects to the first entry by itself, and again when
+/// a drum comes back. So a drum that stops advertising (switched off) leaves the list after a few
+/// seconds, and a drum that was lost is kept off the list for a moment.
 final class DrumBluetooth: NSObject {
   static let service = CBUUID(string: "FFF0")
   static let notify = CBUUID(string: "FFF1")
@@ -22,6 +28,14 @@ final class DrumBluetooth: NSObject {
   static let searchId = "bluetooth"
   /// Drums that connected once, by peripheral identifier, so they are recognised whatever they advertise.
   private static let knownKey = "beatlab.drum.knownPeripherals"
+  /// The drum connected last: first on the list whenever it is around.
+  private static let lastKey = "beatlab.drum.lastPeripheral"
+  /// How long a newly subscribed peripheral has to send one valid M2P2 record.
+  private static let verifyTimeout: TimeInterval = 3
+  /// This much data without a single valid record: the peripheral speaks another format. A drum
+  /// sends a record every 11 ms, 44 – 130 bytes at rest and up to about 1.1 KB while pressed hard;
+  /// the first one may arrive cut off.
+  private static let verifyBytes = 4096
 
   /// How long to wait for the permission answer and for Bluetooth to be on.
   private static let readyTimeout: TimeInterval = 60
@@ -59,18 +73,30 @@ final class DrumBluetooth: NSObject {
   private final class Seen {
     var device: Device
     var lastSeen: DispatchTime
-    init(_ device: Device) {
+    /// Smoothed, so the order of two drums at a similar distance does not flip on every packet.
+    var rssi: Double
+    /// Whether its advertisement lists FFF0.
+    var advertisesService = false
+    init(_ device: Device, rssi: Double) {
       self.device = device
+      self.rssi = rssi
       lastSeen = .now()
     }
   }
 
   private final class Attempt {
-    let wanted: String?
+    /// The peripheral asked for; cleared when it turns out not to be a drum, so the next one is taken.
+    var wanted: String?
     let completion: (Result<Device, Failure>) -> Void
     var peripheral: CBPeripheral?
     var readyTimer: DispatchWorkItem?
     var linkTimer: DispatchWorkItem?
+    /// Set once notifications are on: the first data must decode as M2P2 before the drum is used.
+    var probe: M2P2Parser?
+    var probeBytes = 0
+    var verifyTimer: DispatchWorkItem?
+    /// Peripherals this attempt gave up on (no data), tried again only by a later attempt.
+    var skipped = Set<UUID>()
     init(wanted: String?, completion: @escaping (Result<Device, Failure>) -> Void) {
       self.wanted = wanted
       self.completion = completion
@@ -82,6 +108,9 @@ final class DrumBluetooth: NSObject {
   private var central: CBCentralManager?
   private var found: [UUID: Seen] = [:]
   private var known: Set<String>
+  private var last: String?
+  /// Peripherals that sent data which is not M2P2 during this run: kept off the list.
+  private var notDrums = Set<UUID>()
   /// Scanning goes on, while no drum is connected, from the first time the list is asked for until
   /// the app goes to the background: neither the page nor App.tsx asks for the list again by
   /// itself, so a drum switched on later must still be found.
@@ -103,6 +132,7 @@ final class DrumBluetooth: NSObject {
     self.queue = queue
     self.defaults = defaults
     known = Set(defaults.stringArray(forKey: DrumBluetooth.knownKey) ?? [])
+    last = defaults.string(forKey: DrumBluetooth.lastKey)
     super.init()
   }
 
@@ -129,13 +159,13 @@ final class DrumBluetooth: NSObject {
     }
     ensureCentral()
     keepScanning()
-    var list = found.values.map(\.device)
-    // The drum in use stays on the list even though it no longer advertises.
+    var list = ranked().map(\.device)
+    // The drum in use stays on the list, first, even though it no longer advertises.
     if let peripheral = connected, found[peripheral.identifier] == nil {
-      list.append(Device(id: peripheral.identifier.uuidString, name: peripheral.name ?? "蓝牙鼓", peripheral: peripheral))
+      list.insert(Device(id: peripheral.identifier.uuidString, name: peripheral.name ?? "蓝牙鼓", peripheral: peripheral), at: 0)
     }
     if DispatchTime.now() < hiddenUntil { return [] }
-    return list.sorted { $0.name < $1.name }.map { entry(id: $0.id, name: $0.name, permitted: true) }
+    return list.map { entry(id: $0.id, name: $0.name, permitted: true) }
   }
 
   /// Connects to `deviceId` (a peripheral identifier), or to the first drum that shows up when it
@@ -143,7 +173,10 @@ final class DrumBluetooth: NSObject {
   func connect(deviceId: String?, completion: @escaping (Result<Device, Failure>) -> Void) {
     cancelAttempt(Failure(code: "ERR_DRUM_SUPERSEDED", message: "已开始新的连接"))
     disconnect()
-    let created = Attempt(wanted: deviceId == DrumBluetooth.searchId ? nil : deviceId, completion: completion)
+    var wanted = deviceId == DrumBluetooth.searchId ? nil : deviceId
+    // A peripheral already found to be something else: any drum will do.
+    if let id = wanted.flatMap(UUID.init(uuidString:)), notDrums.contains(id) { wanted = nil }
+    let created = Attempt(wanted: wanted, completion: completion)
     attempt = created
     created.readyTimer = schedule(after: DrumBluetooth.readyTimeout) { [weak self, weak created] in
       guard let self, let created, self.attempt === created, created.linkTimer == nil else { return }
@@ -248,25 +281,48 @@ final class DrumBluetooth: NSObject {
     onDevicesChanged?()
   }
 
-  /// A drum is a peripheral that connected as one before, or whose name starts with "JQ-". FFF0 in
-  /// an advertisement is not enough: many generic BLE modules use that service number, and a
-  /// second device on the list would stop the page from connecting by itself.
+  /// A drum is a peripheral that connected as one before, or whose name starts with "JQ-", unless it
+  /// already sent data that is not M2P2. FFF0 in an advertisement is not enough: many generic BLE
+  /// modules use that service number.
   private func isDrum(_ peripheral: CBPeripheral, advertisement: [String: Any]) -> Bool {
+    if notDrums.contains(peripheral.identifier) { return false }
     if known.contains(peripheral.identifier.uuidString) { return true }
     let local = advertisement[CBAdvertisementDataLocalNameKey] as? String
     return (local ?? peripheral.name)?.hasPrefix(DrumBluetooth.namePrefix) == true
   }
 
   @discardableResult
-  private func remember(_ peripheral: CBPeripheral, name: String?) -> Device {
+  private func remember(_ peripheral: CBPeripheral, name: String?, rssi: NSNumber? = nil, advertisement: [String: Any] = [:]) -> Device {
+    // 127 means "not available".
+    let reading = rssi.map(\.doubleValue).flatMap { $0 < 0 ? $0 : nil }
+    let services = advertisement[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
     if let seen = found[peripheral.identifier] {
       seen.lastSeen = .now()
+      if let reading { seen.rssi = seen.rssi * 0.7 + reading * 0.3 }
+      if services.contains(DrumBluetooth.service) { seen.advertisesService = true }
       return seen.device
     }
     let device = Device(id: peripheral.identifier.uuidString, name: name ?? peripheral.name ?? "蓝牙鼓", peripheral: peripheral)
-    found[peripheral.identifier] = Seen(device)
+    let seen = Seen(device, rssi: reading ?? -100)
+    seen.advertisesService = services.contains(DrumBluetooth.service)
+    found[peripheral.identifier] = seen
     onDevicesChanged?()
     return device
+  }
+
+  /// The drums found, best first: the one used last, those used before, those that advertise FFF0,
+  /// then by signal strength (within 6 dB counts as equal, so the order does not flicker), then name.
+  private func ranked() -> [Seen] {
+    func score(_ seen: Seen) -> (Int, Int, Int, Int) {
+      let id = seen.device.id
+      return (id == last ? 1 : 0, known.contains(id) ? 1 : 0, seen.advertisesService ? 1 : 0, Int((seen.rssi / 6).rounded()))
+    }
+    return found.values
+      .filter { !notDrums.contains($0.device.peripheral.identifier) }
+      .sorted { left, right in
+        let (a, b) = (score(left), score(right))
+        return a != b ? a > b : left.device.name < right.device.name
+      }
   }
 
   /// Moves an attempt on as far as the current state allows.
@@ -293,7 +349,10 @@ final class DrumBluetooth: NSObject {
       current.readyTimer?.cancel()
       current.linkTimer = schedule(after: DrumBluetooth.linkTimeout) { [weak self, weak current] in
         guard let self, let current, self.attempt === current else { return }
-        self.fail(current, Failure(code: "ERR_DRUM_CONNECT", message: "连接蓝牙鼓超时。确认鼓已开机并靠近手机，再点“连接鼓”"))
+        let message = self.notDrums.isEmpty
+          ? "连接蓝牙鼓超时。确认鼓已开机并靠近手机，再点“连接鼓”"
+          : "附近只找到其他 JQ 传感器，没有找到鼓。确认鼓已开机并靠近手机，再点“连接鼓”"
+        self.fail(current, Failure(code: "ERR_DRUM_CONNECT", message: message))
       }
     }
     if current.peripheral != nil { return }
@@ -303,7 +362,7 @@ final class DrumBluetooth: NSObject {
       target = found[uuid]?.device.peripheral ?? central.retrievePeripherals(withIdentifiers: [uuid]).first
     }
     if target == nil, current.wanted == nil {
-      target = found.values.map(\.device).sorted { $0.name < $1.name }.first?.peripheral
+      target = ranked().first { !current.skipped.contains($0.device.peripheral.identifier) }?.device.peripheral
     }
     guard let peripheral = target else {
       // Nothing to connect to yet: look for it; didDiscover comes back here.
@@ -321,6 +380,7 @@ final class DrumBluetooth: NSObject {
     attempt = nil
     current.readyTimer?.cancel()
     current.linkTimer?.cancel()
+    current.verifyTimer?.cancel()
     if let peripheral = current.peripheral { cancel(peripheral) }
     startScanIfWanted()
     current.completion(.failure(failure))
@@ -328,6 +388,64 @@ final class DrumBluetooth: NSObject {
 
   private func cancelAttempt(_ failure: Failure) {
     if let current = attempt { fail(current, failure) }
+  }
+
+  /// Notifications are on: the peripheral is used once its data decodes as M2P2.
+  private func verify(_ current: Attempt, _ peripheral: CBPeripheral, _ characteristic: CBCharacteristic) {
+    current.probeBytes = 0
+    current.probe = M2P2Parser { [weak self, weak current] _ in
+      guard let self, let current, self.attempt === current, current.probe != nil else { return }
+      current.probe = nil
+      current.verifyTimer?.cancel()
+      self.succeed(current, peripheral, characteristic)
+    }
+    current.verifyTimer = schedule(after: DrumBluetooth.verifyTimeout) { [weak self, weak current] in
+      guard let self, let current, self.attempt === current, current.peripheral === peripheral, current.probe != nil else { return }
+      if current.probeBytes > 0 {
+        self.notADrum(current, peripheral)
+      } else {
+        // Silent: perhaps a drum having a bad moment. Another one is tried now, this one again next time.
+        self.tryNext(current, skipping: peripheral)
+      }
+    }
+  }
+
+  /// Data from the peripheral being checked.
+  private func probe(_ current: Attempt, _ peripheral: CBPeripheral, _ value: Data) {
+    guard let probe = current.probe else { return }
+    current.probeBytes += value.count
+    probe.push([UInt8](value))
+    if current.probe != nil, current.probeBytes >= DrumBluetooth.verifyBytes, probe.frames == 0 {
+      notADrum(current, peripheral)
+    }
+  }
+
+  /// The peripheral streams another format: off the list for this run, and on to the next drum.
+  private func notADrum(_ current: Attempt, _ peripheral: CBPeripheral) {
+    let id = peripheral.identifier
+    notDrums.insert(id)
+    if known.remove(id.uuidString) != nil { defaults.set(Array(known), forKey: DrumBluetooth.knownKey) }
+    if last == id.uuidString {
+      last = nil
+      defaults.removeObject(forKey: DrumBluetooth.lastKey)
+    }
+    found[id] = nil
+    onDevicesChanged?()
+    tryNext(current, skipping: peripheral)
+  }
+
+  /// Gives up on `peripheral` and goes on with the best other drum, or keeps looking for one.
+  private func tryNext(_ current: Attempt, skipping peripheral: CBPeripheral) {
+    current.skipped.insert(peripheral.identifier)
+    current.probe = nil
+    current.verifyTimer?.cancel()
+    current.verifyTimer = nil
+    current.linkTimer?.cancel()
+    current.linkTimer = nil
+    current.peripheral = nil
+    current.wanted = nil
+    cancel(peripheral)
+    proceed(current)
   }
 
   private func succeed(_ current: Attempt, _ peripheral: CBPeripheral, _ characteristic: CBCharacteristic) {
@@ -341,6 +459,10 @@ final class DrumBluetooth: NSObject {
     stopScanning()
     if known.insert(peripheral.identifier.uuidString).inserted {
       defaults.set(Array(known), forKey: DrumBluetooth.knownKey)
+    }
+    if last != peripheral.identifier.uuidString {
+      last = peripheral.identifier.uuidString
+      defaults.set(last, forKey: DrumBluetooth.lastKey)
     }
     let device = remember(peripheral, name: found[peripheral.identifier]?.device.name ?? peripheral.name)
     current.completion(.success(device))
@@ -369,7 +491,7 @@ extension DrumBluetooth: CBCentralManagerDelegate {
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
     guard isDrum(peripheral, advertisement: advertisementData) else { return }
-    remember(peripheral, name: advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name)
+    remember(peripheral, name: advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name, rssi: RSSI, advertisement: advertisementData)
     if let current = attempt, current.peripheral == nil { proceed(current) }
   }
 
@@ -431,12 +553,17 @@ extension DrumBluetooth: CBPeripheralDelegate {
     guard error == nil, characteristic.isNotifying else {
       return fail(current, Failure(code: "ERR_BLE_SERVICE", message: "打不开鼓的数据通知：\(error?.localizedDescription ?? "未知原因")"))
     }
-    succeed(current, peripheral, characteristic)
+    verify(current, peripheral, characteristic)
   }
 
   func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
     let now = DispatchTime.now().uptimeNanoseconds
-    guard connected === peripheral, characteristic.uuid == DrumBluetooth.notify, error == nil, let value = characteristic.value else { return }
+    guard characteristic.uuid == DrumBluetooth.notify, error == nil, let value = characteristic.value else { return }
+    if let current = attempt, current.peripheral === peripheral {
+      probe(current, peripheral, value)
+      return
+    }
+    guard connected === peripheral else { return }
     onData?(value, now)
   }
 }

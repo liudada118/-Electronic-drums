@@ -20,6 +20,8 @@ struct DrumSettings: Record {
   /// "auto", "prefix" or "suffix". Bluetooth frames always start with the marker; kept for the page.
   @Field var frameMode: String? = nil
   @Field var monitor: Bool? = nil
+  /// "drum" or "piano": the side of the mat that is up. Anything but "piano" reads the drums.
+  @Field var instrument: String? = nil
 }
 
 /// Native side of the drum app on iOS: the same module, functions, events and error codes as
@@ -84,7 +86,7 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
     }
 
     AsyncFunction("describeSurface") { (promise: Promise) in
-      promise.resolve(SensorMap.describe(pads: DrumVoices.padNames, zonePads: DrumVoices.padNames))
+      promise.resolve(SensorMap.describe(pads: DrumVoices.padNames, zonePads: DetectorConfig.defaultZonePads.map { DrumVoices.padNames[$0] }))
     }
 
     AsyncFunction("connect") { (options: ConnectOptions, promise: Promise) in
@@ -215,11 +217,18 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
   // MARK: DrumSessionListener
 
   func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, sequence: Int) {
-    mixer.trigger(pad: pad, velocity: velocity, detectNanos: timeNanos)
+    let name: String
+    if pad >= HitDetector.keyPad {
+      // A piano key: the mixer only has the drums, so the page plays it.
+      name = HitDetector.keyNames[pad - HitDetector.keyPad]
+    } else {
+      mixer.trigger(pad: pad, velocity: velocity, detectNanos: timeNanos)
+      name = DrumVoices.padNames[pad]
+    }
     emit("onHit", [
       "source": "bluetooth",
       "connectionId": session.connectionId,
-      "pad": DrumVoices.padNames[pad],
+      "pad": name,
       "zone": zone,
       "velocity": Double(velocity),
       "rise": rise,
@@ -260,6 +269,8 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
     if let retrigger = settings.retriggerMs { config.retriggerNanos = UInt64(min(200, max(20, retrigger)) * 1e6) }
     // Clamped before it becomes an Int: Int(1e300) would stop the app, where Kotlin saturates.
     if let floor = settings.noiseFloor, floor.isFinite { config = config.withNoiseFloor(Int(min(255, max(0, floor)).rounded())) }
+    // The page says which side of the mat is up: one press alone cannot tell.
+    if let instrument = settings.instrument { config.piano = instrument == "piano" }
     detectorConfig = config
     session?.configure(config)
     if let mode = FrameMode.from(settings.frameMode) { frameMode = mode }

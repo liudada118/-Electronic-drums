@@ -77,6 +77,19 @@ enum SensorMap {
     (0..<points).filter { zoneOfCell[$0] == zone }.map { rawIndexOfCell[$0] }
   }
 
+  /// The back of the mat is a piano: eight keys side by side along the 32 columns, Do at column 0.
+  /// Key k (from 0) is columns 4k to 4k + 3, all 22 rows (PIANO_SHAPES of the pages'
+  /// drum-sensor.js). Frame offsets of the cells of each key.
+  static let keyRaw: [[Int]] = (0..<zones).map { key in
+    (0..<points).filter { cell in cell % cols / 4 == key }.map { rawIndexOfCell[$0] }
+  }
+
+  /// Frame offsets of the core of each key: its two middle columns, 4k + 1 and 4k + 2, all rows
+  /// (PIANO_CORES of drum-sensor.js), where the edge of a press on the next key does not reach.
+  static let keyCoreRaw: [[Int]] = (0..<zones).map { key in
+    (0..<points).filter { cell in [4 * key + 1, 4 * key + 2].contains(cell % cols) }.map { rawIndexOfCell[$0] }
+  }
+
   /// What the page needs to draw the surface and to place a frame's bytes on it.
   static func describe(pads: [String], zonePads: [String]) -> [String: Any] {
     [

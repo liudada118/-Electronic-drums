@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.ParcelUuid
 import android.os.SystemClock
 import expo.modules.beatlabdrum.DrumStream
 import expo.modules.beatlabdrum.protocol.M2P2Parser
@@ -29,6 +30,11 @@ import java.util.UUID
  * - Connects, enables notifications on FFF1 and decodes the M2P2 records they carry. Every 8-bit
  *   record becomes `AA 55 03 99` + 1024 pressure bytes, the same frame the USB line carries, so
  *   DrumSession's reader does not know which transport it has.
+ * - Other JQ sensors (e.g. 16 x 16 pads with an attitude sensor) use the same names and service
+ *   numbers but stream another format. [open] only reports success once a valid M2P2 record has
+ *   arrived; a peripheral that sends something else is left off the list for the rest of the run.
+ * - [devices] is ordered best first: the drum used last, drums used before, those that advertise
+ *   FFF0, then the strongest signal.
  */
 @SuppressLint("MissingPermission")   // the module checks BLUETOOTH_SCAN / BLUETOOTH_CONNECT before calling in
 class BleDrumLink(private val context: Context) : DrumStream {
@@ -46,10 +52,25 @@ class BleDrumLink(private val context: Context) : DrumStream {
     private const val MAX_QUEUED = 64 * M2P2Parser.WIRE
     private const val KNOWN_STORE = "beatlab.drum.bluetooth"
     private const val KNOWN_KEY = "known"
+    private const val LAST_KEY = "last"
+    /** How long a newly subscribed peripheral has to send one valid M2P2 record. */
+    private const val VERIFY_MS = 3_000L
+    /**
+     * This much data without a valid record: another format. A drum sends a record every 11 ms, 44 – 130
+     * bytes at rest and up to about 1.1 KB while pressed hard; the first one may arrive cut off.
+     */
+    private const val VERIFY_BYTES = 4096L
+    private val SERVICE_UUID = ParcelUuid(SERVICE)
   }
 
-  /** What the module shows in its device list. */
-  data class Found(val address: String, val name: String, val rssi: Int, val lastSeen: Long)
+  /** What the module shows in its device list. `rssi` is smoothed. */
+  data class Found(val address: String, val name: String, val rssi: Int, val lastSeen: Long, val advertised: Boolean = false)
+
+  /**
+   * Why [open] gave no drum. [tryAnother]: the peripheral is not a drum or stayed silent, another one
+   * may do. [notDrum]: it sent data in another format.
+   */
+  data class OpenFailure(val message: String, val tryAnother: Boolean, val notDrum: Boolean = false)
 
   interface Listener {
     /** The list of drums changed; the module re-emits it. */
@@ -81,6 +102,8 @@ class BleDrumLink(private val context: Context) : DrumStream {
   val records: Long get() = parser.frames
   val rejected: Long get() = parser.invalidFrames + sixteenBit
   @Volatile var sixteenBit = 0L; private set
+  /** Bytes received since [open] began, for the check that the peripheral is a drum. */
+  @Volatile private var bytesIn = 0L
 
   // ---- scan state ----
   @Volatile private var scanning = false
@@ -97,20 +120,45 @@ class BleDrumLink(private val context: Context) : DrumStream {
     else -> "ready"
   }
 
-  /** Drums heard in the last few seconds, strongest signal first. */
+  /** Drums heard in the last few seconds, best first (see the class comment). */
   fun devices(): List<Found> {
     val now = SystemClock.elapsedRealtime()
+    val known = known()
+    val last = prefs.getString(LAST_KEY, null)
     return synchronized(found) {
-      found.values.removeAll { now - it.lastSeen > STALE_MS }
-      found.values.sortedByDescending { it.rssi }
+      found.values.removeAll { now - it.lastSeen > STALE_MS || it.address in notDrums }
+      // Within 6 dB counts as equal, so two drums at a similar distance do not swap places all the time.
+      found.values.sortedWith(
+        compareByDescending<Found> { it.address == last }
+          .thenByDescending { it.address in known }
+          .thenByDescending { it.advertised }
+          .thenByDescending { Math.round(it.rssi / 6.0) }
+          .thenBy { it.name }
+      )
     }
   }
+
+  /** Peripherals that sent data which is not M2P2 during this run. */
+  private val notDrums: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
   private fun known(): Set<String> = prefs.getStringSet(KNOWN_KEY, emptySet()) ?: emptySet()
 
   private fun remember(address: String) {
     val next = known().toMutableSet()
-    if (next.add(address)) prefs.edit().putStringSet(KNOWN_KEY, next).apply()
+    next.add(address)
+    prefs.edit().putStringSet(KNOWN_KEY, next).putString(LAST_KEY, address).apply()
+  }
+
+  /** [address] streams another format: off the list for this run, and no longer remembered as a drum. */
+  private fun forget(address: String) {
+    notDrums.add(address)
+    val next = known().toMutableSet()
+    val editor = prefs.edit()
+    if (next.remove(address)) editor.putStringSet(KNOWN_KEY, next)
+    if (prefs.getString(LAST_KEY, null) == address) editor.remove(LAST_KEY)
+    editor.apply()
+    synchronized(found) { found.remove(address) }
+    listener?.onDevices(this)
   }
 
   fun startScan(): Boolean {
@@ -141,15 +189,15 @@ class BleDrumLink(private val context: Context) : DrumStream {
   }
 
   /**
-   * Connects to the drum at [address] and waits until its notifications are on.
-   * Returns null when ready, or a sentence saying what went wrong.
+   * Connects to the drum at [address], waits until its notifications are on and until they carry
+   * a valid M2P2 record. Returns null when the drum is ready, or what went wrong.
    */
-  fun open(address: String, timeoutMs: Long = READY_TIMEOUT_MS): String? {
-    val ble = adapter ?: return "这台设备没有蓝牙"
+  fun open(address: String, timeoutMs: Long = READY_TIMEOUT_MS): OpenFailure? {
+    val ble = adapter ?: return OpenFailure("这台设备没有蓝牙", false)
     val device: BluetoothDevice = try {
       ble.getRemoteDevice(address)
     } catch (_: IllegalArgumentException) {
-      return "找不到这个蓝牙设备"
+      return OpenFailure("找不到这个蓝牙设备", true)
     }
     stopScan()
     synchronized(lock) {
@@ -160,10 +208,11 @@ class BleDrumLink(private val context: Context) : DrumStream {
       size = 0
     }
     opened = false
-    parser.reset()
+    synchronized(parser) { parser.reset() }
     sixteenBit = 0
+    bytesIn = 0
     val created = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-      ?: return "无法连接这个蓝牙设备"
+      ?: return OpenFailure("无法连接这个蓝牙设备", true)
     gatt = created
     val deadline = SystemClock.elapsedRealtime() + timeoutMs
     synchronized(lock) {
@@ -171,8 +220,28 @@ class BleDrumLink(private val context: Context) : DrumStream {
       val message = failure ?: if (!ready) "连接蓝牙鼓超时。确认鼓已开机并靠近手机，再点“连接鼓”" else null
       if (message != null) {
         closeGatt()
-        return message
+        return OpenFailure(message, false)
       }
+    }
+    // Notifications are on: the data has to be the drum's before the link is used.
+    val verifyUntil = SystemClock.elapsedRealtime() + VERIFY_MS
+    while (synchronized(parser) { parser.frames } == 0L) {
+      val lost = synchronized(lock) { failure }
+      if (lost != null) {
+        closeGatt()
+        return OpenFailure(lost, false)
+      }
+      val now = SystemClock.elapsedRealtime()
+      if (bytesIn >= VERIFY_BYTES || (bytesIn > 0 && now >= verifyUntil)) {
+        closeGatt()
+        forget(address)
+        return OpenFailure("这个蓝牙设备不是鼓（数据格式不同），已跳过", true, notDrum = true)
+      }
+      if (now >= verifyUntil) {
+        closeGatt()
+        return OpenFailure("连上了，但鼓没有发数据。请重新打开鼓的电源再试", true)
+      }
+      Thread.sleep(20)
     }
     opened = true
     remember(address)
@@ -309,11 +378,13 @@ class BleDrumLink(private val context: Context) : DrumStream {
       if (Build.VERSION.SDK_INT >= 33 || characteristic.uuid != NOTIFY) return
       @Suppress("DEPRECATION")
       val value = characteristic.value ?: return
+      bytesIn += value.size
       synchronized(parser) { parser.push(value) }
     }
 
     override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
       if (characteristic.uuid != NOTIFY) return
+      bytesIn += value.size
       synchronized(parser) { parser.push(value) }
     }
   }
@@ -321,14 +392,18 @@ class BleDrumLink(private val context: Context) : DrumStream {
   private val scanCallback = object : ScanCallback() {
     override fun onScanResult(callbackType: Int, result: ScanResult) {
       val device = result.device ?: return
+      if (device.address in notDrums) return
       val name = result.scanRecord?.deviceName ?: try { device.name } catch (_: SecurityException) { null }
       val isDrum = name?.startsWith(NAME_PREFIX) == true || device.address in known()
       if (!isDrum) return
+      val advertised = result.scanRecord?.serviceUuids?.contains(SERVICE_UUID) == true
       val now = SystemClock.elapsedRealtime()
       val isNew: Boolean
       synchronized(found) {
-        isNew = !found.containsKey(device.address)
-        found[device.address] = Found(device.address, name ?: "JQ 鼓垫", result.rssi, now)
+        val before = found[device.address]
+        isNew = before == null
+        val rssi = if (before == null) result.rssi else Math.round(before.rssi * 0.7 + result.rssi * 0.3).toInt()
+        found[device.address] = Found(device.address, name ?: "JQ 鼓垫", rssi, now, advertised || before?.advertised == true)
       }
       if (isNew || now - lastList >= LIST_INTERVAL_MS) {
         lastList = now

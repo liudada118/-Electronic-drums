@@ -4,6 +4,10 @@ import { requireOptionalNativeModule } from 'expo';
 export type Pad = 'crash' | 'tomHi' | 'ride' | 'snare' | 'tomMid' | 'hat' | 'kick' | 'tomLo';
 /** What a zone plays: one of the pads, or nothing. */
 export type ZonePad = Pad | 'off';
+/** The side of the mat being played: the eight drum zones, or the eight piano keys on the other side. */
+export type Instrument = 'drum' | 'piano';
+/** The eight keys of the piano side, in the order the native module numbers them (key 0 … 7): Do up to the high Do. */
+export type PianoKey = 'do' | 're' | 'mi' | 'fa' | 'sol' | 'la' | 'si' | 'doHi';
 export type Kit = 'studio' | 'electronic';
 /** Where the AA 55 03 99 marker sits: before the 1024 pressure bytes, after them, or found out from the stream. */
 export type FrameMode = 'auto' | 'prefix' | 'suffix';
@@ -21,8 +25,9 @@ export type DrumHit = {
   /** 'usb' on Android, 'bluetooth' on iOS, 'test' for the sound test. */
   source: 'usb' | 'bluetooth' | 'test';
   connectionId: string | null;
-  pad: Pad;
-  /** 0 – 7 for a hit on the mat, -1 for the sound test. */
+  /** A drum pad, or a piano key when the piano side is read. A key has not been played natively. */
+  pad: Pad | PianoKey;
+  /** 0 – 7 for a hit on the mat (the zone, or the key on the piano side), -1 for the sound test. */
   zone: number;
   velocity: number;
   rise: number;
@@ -58,7 +63,7 @@ export type DrumStats = {
   };
 };
 
-/** `frame` is the 1024 raw bytes as base64, in the order they came from the drum; `levels` has one entry per zone. */
+/** `frame` is the 1024 raw bytes as base64, in the order they came from the drum; `levels` has one entry per zone (per key on the piano side). */
 export type DrumMonitor = { connectionId: string; frame: string; levels: number[]; threshold: number; fullScale: number };
 
 /**
@@ -87,6 +92,8 @@ export type DrumSettings = {
   noiseFloor?: number;
   frameMode?: FrameMode;
   monitor?: boolean;
+  /** The side of the mat the pages play; the native module reads that side. Piano keys sound from the page. */
+  instrument?: Instrument;
 };
 
 export type DrumConnection = { connectionId: string; deviceId: string; baudRate: number; nativeSound: boolean; transport?: 'usb' | 'bluetooth' };

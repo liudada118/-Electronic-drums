@@ -1,6 +1,7 @@
 package expo.modules.beatlabdrum
 
 import expo.modules.beatlabdrum.audio.DrumVoices
+import expo.modules.beatlabdrum.detect.DetectorConfig
 import expo.modules.beatlabdrum.detect.SensorMap
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -113,12 +114,12 @@ class SensorMapTest {
 
   @Test
   fun descriptionForThePageIsComplete() {
-    val surface = SensorMap.describe(DrumVoices.PAD_NAMES, DrumVoices.PAD_NAMES)
+    val surface = SensorMap.describe(DrumVoices.PAD_NAMES, DetectorConfig.DEFAULT_ZONE_PADS.map { DrumVoices.PAD_NAMES[it] })
     assertEquals(setOf("rows", "cols", "pads", "zonePads", "zoneOfCell", "rawIndex"), surface.keys)
     assertEquals(22, surface["rows"])
     assertEquals(32, surface["cols"])
     assertEquals(listOf("crash", "tomHi", "ride", "snare", "tomMid", "hat", "kick", "tomLo"), surface["pads"])
-    assertEquals(surface["pads"], surface["zonePads"])
+    assertEquals(listOf("ride", "crash", "hat", "tomMid", "tomHi", "tomLo", "kick", "snare"), surface["zonePads"])
     assertEquals(SensorMap.ZONE_OF_CELL.toList(), surface["zoneOfCell"])
     assertEquals(SensorMap.RAW_INDEX.toList(), surface["rawIndex"])
     assertEquals(704, (surface["zoneOfCell"] as List<*>).size)
