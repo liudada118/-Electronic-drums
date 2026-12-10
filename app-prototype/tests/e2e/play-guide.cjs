@@ -260,7 +260,8 @@ async function onTime(page, pad) {
     await check('piano: its 演奏指导 is the free page\'s 琴键引导 and then 04 对应琴轨 (piano-guide.js), remembered apart from the drums', async () => {
       const { context, page, problems } = await newFirstVisitPage(browser);
       await page.goto(base + '/');
-      await page.locator('[data-nav="piano"]').first().click();
+      await page.locator('[data-nav="library"]').first().click();
+      await page.locator('[data-instrument="piano"]').first().click();
       await page.locator('[data-piano-song]').first().click();
       await passPlayPrompts(page);
       await page.locator('#dialog [data-action="start-play"]').click();
@@ -315,7 +316,8 @@ async function onTime(page, pad) {
       const { context, page, problems } = await newFirstVisitPage(browser);
       await page.route(/\/piano-guide\.js(\?|$)/, route => route.abort());
       await page.goto(base + '/');
-      await page.locator('[data-nav="piano"]').first().click();
+      await page.locator('[data-nav="library"]').first().click();
+      await page.locator('[data-instrument="piano"]').first().click();
       await page.locator('[data-piano-song]').first().click();
       await passPlayPrompts(page);
       await page.locator('#dialog [data-action="start-play"]').click();
@@ -370,8 +372,9 @@ async function onTime(page, pad) {
       await page.waitForFunction(() => !BeatGuide.playOpen);
       expect((await app(page)).page === 'lessons', 'Esc left the lessons page');
       // 钢琴: the free page's 琴键引导 and then 04 对应琴轨, ending on 完成
-      await page.locator('[data-nav="piano"]:visible').first().click();
-      await page.waitForFunction(() => BeatLab.getState().page === 'piano');
+      await page.locator('[data-nav="library"]').first().click();
+      await page.locator('[data-instrument="piano"]').first().click();
+      await page.waitForFunction(() => BeatLab.getState().instrument === 'piano');
       expect(await open('[data-action="page-guide"]:visible', 'piano') === 'piano', 'not the piano');
       expect(/对应琴轨/.test(await page.locator(kg + ' .dg-progress').innerText()), 'not the keys guide with its lanes');
       await toPianoLanes(page);
@@ -622,7 +625,8 @@ async function onTime(page, pad) {
       expect(!(await drums(page)).open, 'the guide opened for a returning drummer');
       await page.locator('[data-action="exit-game"]').click();
       await page.locator('#dialog [data-leave]').click();
-      await page.locator('[data-nav="piano"]').first().click();
+      await page.locator('[data-nav="library"]').first().click();
+      await page.locator('[data-instrument="piano"]').first().click();
       await page.locator('[data-piano-song]').first().click();
       await passPlayPrompts(page);
       await page.locator('#dialog [data-action="start-play"]').click();

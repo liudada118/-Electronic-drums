@@ -1,0 +1,71 @@
+/* 曲库与闯关练习的乐器开关：架子弹与钢琴共用同一张鼓垫的两面。
+   加载在 course.css 之后，所以能压过主题层。 */
+:root{
+  --inst-drum:linear-gradient(100deg,#ff6b57,#ff5e9c);
+  --inst-piano:linear-gradient(100deg,#8b5cf6,#57c7ff);
+  --inst-glow-drum:#ff5e9c66;
+  --inst-glow-piano:#57c7ff66;
+  --ease-out:cubic-bezier(.22,1,.36,1);
+}
+
+.instrument-switch{
+  position:relative;isolation:isolate;flex:none;
+  display:inline-flex;align-items:center;gap:2px;padding:4px;
+  border:1px solid var(--glass-line);border-radius:999px;background:#ffffff08;
+  box-shadow:inset 0 1px 0 #ffffff0d;
+}
+.instrument-switch::after{
+  content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(70% 130% at 16% 50%,var(--inst-glow-drum),transparent 70%);
+  opacity:.55;transition:background .22s var(--ease-out),opacity .22s var(--ease-out);
+}
+.instrument-switch[data-active="piano"]::after{
+  background:radial-gradient(70% 130% at 84% 50%,var(--inst-glow-piano),transparent 70%);
+}
+
+.instrument-thumb{
+  position:absolute;z-index:0;top:4px;left:4px;
+  width:calc((100% - 10px)/2);bottom:4px;border-radius:999px;
+  background:var(--inst-drum);
+  box-shadow:0 6px 18px #ff5e9c4d,inset 0 1px 0 #ffffff59;
+  transition:transform .22s var(--ease-out),background .22s var(--ease-out),box-shadow .22s var(--ease-out);
+  will-change:transform;
+}
+.instrument-switch[data-active="piano"] .instrument-thumb{
+  transform:translateX(calc(100% + 2px));
+  background:var(--inst-piano);
+  box-shadow:0 6px 18px #57c7ff47,inset 0 1px 0 #ffffff59;
+}
+
+.instrument-option{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-width:96px;min-height:34px;padding:6px 14px;
+  border:0;border-radius:999px;background:none;
+  color:var(--muted);font:700 13px/1 var(--font);letter-spacing:.2px;white-space:nowrap;
+  transition:color .18s var(--ease-out);
+}
+.instrument-option .icon{width:16px;height:16px;opacity:.85}
+.instrument-option:hover{color:var(--text)}
+.instrument-option.on{color:#fff}
+.instrument-option.on .icon{opacity:1}
+.instrument-option:focus-visible{outline:2px solid var(--lilac);outline-offset:3px}
+
+/* 页面内容随乐器换主色：这才看得出真的换了一面。 */
+.instrument-view{--accent:#ff6b57}
+.instrument-view[data-instrument="piano"]{
+  --accent:#8b5cf6;
+  --cta:linear-gradient(100deg,#8b5cf6,#57c7ff);
+  --cta-glow:0 10px 30px #57c7ff40;
+}
+
+.view-note{color:var(--muted);font-size:13px;line-height:1.7;margin:2px 2px 18px}
+.view-top{display:flex;justify-content:flex-end;margin:0 2px 14px}
+
+@media(max-width:570px){
+  .instrument-switch{width:100%}
+  .instrument-option{flex:1;min-width:0}
+}
+@media(prefers-reduced-motion:reduce){
+  .instrument-thumb,.instrument-switch::after,.instrument-option{transition:none}
+}

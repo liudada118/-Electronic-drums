@@ -4,9 +4,19 @@
   "description": "JQTempo 传感器电子鼓：浏览器原型、账号服务、HIFIVE 曲库服务",
   "scripts": {
     "start": "node tools/start.cjs",
-    "dev": "node tools/start.cjs"
+    "dev": "node tools/start.cjs",
+    "build:web": "node tools/build-web.cjs",
+    "sync:android": "node tools/build-web.cjs && npx cap sync android",
+    "android:debug": "npm run sync:android && cd android && gradlew.bat assembleDebug"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "three": "^0.170.0"
   }
 }

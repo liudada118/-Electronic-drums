@@ -169,7 +169,7 @@ async function playToEnd(page, keys) {
       // ---- the piano side has the same switch, and its targets are keys ---------------------------
       await page.goto(base);
       await page.waitForFunction(() => window.BeatLab && window.BeatPiano);
-      await page.click('[data-nav="piano"]');
+      await page.click('[data-instrument="piano"]');
       await page.waitForSelector('[data-piano-song="piano-twinkle"]');
       await page.click('[data-piano-song="piano-twinkle"]');
       await passPlayPrompts(page);

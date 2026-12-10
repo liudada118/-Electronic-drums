@@ -163,27 +163,6 @@ dialog::backdrop{background:#06050ccc}
 .leaderboard-row:nth-child(odd){background:#ffffff06}
 .leaderboard-row.me{background:#8b5cf62e;color:#fff;box-shadow:inset 0 0 0 1px #8b5cf673}
 .leaderboard-row .score{color:var(--text);font-family:"Outfit",var(--font)}
-.lb-hero{border-color:#8b5cf659;background:#100e20}
-.lb-countdown{background:#07060ecc}
-.lb-chip{background:#ffffff08;border-color:var(--glass-line)}
-.lb-chip.active{background:var(--cta);color:#fff;box-shadow:var(--cta-glow)}
-.lb-chip.active small{color:#ffe1ea}
-.lb-periods{background:#ffffff08;border-color:var(--glass-line)}
-.lb-periods button.active{background:#fff;color:#0b0a14;box-shadow:none}
-.lb-song{background:var(--panel);border-color:var(--line)}
-.lb-song.active{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink),0 12px 28px #ff5e9c40}
-.lb-board{border-color:var(--line);background:radial-gradient(120% 64% at 50% 0%,#2a1d46 0%,#151428 58%)}
-.lb-row{background:#151428e6;border-color:var(--line)}
-.lb-row:hover{border-color:#8b5cf673}
-.lb-row.me{border-color:#8b5cf6b3;background:linear-gradient(90deg,#2a1f52,#151428 70%)}
-.lb-meter,.lb-progress{background:#ffffff14}
-.lb-meter i{background:linear-gradient(90deg,var(--violet),var(--pink))}
-.lb-progress i{background:linear-gradient(90deg,var(--mint),var(--violet),var(--pink))}
-.lb-me{border-color:#8b5cf666;background:linear-gradient(150deg,#251b48,#151428 62%)}
-.lb-card{background:var(--panel);border-color:var(--line)}
-.lb-members li{background:#ffffff08}
-.lb-shimmer{background:linear-gradient(90deg,#1e1c38 25%,#2b2848 50%,#1e1c38 75%);background-size:200% 100%}
-.lb-loading .lb-avatar{background:var(--panel2)}
 .acct-ok{background:#34e0a114;border-color:#34e0a159}
 .acct-row{background:#ffffff08;border:1px solid var(--line)}
 .board-toggle{background:#ffffff08;border-color:var(--glass-line)}

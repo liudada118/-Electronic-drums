@@ -88,12 +88,11 @@
 
   // ---- what is drawn --------------------------------------------------------------------------------------------
 
-  function heroHTML() {
-    return `<section class="lb-hero">
-      <div class="lb-hero-copy"><div class="lb-eyebrow">${icon('flame')}LEADERBOARD · 冲榜进行时</div><h1 class="lb-title">敲出你的名次</h1>
-        <p>同一首歌、同一难度、同一速度的成绩排在一起，每人只算最好的一次。本周榜每周一 0:00（北京时间）清零重来，每个人都有机会登顶。</p></div>
-      <div class="lb-countdown"><span>本周榜结算倒计时</span><strong data-lb-countdown>${countdown(Date.now())}</strong><small>每周一 0:00（北京时间）重新开始</small></div>
-    </section>`;
+  function headHTML() {
+    return `<header class="lb-head">
+      <div><h1>排行榜</h1><p class="lb-head-note">同一首歌、同一难度、同一速度的成绩排在一起，每人只算最好的一次。本周榜在每周一 0:00（北京时间）重新开始，同分时先到先排。</p></div>
+      <div class="lb-reset"><span>本周榜</span><strong data-lb-countdown>${countdown(Date.now())}</strong><small>后结算</small></div>
+    </header>`;
   }
   function chip(scope, label) {
     const on = view.scope === scope;
@@ -119,10 +118,11 @@
     return group('难度', 'difficulty', view.difficulty, DIFFICULTIES)
       + group('速度', 'speed', view.speed, SPEEDS.map(speed => [speed, speedLabel(speed), `${speed} 倍速`]));
   }
+  // The song is the board's selector, not the page's biggest picture: a row of plain text tabs.
   function songsHTML() {
     return items().map(item => {
       const on = item.id === view.item;
-      return `<button class="lb-song${on ? ' active' : ''}" type="button" data-lb-item="${esc(item.id)}" aria-pressed="${on}"><img src="${esc(item.cover)}" alt=""><span>${esc(item.title)}</span></button>`;
+      return `<button class="lb-song${on ? ' active' : ''}" type="button" data-lb-item="${esc(item.id)}" aria-pressed="${on}">${esc(item.title)}</button>`;
     }).join('');
   }
 
@@ -150,12 +150,17 @@
     const item = itemOf(view.item), circle = circleOf(circleId(view.scope));
     const where = circle ? `圈子「${esc(circle.name)}」` : '全站';
     const many = count >= LIST ? ` · 显示前 ${LIST} 名` : count ? ` · ${count} 人上榜` : '';
-    return `<div class="lb-board-head"><div><h2>${esc(item ? item.title : '')}</h2><span>${where} · ${diffLabel(view.difficulty)} · ${speedLabel(view.speed)} · ${view.period === 'week' ? '本周榜' : '总榜'}${many}</span></div>`
-      + `<button class="btn lb-go-small" type="button" data-lb-play>${icon('play')}去冲榜</button></div>`;
+    return `<div class="lb-board-head"><h2>${esc(item ? item.title : '')}</h2><span>${where} · ${diffLabel(view.difficulty)} · ${speedLabel(view.speed)} · ${view.period === 'week' ? '本周榜' : '总榜'}${many}</span></div>`;
+  }
+  // My own place when the list stops before it: the service still says where I stand.
+  function pinnedRow(best, me) {
+    const nick = (account().user && account().user.nickname) || '我';
+    return `<li class="lb-row me"><span class="lb-rank">${best.rank}</span><span class="lb-avatar small" style="--hue:${hue(me)}">${esc(initial(nick))}</span>`
+      + `<span class="lb-name">${esc(nick)}<em>我</em></span><span class="lb-meter" aria-hidden="true"><i style="width:${Math.max(4, Math.round(100 * best.score / TOP))}%"></i></span><b class="lb-score">${best.score}</b></li>`;
   }
   function boardHTML() {
     if (!current || current.loading) {
-      return `${boardHeadHTML(0)}<ol class="lb-podium lb-loading" aria-label="正在加载排行榜">${[1, 2, 3].map(rank => `<li class="lb-seat lb-seat-${rank} vacant"><div class="lb-crown-wrap">${crown(rank)}</div><span class="lb-halo"><span class="lb-avatar"></span></span><strong class="lb-seat-name lb-shimmer">&nbsp;</strong><span class="lb-seat-score">&nbsp;</span><div class="lb-pedestal"><span>${rank}</span></div></li>`).join('')}</ol>`;
+      return `${boardHeadHTML(0)}<ol class="lb-podium lb-loading" aria-label="正在加载排行榜">${[1, 2, 3].map(rank => `<li class="lb-seat lb-seat-${rank} vacant"><div class="lb-crown-wrap">${crown(rank)}</div><span class="lb-halo"><span class="lb-avatar"></span></span><strong class="lb-seat-name">&nbsp;</strong><span class="lb-seat-score">&nbsp;</span><div class="lb-pedestal"><span>${rank}</span></div></li>`).join('')}</ol>`;
     }
     if (current.error) {
       return `${boardHeadHTML(0)}<div class="lb-empty"><p>${esc(current.error)}</p><button class="btn secondary" type="button" data-lb-retry>${icon('retry')}重新加载</button></div>`;
@@ -163,93 +168,93 @@
     const entries = current.board.entries, me = myId();
     const podium = `<ol class="lb-podium" aria-label="前三名">${[1, 2, 3].map(rank => seatHTML(entries[rank - 1], rank, me)).join('')}</ol>`;
     const rest = entries.slice(3);
-    const optedOut = !circleId(view.scope) && !account().user.onBoard;   // nothing I play shows on the public board
-    // An empty board has a visible invitation in the space beside the discovery cards.
+    const optedOut = !circleId(view.scope) && !account().user.onBoard;
     const id = circleId(view.scope), circle = id ? circleOf(id) : null;
     const empty = !entries.length
-      ? `<div class="lb-empty-stage"><div class="lb-empty-mark" aria-hidden="true">${crown(1)}</div><span class="lb-empty-kicker">THE STAGE IS YOURS</span>`
+      ? `<div class="lb-empty-stage"><div class="lb-empty-mark" aria-hidden="true">${crown(1)}</div>`
         + `<h3>${view.period === 'week' ? '本周' : '总榜'}的第一顶皇冠，等你来拿</h3>`
         + `<p>${optedOut ? '你已关闭全站榜，仍可参加圈子榜。' : id ? '先打出第一局，再邀请鼓友一起冲榜。' : '打出第一局，站上领奖台。'}</p>`
-        + `<div class="lb-empty-actions">${circle && circle.inviteCode ? `<button class="btn secondary" type="button" data-lb-copy>${icon('copy')}复制邀请码</button>` : ''}`
-        + `<button class="btn" type="button" data-lb-play>${icon('play')}去冲榜</button>${noticeHTML('board')}</div></div>`
+        + `<div class="lb-empty-actions">${circle && circle.inviteCode ? `<button class="btn secondary" type="button" data-lb-copy>${icon('copy')}复制邀请码</button>` : ''}${noticeHTML('board')}</div></div>`
       : '';
     const invite = entries.length > 0 && entries.length < 3
-      ? `<div class="lb-board-invite"><span class="lb-invite-crown" aria-hidden="true">${crown(3)}</span><div><strong>还有 ${3 - entries.length} 个领奖台空位</strong><p>打一局这首歌，就能站上来。</p></div><button class="btn secondary" type="button" data-lb-play>${icon('play')}去冲榜</button></div>`
+      ? `<div class="lb-board-invite"><span class="lb-invite-crown" aria-hidden="true">${crown(3)}</span><div><strong>还有 ${3 - entries.length} 个领奖台空位</strong><p>打一局这首歌，就能站上来。</p></div></div>`
       : '';
-    return `${boardHeadHTML(entries.length)}${podium}${invite}${empty}${rest.length ? `<ol class="lb-list" start="4">${rest.map((e, i) => rowHTML(e, i, me, entries[0].score)).join('')}</ol>` : ''}`;
+    const mineOnList = entries.some(e => e.userId === me);
+    const best = current.best;
+    const offlist = !mineOnList && best && best.rank > 0
+      ? `<div class="lb-offlist"><p class="lb-offlist-note">榜上只显示前 ${LIST} 名，你的名次照样算数。</p><ol class="lb-list">${pinnedRow(best, me)}</ol></div>`
+      : '';
+    return `${boardHeadHTML(entries.length)}${podium}${invite}${empty}${offlist}${rest.length ? `<ol class="lb-list" start="4">${rest.map((e, i) => rowHTML(e, i, me, entries[0].score)).join('')}</ol>` : ''}`;
   }
 
+  // 我的名次：整页第一眼要看的就是它。名次在左，差距在中间，右边只有一个「去冲榜」。
+  function standingHTML(rank, label, line, detail, progress, extra = '') {
+    return `<section class="lb-standing"><div class="lb-standing-board"><span class="lb-standing-label">${label}</span><div class="lb-standing-rank"><b>${rank}</b>${/^\d+$/.test(String(rank)) ? '<span>名</span>' : ''}</div></div>`
+      + `<div class="lb-standing-body"><p class="lb-standing-line">${line}</p><p class="lb-standing-meta">${detail}</p>`
+      + (progress == null ? '' : `<div class="lb-progress" aria-hidden="true"><i style="width:${progress}%"></i></div>`) + extra + `</div>`
+      + `<button class="btn lb-standing-go" type="button" data-lb-play>${icon('bolt')}去冲榜</button></section>`;
+  }
   // My place on the board that is showing, and what it takes to climb.
   function meHTML() {
-    const go = `<button class="btn lb-go" type="button" data-lb-play>${icon('bolt')}去冲榜</button>`;
-    if (!current || current.loading) return `<section class="lb-me"><div class="lb-me-label">我的排名</div><p class="lb-muted">正在计算…</p></section>`;
+    if (!current || current.loading) return standingHTML('—', '我的名次', '正在计算你的名次…', '榜单加载完就会显示。', null);
     if (current.error) return '';
     const user = account().user, entries = current.board.entries, best = current.best;
     const index = entries.findIndex(e => e.userId === user.id), mine = entries[index];
-    const where = circleId(view.scope) ? '圈内排名' : view.period === 'week' ? '本周排名' : '总排名';
+    const where = circleId(view.scope) ? '圈内名次' : view.period === 'week' ? '本周名次' : '总名次';
     if (mine) {
       const beaten = entries.length > 1 ? Math.round(100 * (entries.length - 1 - index) / (entries.length - 1)) : 100;
       let line, detail, progress;
       if (index === 0) {
         const second = entries[1];
-        line = '王座是你的';
-        detail = second ? `领先第二名「${esc(second.nickname)}」${mine.score - second.score} 分，守住它！` : '目前只有你上榜，叫上朋友来挑战吧。';
+        line = '<strong>王座是你的</strong>';
+        detail = second ? `领先第二名「${esc(second.nickname)}」${mine.score - second.score} 分。最好成绩 ${mine.score} 分。` : `目前只有你上榜。最好成绩 ${mine.score} 分。`;
         progress = 100;
-      } else if (entries[index - 1].score >= TOP) {   // a full score cannot be passed, only equalled
+      } else if (entries[index - 1].score >= TOP) {
         const ahead = entries[index - 1];
-        line = mine.score >= TOP ? '你也是满分' : `再拿 ${TOP - mine.score} 分就是满分`;
-        detail = mine.score >= TOP ? `「${esc(ahead.nickname)}」比你先拿到 100 分，同分时先拿到的排在前面`
-          : `「${esc(ahead.nickname)}」已经拿到满分，同分时先拿到的排在前面，打出满分就能追平分数`;
+        line = mine.score >= TOP ? '<strong>你也是满分</strong>' : `<strong>再拿 ${TOP - mine.score} 分</strong>就是满分`;
+        detail = mine.score >= TOP ? `「${esc(ahead.nickname)}」比你先拿到 100 分，同分时先拿到的排在前面。` : `「${esc(ahead.nickname)}」已经拿到满分，同分时先拿到的排在前面。`;
         progress = Math.max(6, mine.score);
       } else {
         const ahead = entries[index - 1], need = ahead.score - mine.score + 1;
-        line = `再拿 ${need} 分`;
-        detail = `就能超过「${esc(ahead.nickname)}」，升到第 ${ahead.rank} 名${ahead.rank <= 3 ? '，戴上皇冠' : ''}`;
+        line = `<strong>再拿 ${need} 分</strong>就能超过「${esc(ahead.nickname)}」`;
+        detail = `升到第 ${ahead.rank} 名${ahead.rank <= 3 ? '，戴上皇冠' : ''}。最好成绩 ${mine.score} 分${beaten > 0 ? `，超过了 ${beaten}% 的上榜玩家` : ''}。`;
         progress = Math.max(6, Math.min(96, Math.round(100 * mine.score / (ahead.score + 1))));
       }
-      return `<section class="lb-me${index < 3 ? ` podium-${index + 1}` : ''}"><div class="lb-me-label">${where}</div>`
-        + `<div class="lb-me-rank"><b>${mine.rank}</b><span>名</span>${index < 3 ? `<span class="lb-me-crown">${crown(index + 1)}</span>` : ''}</div>`
-        + `<div class="lb-me-score">最好成绩 <b>${mine.score}</b> 分 · ${beaten > 0 ? `超过了 ${beaten}% 的上榜玩家` : '已经上榜，往上冲吧'}</div>`
-        + `<div class="lb-progress" aria-hidden="true"><i style="width:${progress}%"></i></div><p class="lb-me-line"><strong>${line}</strong>${detail}</p>${go}</section>`;
+      return standingHTML(mine.rank, where, line, detail, progress);
     }
     let line, detail, extra = '';
-    if (!circleId(view.scope) && !user.onBoard) {   // with or without a score: nothing I play shows on this board
-      line = best ? `最好成绩 ${best.score} 分` : view.period === 'week' ? '这周还没有成绩' : '还没有成绩';
+    if (!circleId(view.scope) && !user.onBoard) {
+      line = best ? `<strong>最好成绩 ${best.score} 分</strong>` : view.period === 'week' ? '<strong>这周还没有成绩</strong>' : '<strong>还没有成绩</strong>';
       detail = '你没有参加公开排行榜，成绩只显示在圈子排行榜上。';
       extra = '<button class="small-link lb-link" type="button" data-account="open">去「我的账号」参加公开排行榜</button>';
     } else if (best && best.rank > 0) {
-      // Beyond the first hundred the list stops, but my place still counts: the service says where I stand.
       const last = entries[entries.length - 1];
-      let progress = 0;
+      let progress = null;
       if (best.rank > LIST && last && last.score < TOP) {
-        line = `再拿 ${Math.max(1, last.score - best.score + 1)} 分就能进前 ${LIST}`;
-        detail = `榜上只显示前 ${LIST} 名，你的名次照样算数。`;
+        line = `<strong>再拿 ${Math.max(1, last.score - best.score + 1)} 分</strong>就能进前 ${LIST}`;
+        detail = `榜上只显示前 ${LIST} 名，你的名次照样算数。最好成绩 ${best.score} 分。`;
         progress = Math.max(6, Math.min(96, Math.round(100 * best.score / (last.score + 1))));
       } else if (best.rank > LIST) {
-        line = `榜上只显示前 ${LIST} 名`;
-        detail = last ? `前 ${LIST} 名都是满分，同分时先拿到的排在前面。` : '你的名次照样算数。';
+        line = `<strong>榜上只显示前 ${LIST} 名</strong>`;
+        detail = last ? `前 ${LIST} 名都是满分，同分时先拿到的排在前面。最好成绩 ${best.score} 分。` : `你的名次照样算数。最好成绩 ${best.score} 分。`;
       } else {
-        line = '成绩正在上榜的路上';
+        line = '<strong>成绩正在上榜的路上</strong>';
         detail = '榜单还在更新，稍后刷新看看。';
       }
-      return `<section class="lb-me"><div class="lb-me-label">${where}</div><div class="lb-me-rank"><span>第</span><b>${best.rank}</b><span>名</span></div>`
-        + `<div class="lb-me-score">最好成绩 <b>${best.score}</b> 分</div>`
-        + (progress ? `<div class="lb-progress" aria-hidden="true"><i style="width:${progress}%"></i></div>` : '')
-        + `<p class="lb-me-line"><strong>${line}</strong>${detail}</p>${go}</section>`;
+      return standingHTML(best.rank, where, line, detail, progress);
     } else if (best) {
       const last = entries[entries.length - 1];
-      line = `最好成绩 ${best.score} 分`;
+      line = `<strong>最好成绩 ${best.score} 分</strong>`;
       detail = !last ? '成绩正在上榜的路上，稍后刷新看看。'
         : last.score >= TOP ? '榜上的人都是满分，同分时先拿到的排在前面。'
-          : `榜上最后一名是 ${last.score} 分，再拿 ${Math.max(1, last.score - best.score + 1)} 分就能挤进来`;
+          : `榜上最后一名是 ${last.score} 分，再拿 ${Math.max(1, last.score - best.score + 1)} 分就能挤进来。`;
     } else {
-      line = view.period === 'week' ? '这周还没有成绩' : '还没有成绩';
+      line = view.period === 'week' ? '<strong>这周还没有成绩</strong>' : '<strong>还没有成绩</strong>';
       detail = !entries.length ? '现在打一局，你就是第一名！'
         : entries.length < 3 ? '领奖台还有空位，打一局就能戴上皇冠。'
           : `第 3 名是 ${entries[2].score} 分，冲一冲就能戴上皇冠。`;
     }
-    return `<section class="lb-me"><div class="lb-me-label">${where}</div><div class="lb-me-rank"><b>—</b><span>未上榜</span></div>`
-      + `<p class="lb-me-line"><strong>${line}</strong>${detail}</p>${extra}${go}</section>`;
+    return standingHTML('—', '未上榜', line, detail, null, extra);
   }
 
   function noticeHTML(where) {
@@ -282,12 +287,12 @@
   function circleHTML() {
     if (!view.circles) return '';
     if (!view.circles.length) {
-      return `<section class="lb-card lb-mycircles empty"><div class="lb-card-head"><h2>${icon('users')}我的圈子</h2><span>还没有</span></div>`
-        + `<p class="lb-muted">加入一个圈子，和鼓友一起比。</p><button class="btn lb-open-join" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</section>`;
+      return `<div class="lb-col lb-mycircles empty"><div class="lb-card-head"><h2>${icon('users')}我的圈子</h2><span>还没有</span></div>`
+        + `<p class="lb-muted">加入一个圈子，和鼓友一起比。</p><button class="btn lb-open-join" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</div>`;
     }
-    return `<section class="lb-card lb-mycircles"><div class="lb-card-head"><h2>${icon('users')}我的圈子</h2><span>${view.circles.length} 个</span></div>`
+    return `<div class="lb-col lb-mycircles"><div class="lb-card-head"><h2>${icon('users')}我的圈子</h2><span>${view.circles.length} 个</span></div>`
       + `<ul class="lb-circle-list" data-lb-fit>${view.circles.map(circleRow).join('')}</ul>`
-      + `<button class="lb-open-join quiet" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</section>`;
+      + `<button class="lb-open-join quiet" type="button" data-lb-open-join>${icon('plus')}加入 / 新建圈子</button>${noticeHTML('circle')}</div>`;
   }
   // The full detail in the dialog: invite code, members, the owner's visibility and cap, and leaving.
   function circleDetailHTML(circle) {
@@ -342,7 +347,7 @@
   // Public circles the service suggests, always: with circles too, a new one is one press away. Nothing is joined
   // without a press; a list that could not be read says so instead of showing nothing.
   function recommendHTML() {
-    const head = `<div class="lb-card-head"><h2>${icon('globe')}发现圈子</h2><span class="lb-rec-tag">公开推荐</span></div>`;
+    const head = `<div class="lb-card-head"><h2>${icon('globe')}发现圈子</h2><span>公开推荐</span></div>`;
     const circles = view.recommend || [];
     if (circles.length) {
       const busy = view.recBusy ? ' disabled' : '';
@@ -354,12 +359,12 @@
           + `<div class="lb-rec-actions"><button class="btn" type="button" data-lb-rec-join="${circle.id}" aria-label="加入「${esc(circle.name)}」"${busy}>${view.recBusy === circle.id ? '正在加入…' : '加入'}</button>`
           + `<button class="btn secondary" type="button" data-lb-rec-dismiss="${circle.id}" aria-label="暂不加入「${esc(circle.name)}」"${busy}>暂不加入</button></div></li>`;
       }).join('');
-      return `<section class="lb-card lb-rec">${head}<p class="lb-muted">不用邀请码，点「加入」就能进圈一起比。</p><ul class="lb-rec-list" data-lb-fit>${cards}</ul>${noticeHTML('recommend')}<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div></section>`;
+      return `<div class="lb-col lb-rec">${head}<p class="lb-muted">不用邀请码，点「加入」就能进圈一起比。</p><ul class="lb-rec-list" data-lb-fit>${cards}</ul>${noticeHTML('recommend')}<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div></div>`;
     }
     const foot = `<div class="lb-rec-foot">${icon('info')}<span>圈子排行榜单独计算，没参加公开榜的成员也在。邀请码一直有效。</span></div>`;
-    if (view.recFailed) return `<section class="lb-card lb-rec">${head}<p class="lb-muted">推荐的圈子没有加载出来<button class="lb-again" type="button" data-lb-rec-retry>重新加载</button></p>${foot}</section>`;
-    if (!view.recommend) return `<section class="lb-card lb-rec loading">${head}<p class="lb-muted">正在寻找公开圈子…</p>${foot}</section>`;
-    return `<section class="lb-card lb-rec empty">${head}<p class="lb-muted">暂时没有可以加入的公开圈子，过一会儿再来看看。</p>${foot}</section>`;
+    if (view.recFailed) return `<div class="lb-col lb-rec">${head}<p class="lb-muted">推荐的圈子没有加载出来<button class="lb-again" type="button" data-lb-rec-retry>重新加载</button></p>${foot}</div>`;
+    if (!view.recommend) return `<div class="lb-col lb-rec loading">${head}<p class="lb-muted">正在寻找公开圈子…</p>${foot}</div>`;
+    return `<div class="lb-col lb-rec empty">${head}<p class="lb-muted">暂时没有可以加入的公开圈子，过一会儿再来看看。</p>${foot}</div>`;
   }
   // The dialog's content: the circle's detail when 详情 was pressed, otherwise the invite-code and new-circle forms.
   function joinHTML() {
@@ -373,23 +378,28 @@
   }
   function guestHTML() {
     const seat = rank => `<li class="lb-seat lb-seat-${rank} vacant"><div class="lb-crown-wrap">${crown(rank)}</div><span class="lb-halo"><span class="lb-avatar">${icon('lock')}</span></span><strong class="lb-seat-name">登录后上榜</strong><span class="lb-seat-score">&nbsp;</span><div class="lb-pedestal"><span>${rank}</span></div></li>`;
-    return `<div class="lb">${heroHTML()}<section class="lb-board lb-guest"><ol class="lb-podium" aria-hidden="true">${[1, 2, 3].map(seat).join('')}</ol>`
+    return `<div class="lb">${headHTML()}<section class="lb-board lb-guest"><ol class="lb-podium" aria-hidden="true">${[1, 2, 3].map(seat).join('')}</ol>`
       + `<div class="lb-guest-copy"><h2>登录后参加排行榜</h2><p>登录后，完成演奏时可以选择全网上榜，还能和家人、同学建圈子比一比。不登录也能照常玩，成绩只保存在这台设备上。</p>`
       + `<button class="btn" type="button" data-account="open">${icon('bolt')}登录 / 注册</button></div></section></div>`;
   }
   function pageHTML() {
     if (!account() || !account().configured) {
-      return `<div class="lb">${heroHTML()}<div class="lb-board lb-empty"><p>这个版本没有接入账号服务，排行榜暂时用不了。</p></div></div>`;
+      return `<div class="lb">${headHTML()}<div class="lb-board lb-empty"><p>这个版本没有接入账号服务，排行榜暂时用不了。</p></div></div>`;
     }
     if (!signedIn()) return guestHTML();
-    return `<div class="lb">${heroHTML()}
-      <div class="lb-bar"><div class="lb-scopes" data-lb-region="scopes">${scopesHTML()}</div><div data-lb-region="periods">${periodsHTML()}</div></div>
-      <div class="lb-filters" data-lb-region="filters">${filtersHTML()}</div>
-      <div class="lb-songs" data-lb-region="songs" role="group" aria-label="选择歌曲">${songsHTML()}</div>
-      <div class="lb-grid">
-        <section class="lb-board" data-lb-region="board">${boardHTML()}</section>
-        <aside class="lb-side"><div data-lb-region="me">${meHTML()}</div><div data-lb-region="circle">${circleHTML()}</div><div data-lb-region="recommend">${recommendHTML()}</div></aside>
-      </div>
+    return `<div class="lb">
+      ${headHTML()}
+      <div data-lb-region="me">${meHTML()}</div>
+      <section class="lb-board" aria-label="排行榜">
+        <div class="lb-songs" data-lb-region="songs" role="group" aria-label="选择歌曲">${songsHTML()}</div>
+        <div class="lb-scopes" data-lb-region="scopes">${scopesHTML()}</div>
+        <div class="lb-controls"><div data-lb-region="periods">${periodsHTML()}</div><div data-lb-region="filters">${filtersHTML()}</div></div>
+        <div data-lb-region="board">${boardHTML()}</div>
+      </section>
+      <section class="lb-circles" aria-label="圈子">
+        <div data-lb-region="circle">${circleHTML()}</div>
+        <div data-lb-region="recommend">${recommendHTML()}</div>
+      </section>
       <dialog class="lb-dialog" id="lb-circle-dialog" aria-labelledby="lb-dialog-title"><div class="lb-dialog-card"><button class="lb-dialog-close" type="button" data-lb-dialog-close aria-label="关闭">${icon('close')}</button><div data-lb-region="join">${joinHTML()}</div></div></dialog>
       <p class="sr-only" data-lb-live aria-live="polite"></p></div>`;
   }
