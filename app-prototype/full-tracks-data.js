@@ -30,5 +30,21 @@ window.BeatFullTrackCatalog = [
     description:'慢速抒情。原曲的鼓声已经去掉，鼓的部分交给你来敲。',
     internal:true, notice:'内部演示 · 未获版权方授权，不得对外分发',
     processing:'伴奏由原曲去除鼓声后重新编码'
+  },
+  {
+    id:'tme-wozhende', title:'我真的受伤了', artist:'王冕', bpm:78, duration:231,
+    mp3:{frames:8869, sampleRate:44100},
+    src:'assets/music/tme-wozhende.mp3', cover:'blue', genre:'内部演示 · 去鼓伴奏',
+    description:'中慢速流行。原曲的鼓声已经去掉，副歌的律动交给你来敲。',
+    internal:true, notice:'内部演示 · 未获版权方授权，不得对外分发',
+    processing:'伴奏由原曲去除鼓声后重新编码'
+  },
+  {
+    id:'tme-nanhai', title:'男孩', artist:'宇西', bpm:69, duration:321,
+    mp3:{frames:12291, sampleRate:44100},
+    src:'assets/music/tme-nanhai.mp3', cover:'sunset', genre:'内部演示 · 去鼓伴奏',
+    description:'慢速民谣，整首五分多钟。原曲的鼓声已经去掉，从轻轻的底鼓一直敲到最后的副歌。',
+    internal:true, notice:'内部演示 · 未获版权方授权，不得对外分发',
+    processing:'伴奏由原曲去除鼓声后重新编码'
   }
 ];

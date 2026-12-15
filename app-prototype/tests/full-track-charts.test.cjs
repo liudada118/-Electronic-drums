@@ -15,11 +15,14 @@ const catalog = JSON.parse(JSON.stringify(sandbox.window.BeatFullTrackCatalog));
 const expand = (id, difficulty) => createSongChart(charts[id], { difficulty, duration: catalog.find(t => t.id === id).duration });
 
 // What differs from song to song. The two open-licence songs keep time on a cymbal throughout and
-// have many short sections; 天外来物 follows the sparse drum part of its recording.
+// have many short sections; the internal demo songs follow the drum parts of their recordings, which
+// keep time on the hi-hat most of the way and leave whole sections without drums.
 const SONGS = {
   funkorama: { crashes: 9, hatBars: 20, rideBars: 20, backBeat: true },
   carefree: { crashes: 9, hatBars: 20, rideBars: 20, backBeat: true },
-  tianwailaiwu: { crashes: 5, hatBars: 20, rideBars: 10, backBeat: false }
+  tianwailaiwu: { crashes: 5, hatBars: 20, rideBars: 10, backBeat: false },
+  'tme-wozhende': { crashes: 9, hatBars: 40, rideBars: 12, backBeat: false },
+  'tme-nanhai': { crashes: 10, hatBars: 40, rideBars: 10, backBeat: false }
 };
 
 // Where a cue is in the music: bar (from 1) and beats into that bar, on an even grid or a tempo map.
@@ -253,5 +256,85 @@ test('天外来物 follows its recording: the tempo map, the verse and chorus fi
     // the last cue is the closing kick on beat 1 of bar 72
     const last = chart.notes[chart.notes.length - 1];
     assert.deepEqual([last.pad, place(last.time).bar, Number(place(last.time).position.toFixed(3))], ['kick', 72, 0]);
+  }
+});
+
+// One bar of a chart: [pad, beats into the bar] for every cue in it (+ 0 turns a rounded -0 into 0).
+const beatsIn = (place, time) => Number(place(time).position.toFixed(3)) + 0;
+function barOf(chart) {
+  const place = placer(chart);
+  return bar => chart.notes.filter(n => place(n.time).bar === bar).map(n => [n.pad, beatsIn(place, n.time)]);
+}
+const drumsOnly = steps => steps.filter(([pad]) => pad === 'kick' || pad === 'snare');
+
+test('我真的受伤了 follows its recording: the groove, the verses, the back-beat section, the ending', () => {
+  const spec = charts['tme-wozhende'];
+  const bar = 240 / 78;
+  for (const difficulty of ['easy', 'normal']) {
+    const chart = expand('tme-wozhende', difficulty), inBar = barOf(chart);
+    // an even grid: bar n starts (n - 1) bars after the downbeat
+    for (const n of [8, 28, 60, 72]) {
+      const first = chart.notes.find(note => note.time >= spec.downbeat + (n - 1) * bar - 1e-4);
+      assert.ok(Math.abs(first.time - (spec.downbeat + (n - 1) * bar)) < 1e-4, `bar ${n} has a cue on beat 1`);
+    }
+    // nothing before the pickup in bar 7, nothing after the last hit in bar 72
+    for (const n of [1, 3, 6, 73, 75]) assert.deepEqual(inBar(n), [], `bar ${n}`);
+    // the groove: kick on 1, snare on 2 and 4; in the normal level also the recorded kick on "3 and"
+    for (const n of [9, 22, 37, 48, 62]) {
+      assert.deepEqual(drumsOnly(inBar(n)), difficulty === 'easy'
+        ? [['kick', 0], ['snare', 1], ['snare', 3]]
+        : [['kick', 0], ['snare', 1], ['kick', 2.5], ['snare', 3]], `groove bar ${n}`);
+    }
+    // the first verse is light: kick on 1, snare on 3
+    for (const n of [12, 15, 18]) assert.deepEqual(drumsOnly(inBar(n)), [['kick', 0], ['snare', 2]], `verse bar ${n}`);
+    // bars 29-34 have only the back-beat
+    for (const n of [29, 32, 34]) assert.deepEqual(drumsOnly(inBar(n)), [['snare', 1], ['snare', 3]], `back-beat bar ${n}`);
+    // the chorus and the instrumental section open with a crash
+    for (const n of [8, 20, 28, 36, 44, 60]) assert.ok(inBar(n).some(([pad, at]) => pad === 'crash' && at === 0), `crash in bar ${n}`);
+    // the last cue is the crash on beat 1 of bar 72, before the music fades out
+    const last = chart.notes[chart.notes.length - 1], place = placer(chart);
+    assert.deepEqual([last.pad, place(last.time).bar, beatsIn(place, last.time)], ['crash', 72, 0]);
+  }
+});
+
+test('男孩 follows its recording: the tempo map, the five-beat bar, the free-time bars and the rests', () => {
+  const spec = charts['tme-nanhai'];
+  // Bar starts worked out by hand from the tempo map.
+  const len = bpm => 240 / bpm;
+  const starts = { 26: spec.downbeat + 25 * len(69.039) };
+  starts[37] = starts[26] + 11 * len(69.047);
+  starts[46] = starts[37] + 9 * len(69.529);
+  starts[56] = starts[46] + 10 * len(69.574);
+  starts[60] = starts[56] + 4 * len(71.252);
+  starts[61] = starts[60] + 5 * 60 / 66.968;
+  starts[66] = starts[61] + 5 * len(69.696);
+  starts[72] = starts[66] + 6 * len(70.112);
+  starts[77] = starts[72] + 5 * len(69.055);
+  starts[88] = starts[77] + 6 * len(69.1) + 5 * len(69.092);
+  for (const difficulty of ['easy', 'normal']) {
+    const chart = expand('tme-nanhai', difficulty), inBar = barOf(chart);
+    for (const [n, start] of Object.entries(starts)) {
+      assert.ok(Math.abs(chart.beatTimes[chart.barBeats[n - 1]] - start) < 1e-5, `bar ${n} starts at ${start}`);
+    }
+    assert.equal(chart.barBeats[60] - chart.barBeats[59], 5, 'bar 60 has five beats');
+    // the piano intro, the free-time bars 56-59, the silence of 73-75 and the fade-out after bar 88 have no cue
+    for (const n of [1, 4, 56, 57, 58, 59, 73, 74, 75, 89, 92]) assert.deepEqual(inBar(n), [], `bar ${n}`);
+    // the groove of the recording: kick on 1 and 3, snare on 2 and 4 (and in the normal level the kick on "3 and")
+    for (const n of [28, 33, 40, 62, 83]) {
+      assert.deepEqual(drumsOnly(inBar(n)), difficulty === 'easy'
+        ? [['kick', 0], ['snare', 1], ['kick', 2], ['snare', 3]]
+        : [['kick', 0], ['snare', 1], ['kick', 2], ['kick', 2.5], ['snare', 3]], `groove bar ${n}`);
+    }
+    // bars 46-49: the floor tom carries the time, no cymbal
+    for (const n of [47, 48]) {
+      const pads = new Set(inBar(n).map(([pad]) => pad));
+      assert.ok(pads.has('tomLo') && !pads.has('hat') && !pads.has('ride'), `tom bar ${n}: ${[...pads]}`);
+    }
+    // a single accent ends bars 55 and 72; bar 60 leads in on its last beats
+    for (const n of [55, 72]) assert.equal(inBar(n).filter(([, at]) => at > 0).length, 0, `one accent in bar ${n}`);
+    assert.ok(inBar(60).length > 0 && inBar(60).every(([, at]) => at >= 3), `pickup in bar 60: ${JSON.stringify(inBar(60))}`);
+    // the last cue is the crash on beat 1 of bar 88
+    const last = chart.notes[chart.notes.length - 1], place = placer(chart);
+    assert.deepEqual([last.pad, place(last.time).bar, beatsIn(place, last.time)], ['crash', 88, 0]);
   }
 });

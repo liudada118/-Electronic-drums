@@ -73,6 +73,38 @@
   var skyPulse = [[0, K, 0.8], [2, K, 0.7]];
   var skyBuild = [[0, S, 0.7], [1, S, 0.75], [2, S, 0.8], [3, S, 0.85]];
 
+  // The same bar up to the first of the given steps, then those steps (a fill at the end of a bar).
+  function endWith(pattern, steps) {
+    return pattern.filter(function (step) { return step[0] < steps[0][0]; }).concat(steps);
+  }
+
+  // 我真的受伤了 (internal demo, drums removed like 天外来物). A steady 78 BPM. From the separated drum track:
+  //   bars 1-6 intro, 7 a pickup; 8-11 groove (hi-hat eighths, kick on 1 and "3 and", snare on 2 and 4;
+  //   the recorded kick a sixteenth before beat 2 is left out), 11 fill; 12-19 first verse, light
+  //   percussion on beats 1 and 3; 20-27 chorus groove, 27 fill; 28-35 only a back-beat on 2 and 4;
+  //   36-43 instrumental groove; 44-56 groove under the vocals; 57-58 an extra kick on "2 and", 59 a fill
+  //   in eighths; 60-67 last chorus; 68 two accents (beats 1 and 3); 69-71 light outro; last hit on beat 1
+  //   of bar 72. The normal level keeps time on the ride in 28-43, on the hi-hat everywhere else.
+  var hurtGroove = [[0, K, 0.9], [1, S, 0.8], [2.5, K, 0.75], [3, S, 0.8]];
+  var hurtPush = [[0, K, 0.9], [1, S, 0.8], [1.5, K, 0.7], [2.5, K, 0.75], [3, S, 0.8]];
+  var hurtVerse = [[0, K, 0.85], [2, S, 0.75]];
+  var hurtFill = [[0, K, 0.9], [1, S, 0.8], [2, T1, 0.8], [2.5, T1, 0.75], [3, T2, 0.8], [3.5, T3, 0.85]];
+
+  // 男孩 (internal demo, drums removed). About 69 BPM with small drifts, so the tempo is mapped section by
+  // section; bars 56-59 are in free time and get no cues, and bar 60, which leads out of them, has five
+  // beats. The recording has no drums before bar 26: the cues of bars 5-25 are BEATLAB's addition (a kick
+  // on 1 and 3, a back-beat from bar 17). From the pickup in bar 26:
+  //   27-34 groove (kick on 1, 3 and "3 and", snare on 2 and 4, hi-hat eighths), 35 stops on beat 4,
+  //   36 pickup, 37 tom fill; 38-45 the groove again; 46-49 a floor-tom groove without cymbals; 50-54
+  //   lighter; 55 one accent; 60 pickup; 61-67 groove (fill in 64); 68-69 kick on 1 and 3, 70 fill,
+  //   71 a section of one bar, 72 one accent; 73-76 silence; 77-80 outro groove on the ride; 81-87 the
+  //   groove once more; last accent on beat 1 of bar 88.
+  var boyGroove = [[0, K, 0.9], [1, S, 0.8], [2, K, 0.8], [2.5, K, 0.75], [3, S, 0.8]];
+  var boyPlain = [[0, K, 0.9], [1, S, 0.8], [2, K, 0.8], [3, S, 0.8]];
+  // Floor tom on every eighth with the recorded kick under it, snare on 2 and 4.
+  var boyToms = EIGHTHS.map(function (position) { return [position, T3, position % 1 ? 0.55 : 0.65]; })
+    .concat([[0, K, 0.9], [0.5, K, 0.7], [1, S, 0.8], [1.5, K, 0.7], [2, K, 0.85], [2.5, K, 0.7], [3, S, 0.8], [3.5, K, 0.7]]);
+
   var charts = {
     funkorama: {
       bpm: 101, beatsPerBar: 4, downbeat: 0.0135, swing: 0.5, lastEvent: 198.45,
@@ -214,6 +246,162 @@
         [55, 55, 'nBuild'], [56, 56, 'nBuildOn'], [57, 57, 'nFillLong'],
         [58, 66, 'nChorus'], [58, 58, 'nChorusOpen'], [66, 66, 'nChorusTurn'], [67, 67, 'nClose'],
         [69, 71, 'nVerse'], [72, 72, 'nStop']
+      ]
+    },
+
+    'tme-wozhende': {
+      bpm: 78, beatsPerBar: 4, downbeat: 0.0376, swing: 0.5, lastEvent: 220,
+      patterns: {
+        // Easy. The recorded kick is on "3 and", so beat 3 stays free in the groove.
+        eBuild: [[1, S, 0.75], [3, T2, 0.8]],
+        eGroove: [[0, K, 0.9], [1, S, 0.75], [3, S, 0.75]],
+        eOpen: [[0, C, 0.85], [1, S, 0.75], [3, S, 0.75]],
+        eTurn: [[0, K, 0.9], [1, S, 0.75], [3, T1, 0.8]],
+        eFill: [[0, K, 0.9], [1, S, 0.75], [2, T2, 0.8], [3, T3, 0.8]],
+        eVerse: [[0, K, 0.85], [2, S, 0.75]],
+        eVerseTurn: [[0, K, 0.85], [2, S, 0.75], [3, T2, 0.8]],
+        eBack: [[1, S, 0.75], [3, S, 0.75]],
+        eBackOpen: [[0, C, 0.85], [1, S, 0.75], [3, S, 0.75]],
+        eBackTurn: [[1, S, 0.75], [3, T1, 0.8]],
+        ePush: [[0, K, 0.9], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
+        ePushOpen: [[0, C, 0.85], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
+        eHits: [[0, C, 0.85], [2, K, 0.85]],
+        eEnd: [[0, C, 0.9]],
+        // Normal.
+        nBuild: [[1, S, 0.75], [3, T1, 0.8], [3.5, T3, 0.85]],
+        nGroove: keep(H, EIGHTHS).concat(hurtGroove),
+        nOpen: opening(keep(H, EIGHTHS).concat(hurtGroove)),
+        nTurn: endWith(keep(H, EIGHTHS).concat(hurtGroove), [[3, T1, 0.8], [3.5, T2, 0.8]]),
+        nFill: keep(H, [0, 0.5, 1, 1.5]).concat(hurtFill),
+        nVerse: keep(H, QUARTERS).concat(hurtVerse),
+        nVerseTurn: keep(H, [0, 1, 2]).concat(hurtVerse, [[3, T1, 0.8], [3.5, T3, 0.85]]),
+        nBack: keep(R, QUARTERS).concat([[1, S, 0.8], [3, S, 0.8]]),
+        nBackOpen: [[0, K, 0.9], [0, C, 0.85]].concat(keep(R, [1, 2, 3]), [[1, S, 0.8], [3, S, 0.8]]),
+        nBackTurn: keep(R, [0, 1, 2]).concat([[1, S, 0.8], [3, T1, 0.8], [3.5, T3, 0.85]]),
+        nRide: keep(R, EIGHTHS).concat(hurtGroove),
+        nRideOpen: opening(keep(R, EIGHTHS).concat(hurtGroove)),
+        nRideTurn: endWith(keep(R, EIGHTHS).concat(hurtGroove), [[3, T1, 0.8], [3.5, T2, 0.8]]),
+        nRideFill: keep(R, [0, 0.5, 1, 1.5]).concat(hurtFill),
+        nPush: keep(H, EIGHTHS).concat(hurtPush),
+        nPushOpen: opening(keep(H, EIGHTHS).concat(hurtPush)),
+        nRun: [[0, K, 0.9], [0.5, S, 0.75], [1, K, 0.85], [1.5, S, 0.75], [2, T1, 0.8], [2.5, T1, 0.75], [3, T2, 0.8], [3.5, T3, 0.85]],
+        nHits: [[0, K, 0.9], [0, C, 0.85], [2, K, 0.85], [2, S, 0.8]],
+        nEnd: [[0, K, 0.9], [0, C, 0.9]]
+      },
+      easy: [
+        [7, 7, 'eBuild'],
+        [8, 11, 'eGroove'], [8, 8, 'eOpen'], [11, 11, 'eTurn'],
+        [12, 19, 'eVerse'], [19, 19, 'eVerseTurn'],
+        [20, 27, 'eGroove'], [20, 20, 'eOpen'], [27, 27, 'eFill'],
+        [28, 35, 'eBack'], [28, 28, 'eBackOpen'], [35, 35, 'eBackTurn'],
+        [36, 43, 'eGroove'], [36, 36, 'eOpen'], [39, 39, 'eTurn'], [43, 43, 'eFill'],
+        [44, 56, 'eGroove'], [44, 44, 'eOpen'], [51, 51, 'eTurn'], [52, 52, 'eOpen'], [56, 56, 'eTurn'],
+        [57, 58, 'ePush'], [57, 57, 'ePushOpen'], [59, 59, 'eFill'],
+        [60, 67, 'eGroove'], [60, 60, 'eOpen'], [63, 63, 'ePush'], [67, 67, 'eFill'],
+        [68, 68, 'eHits'],
+        [69, 71, 'eVerse'], [71, 71, 'eVerseTurn'], [72, 72, 'eEnd']
+      ],
+      normal: [
+        [7, 7, 'nBuild'],
+        [8, 11, 'nGroove'], [8, 8, 'nOpen'], [11, 11, 'nTurn'],
+        [12, 19, 'nVerse'], [19, 19, 'nVerseTurn'],
+        [20, 27, 'nGroove'], [20, 20, 'nOpen'], [27, 27, 'nFill'],
+        [28, 35, 'nBack'], [28, 28, 'nBackOpen'], [35, 35, 'nBackTurn'],
+        [36, 43, 'nRide'], [36, 36, 'nRideOpen'], [39, 39, 'nRideTurn'], [43, 43, 'nRideFill'],
+        [44, 56, 'nGroove'], [44, 44, 'nOpen'], [51, 51, 'nTurn'], [52, 52, 'nOpen'], [56, 56, 'nTurn'],
+        [57, 58, 'nPush'], [57, 57, 'nPushOpen'], [59, 59, 'nRun'],
+        [60, 67, 'nGroove'], [60, 60, 'nOpen'], [63, 63, 'nPush'], [67, 67, 'nFill'],
+        [68, 68, 'nHits'],
+        [69, 71, 'nVerse'], [71, 71, 'nVerseTurn'], [72, 72, 'nEnd']
+      ]
+    },
+
+    'tme-nanhai': {
+      bpm: 69, beatsPerBar: 4, downbeat: 0.7235, swing: 0.5, lastEvent: 304,
+      tempo: [[1, 69.039], [26, 69.047], [37, 69.529], [46, 69.574], [56, 71.252], [60, 66.968, 5], [61, 69.696, 4],
+        [66, 70.112], [72, 69.055], [77, 69.1], [83, 69.092], [89, 69.509]],
+      patterns: {
+        // Easy.
+        ePulse: [[0, K, 0.85], [2, K, 0.7]],
+        eGroove: [[0, K, 0.9], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
+        eOpen: [[0, C, 0.85], [1, S, 0.75], [2, K, 0.8], [3, S, 0.75]],
+        eTurn: [[0, K, 0.9], [1, S, 0.75], [2, K, 0.8], [3, T1, 0.8]],
+        eOne: [[0, K, 0.85]],
+        ePickup: [[2, T1, 0.8], [3, T3, 0.85]],
+        eHold: [[0, K, 0.9], [1, S, 0.75], [2, K, 0.8]],
+        eLead: [[0, K, 0.9], [2, S, 0.8]],
+        eFill: [[0, S, 0.8], [1, T1, 0.8], [2, T2, 0.8], [3, T3, 0.85]],
+        eToms: [[0, K, 0.9], [1, T3, 0.8], [2, K, 0.85], [3, T3, 0.8]],
+        eTomsOpen: [[0, C, 0.85], [1, T3, 0.8], [2, K, 0.85], [3, T3, 0.8]],
+        eLight: [[0, K, 0.85], [1, S, 0.75], [2, K, 0.75]],
+        eLightTurn: [[0, K, 0.85], [1, S, 0.75], [2, K, 0.75], [3, T2, 0.8]],
+        eStop: [[0, C, 0.9]],
+        eIn: [[3, T2, 0.8]],
+        eRoll: [[0, K, 0.9], [1, S, 0.75], [2, S, 0.8], [3, S, 0.85]],
+        eFillShort: [[0, K, 0.9], [1, S, 0.75], [2, T1, 0.8], [3, T3, 0.85]],
+        eLast: [[0, C, 0.85], [1, S, 0.75], [2, K, 0.8], [3, T2, 0.8]],
+        eInAgain: [[3, T1, 0.75]],
+        // Normal.
+        nPulse: keep(H, QUARTERS).concat([[0, K, 0.85], [2, K, 0.7]]),
+        nLift: keep(H, QUARTERS).concat(boyPlain),
+        nLiftOpen: opening(keep(H, QUARTERS).concat(boyPlain)),
+        nLiftTurn: endWith(keep(H, QUARTERS).concat(boyPlain), [[3, T1, 0.8], [3.5, T2, 0.8]]),
+        nOne: [[0, K, 0.85]],
+        nPickup: [[2, T1, 0.8], [2.5, K, 0.75], [3, T3, 0.8], [3.5, K, 0.85], [3.5, S, 0.8]],
+        nGroove: keep(H, EIGHTHS).concat(boyGroove),
+        nOpen: opening(keep(H, EIGHTHS).concat(boyGroove)),
+        nHold: keep(H, [0, 0.5, 1, 1.5, 2, 2.5]).concat([[0, K, 0.9], [1, S, 0.8], [2, K, 0.8], [2.5, K, 0.75]]),
+        nLead: keep(H, [0, 0.5, 1, 1.5]).concat([[0, K, 0.9], [2, S, 0.8], [2.5, S, 0.75], [3.5, K, 0.8], [3.5, S, 0.85]]),
+        nFill: [[0, K, 0.9], [0, S, 0.8], [0.5, S, 0.75], [1, T1, 0.8], [1.5, T1, 0.75], [2, T2, 0.8], [2.5, T2, 0.75], [3, T3, 0.85], [3.5, T3, 0.8]],
+        nRide: keep(R, EIGHTHS).concat(boyGroove),
+        nRideOpen: opening(keep(R, EIGHTHS).concat(boyGroove)),
+        nRideTurn: keep(R, [0, 0.5, 1, 1.5, 2, 2.5]).concat([[0, K, 0.9], [1, S, 0.8], [2, K, 0.8], [3, S, 0.8], [3.5, K, 0.8], [3.5, S, 0.85]]),
+        nToms: boyToms,
+        nTomsOpen: [[0, C, 0.85]].concat(boyToms.filter(function (step) { return !(step[0] === 0 && step[1] === T3); })),
+        nLight: keep(H, QUARTERS).concat([[0, K, 0.85], [1, S, 0.8], [2, K, 0.75], [2.5, K, 0.7], [3, S, 0.6]]),
+        nLightSkip: keep(H, QUARTERS).concat([[0, K, 0.85], [1, S, 0.8], [1.5, K, 0.7], [2.5, K, 0.7], [3, S, 0.6], [3.5, K, 0.7]]),
+        nLightTurn: keep(H, [0, 1, 2]).concat([[0, K, 0.85], [1, S, 0.8], [2.5, K, 0.7], [3, T1, 0.8], [3.5, T3, 0.85]]),
+        nStop: [[0, K, 0.9], [0, C, 0.9]],
+        nIn: [[3, S, 0.8], [4.5, K, 0.8], [4.5, S, 0.85]],
+        nRoll: keep(H, [0, 0.5, 1, 1.5]).concat([[0, K, 0.9], [1, S, 0.8], [1.5, K, 0.7], [2, K, 0.85], [2, S, 0.8], [2.5, S, 0.75], [3, K, 0.85], [3, S, 0.8], [3.5, S, 0.85]]),
+        nPlain: keep(H, EIGHTHS).concat(boyPlain),
+        nFillShort: [[0, K, 0.9], [0.5, S, 0.75], [1, K, 0.85], [1.5, S, 0.75], [2, K, 0.85], [2.5, T1, 0.8], [3, T2, 0.8], [3.5, T3, 0.85]],
+        nLast: opening(keep(H, [0, 0.5, 1, 1.5, 2, 2.5, 3]).concat([[0, K, 0.9], [1, S, 0.8], [2, K, 0.85], [2.5, S, 0.75], [3.5, K, 0.8], [3.5, S, 0.8]])),
+        nInAgain: [[3, S, 0.75]],
+        nOutro: keep(R, EIGHTHS).concat(boyPlain),
+        nOutroOpen: opening(keep(R, EIGHTHS).concat(boyPlain)),
+        nOutroTurn: keep(R, [0, 0.5, 1, 1.5, 2]).concat([[0, K, 0.9], [1, S, 0.8], [2, K, 0.85], [2.5, K, 0.75], [2.5, S, 0.8], [3.5, S, 0.85]]),
+        nGrooveKick: keep(H, EIGHTHS).concat(boyGroove, [[3.5, K, 0.7]]),
+        nGo: keep(H, [0, 0.5, 1, 1.5, 2, 2.5]).concat([[0, K, 0.9], [1, S, 0.8], [2, K, 0.8], [2.5, K, 0.75], [3.5, K, 0.8], [3.5, S, 0.85]])
+      },
+      easy: [
+        [5, 16, 'ePulse'],
+        [17, 24, 'eGroove'], [17, 17, 'eOpen'], [24, 24, 'eTurn'], [25, 25, 'eOne'], [26, 26, 'ePickup'],
+        [27, 34, 'eGroove'], [27, 27, 'eOpen'], [35, 35, 'eHold'], [36, 36, 'eLead'], [37, 37, 'eFill'],
+        [38, 45, 'eGroove'], [38, 38, 'eOpen'], [45, 45, 'eTurn'],
+        [46, 49, 'eToms'], [46, 46, 'eTomsOpen'],
+        [50, 54, 'eLight'], [54, 54, 'eLightTurn'], [55, 55, 'eStop'],
+        [60, 60, 'eIn'],
+        [61, 69, 'eGroove'], [61, 61, 'eOpen'], [64, 64, 'eRoll'], [65, 65, 'eTurn'], [66, 66, 'eOpen'],
+        [70, 70, 'eFillShort'], [71, 71, 'eLast'], [72, 72, 'eStop'],
+        [76, 76, 'eInAgain'],
+        [77, 87, 'eGroove'], [77, 77, 'eOpen'], [80, 80, 'eTurn'], [81, 81, 'eOpen'], [87, 87, 'eTurn'],
+        [88, 88, 'eStop']
+      ],
+      normal: [
+        [5, 16, 'nPulse'],
+        [17, 24, 'nLift'], [17, 17, 'nLiftOpen'], [24, 24, 'nLiftTurn'], [25, 25, 'nOne'], [26, 26, 'nPickup'],
+        [27, 34, 'nGroove'], [27, 27, 'nOpen'], [35, 35, 'nHold'], [36, 36, 'nLead'], [37, 37, 'nFill'],
+        [38, 44, 'nRide'], [38, 38, 'nRideOpen'], [45, 45, 'nRideTurn'],
+        [46, 49, 'nToms'], [46, 46, 'nTomsOpen'],
+        [50, 54, 'nLight'], [53, 53, 'nLightSkip'], [54, 54, 'nLightTurn'], [55, 55, 'nStop'],
+        [60, 60, 'nIn'],
+        [61, 67, 'nGroove'], [61, 61, 'nOpen'], [64, 64, 'nRoll'], [66, 66, 'nOpen'],
+        [68, 69, 'nPlain'], [70, 70, 'nFillShort'], [71, 71, 'nLast'], [72, 72, 'nStop'],
+        [76, 76, 'nInAgain'],
+        [77, 80, 'nOutro'], [77, 77, 'nOutroOpen'], [80, 80, 'nOutroTurn'],
+        [81, 87, 'nGroove'], [81, 81, 'nOpen'], [84, 84, 'nGrooveKick'], [87, 87, 'nGo'],
+        [88, 88, 'nStop']
       ]
     }
   };
