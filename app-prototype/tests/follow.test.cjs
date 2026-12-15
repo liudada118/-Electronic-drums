@@ -109,3 +109,41 @@ test('an empty chart opens and stays empty', () => {
   assert.equal(run.t, 3);
   assert.equal(run.hit('kick', 3).kind, 'extra');
 });
+
+test('over a recording, an early strike only says so, and the clock never jumps to the target', () => {
+  // early: a quarter beat counts; catchUp: false keeps the clock on real time (app.js passes both with a recording).
+  const run = create([note('kick', 1), note('snare', 2.5)], { lead: 0.5, early: 0.25, catchUp: false });
+  assert.equal(run.t, 0.5, 'the first target starts half a second off');
+  const tooEarly = run.hit('kick', 10);
+  assert.equal(tooEarly.kind, 'early', 'half a second ahead is answered, not taken');
+  assert.equal(run.index, 0, 'the target still waits');
+  assert.equal(run.t, 0.5, 'and nothing moved');
+  const st = run.stats();
+  assert.equal(st.hits, 0, 'an early strike is not a hit');
+  assert.equal(st.wrong, 0, 'nor a mistake');
+
+  run.advance(0.35);                       // t = 0.85, a sixth of a second before the target
+  assert.equal(run.hit('kick', 10.35).kind, 'step', 'inside the window the target is done');
+  assert.ok(Math.abs(run.t - 0.85) < 1e-9, 'but the clock is not raised to the target: 0.85, not 1');
+  assert.equal(run.limit(), 2.5, 'the next target is measured from where the clock really is');
+  assert.equal(run.stats().clean, 1, 'an early answer does not spoil the target');
+});
+
+test('without those options a chart still catches up with an early player', () => {
+  const run = create([note('kick', 1)], { lead: 0.5 });
+  run.advance(0.35);
+  assert.equal(run.hit('kick', 10).kind, 'step');
+  assert.equal(run.t, 1, 'the clock is taken to the target, as it always was');
+  assert.equal(create([note('kick', 1)], { lead: 0.5, early: 0.25 }).hit('kick', 10).kind, 'early', 'early alone is enough to refuse');
+});
+
+test('a target of several pads goes down as one, not one note at a time', () => {
+  const run = create([note('kick', 0), note('crash', 0), note('snare', 1)]);
+  const part = run.hit('kick', 0);
+  assert.equal(part.kind, 'part');
+  assert.deepEqual(part.notes.map(n => n.pad), ['kick'], 'the pad struck so far is named');
+  assert.deepEqual(part.pads, ['crash'], 'and the other pad still waits');
+  const step = run.hit('crash', 0);
+  assert.equal(step.kind, 'step');
+  assert.deepEqual(step.notes.map(n => n.pad).sort(), ['crash', 'kick'], 'every note of the moment comes back at once');
+});

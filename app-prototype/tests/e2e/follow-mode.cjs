@@ -166,6 +166,127 @@ async function playToEnd(page, keys) {
       await shot(page, 'dialog-full-track');
       pass('an MP3 play-along shows the switch disabled, with the reason');
 
+      // ---- recordings opened to 跟手: the file is played, and held with the chart -------------------------------
+      // The three songs whose chart is dense enough to play along to. The audio is not in git: where it is missing
+      // there is nothing to play, and the check says so and moves on.
+      const handSongs = await page.evaluate(() => ['tianwailaiwu', 'tme-wozhende', 'tme-nanhai'].map(id => {
+        const track = window.BeatFullTrackCatalog.find(t => t.id === id);
+        return track ? { id: track.id, src: track.src, name: track.title } : null;
+      }).filter(Boolean));
+      assert.ok(handSongs.length, 'the 跟手 recordings are in this copy: ' + handSongs.map(s => s.name).join('、'));
+      for (const song of handSongs) {
+        await page.goto(base + '/?source=full');
+        await page.waitForSelector('[data-full-guided="' + song.id + '"]');
+        const present = await page.evaluate(src => fetch(src, { method: 'HEAD' }).then(r => r.ok, () => false), song.src);
+        if (!present) { pass(song.name + ': audio file not present, 跟手 over the recording skipped'); continue; }
+        // Counted from here: a run that is slower than the beat must not seek the recording at every target, because
+        // each seek restarts the decoder and replays the last few tens of milliseconds — that is what sounds choppy.
+        await page.evaluate(() => {
+          const proto = window.BeatSyncPlayer.prototype, realign = proto.realign;
+          window.__seeks = 0;
+          proto.realign = function (...args) { window.__seeks += 1; return realign.apply(this, args); };
+        });
+        await page.locator('[data-full-guided="' + song.id + '"]').click();
+        await passPlayPrompts(page);
+        const handCard = page.locator('#dialog [data-follow="hand"]');
+        assert.equal(await handCard.evaluate(el => el.disabled), false, song.name + ': 跟手 is open on this recording');
+        assert.match(await page.locator('#dialog .follow-field').innerText(), /录音会跟着停下来等你/, song.name + ': the card says the recording waits');
+        await handCard.click();
+        assert.equal(await handCard.getAttribute('aria-pressed'), 'true', song.name + ': 跟手 can be chosen');
+        await shot(page, 'dialog-hand-recording-' + song.id);
+        await page.locator('#dialog [data-action="start-play"]').click();
+        await waitFollow(page, 'hand');
+
+        // The file starts at its own beginning, so it runs through the intro and is held at the first target.
+        const ran = await page.waitForFunction(() => {
+          const s = window.BeatLab.getState().session;
+          return !!(s && s.music && !s.music.paused && !s.waiting && s.music.position > 0.2);
+        }, null, { timeout: 15000 }).then(() => true, () => false);
+        assert.ok(ran, song.name + ': the recording plays while the chart clock runs');
+
+        // A strike on the approaching first target, far ahead of it: answered, not taken, so the file never jumps.
+        const awaiting = await session(page);
+        for (const pad of awaiting.step) await page.keyboard.press(keys[pad].toLowerCase());
+        await sleep(120);
+        const early = await session(page);
+        assert.equal(early.stepIndex, 0, song.name + ': the target still waits');
+        assert.equal(early.hits, 0, song.name + ': the early strike is not counted as a hit');
+        assert.equal(early.wrong, 0, song.name + ': nor as a mistake');
+        assert.equal(early.music.paused, false, song.name + ': the recording plays on undisturbed');
+        assert.match(await page.locator('#judgment').innerText(), /敲快了/, song.name + ': the page says the strike came early');
+
+        // The first target can be nineteen seconds into the song; wait for it to come.
+        const held = await page.waitForFunction(() => {
+          const s = window.BeatLab.getState().session;
+          return !!(s && s.music && s.music.paused && s.step);
+        }, null, { timeout: 45000 }).then(() => session(page), () => null);
+        assert.ok(held, song.name + ': the recording is held while the first target waits');
+        assert.ok(Math.abs(held.music.position - held.time) < 0.5, `${song.name}: held on the target's beat: clock ${held.time.toFixed(2)} file ${held.music.position.toFixed(2)}`);
+        await sleep(600);
+        const stillHeld = await session(page);
+        assert.equal(stillHeld.music.paused, true, song.name + ': the wait does not run the recording on');
+        assert.ok(Math.abs(stillHeld.music.position - held.music.position) < 0.4, `${song.name}: the held file stays put: ${held.music.position.toFixed(2)} -> ${stillHeld.music.position.toFixed(2)}`);
+        const seeksBefore = await page.evaluate(() => window.__seeks);
+        assert.ok(seeksBefore <= 2, `${song.name}: the recording was only placed, not seeked at each target: ${seeksBefore}`);
+
+        for (const pad of stillHeld.step) await page.keyboard.press(keys[pad].toLowerCase());
+        await sleep(300);
+        const up = await session(page);
+        assert.equal(up.music.paused, false, song.name + ': the strike takes the recording up again');
+        assert.equal(await page.evaluate(() => window.__seeks), seeksBefore, song.name + ': the strike resumes it where it stopped, with no seek');
+        await sleep(500);
+        const on = await session(page);
+        assert.ok(on.music.position > up.music.position + 0.2, `${song.name}: it runs on from there: ${up.music.position.toFixed(2)} -> ${on.music.position.toFixed(2)}`);
+        assert.ok(Math.abs(on.time - on.music.position) < 0.4, `${song.name}: the clock and the file move together: clock ${on.time.toFixed(2)} vs file ${on.music.position.toFixed(2)}`);
+
+        // A run of strikes at mixed lateness: the file must not creep ahead of the chart, or the clock has to jump a
+        // quarter of a beat to catch up — which is what a skipped note looks like.
+        for (const delay of [0, 120, 300, 80, 500, 250]) {
+          await page.waitForFunction(() => {
+            const s = window.BeatLab.getState().session;
+            return !!(s && s.waiting && s.step);
+          }, null, { timeout: 30000 });
+          await sleep(delay);
+          const due = await session(page);
+          for (const pad of due.step) await page.keyboard.press(keys[pad].toLowerCase());
+          await sleep(220);
+          const after = await session(page);
+          assert.ok(after.music.position - after.time < 0.12, `${song.name}: the file does not creep ahead of the chart: ${(after.music.position - after.time).toFixed(3)} s`);
+        }
+        await shot(page, 'hand-recording-' + song.id);
+        pass(song.name + ' opened to 跟手 runs from its intro, waits on its targets and does not jump on an early strike');
+      }
+
+      // ---- one moment of two pads goes down as one ---------------------------------------------------------------
+      // The 进阶 chart of 天外来物 opens on a kick and a hat together. Struck one at a time, both notes must stay on
+      // the chart until the second is in: nothing disappears before its moment.
+      await page.goto(base + '/?source=full');
+      await page.waitForSelector('[data-full-guided="tianwailaiwu"]');
+      await page.locator('[data-full-guided="tianwailaiwu"]').click();
+      await passPlayPrompts(page);
+      await page.click('#dialog [data-difficulty="normal"]');
+      await page.locator('#dialog [data-follow="hand"]').click();
+      await page.locator('#dialog [data-action="start-play"]').click();
+      await waitFollow(page, 'hand');
+      const waiting = await page.waitForFunction(() => {
+        const s = window.BeatLab.getState().session;
+        return !!(s && s.waiting && s.step && s.step.length === 2);
+      }, null, { timeout: 30000 }).then(() => true, () => false);
+      assert.ok(waiting, 'a target of two pads is waiting');
+      const pair = await session(page);
+      assert.equal(pair.judged, 0, 'nothing has been taken down yet');
+      const [firstPad, secondPad] = pair.step;
+      await page.keyboard.press(keys[firstPad].toLowerCase());
+      await sleep(150);
+      const half = await session(page);
+      assert.equal(half.judged, 0, 'one pad does not take the moment down');
+      assert.deepEqual(half.step, [secondPad], 'the other pad still waits');
+      await page.keyboard.press(keys[secondPad].toLowerCase());
+      await sleep(150);
+      const both = await session(page);
+      assert.equal(both.judged, 2, 'then both notes go down together');
+      pass('a target of two pads waits for both, and the two notes go down together');
+
       // ---- the piano side has the same switch, and its targets are keys ---------------------------
       await page.goto(base);
       await page.waitForFunction(() => window.BeatLab && window.BeatPiano);

@@ -835,16 +835,20 @@
   // when the right pad is struck, so it is never a race, it has no misses, and it has no score or board. 跟手 is the
   // easier one and the one to train with, so its card comes first and is marked 新手推荐; 跟拍 is for when the song sits.
   // Each card says how it runs and what it leaves behind, so the choice is made knowing both. The cards sit with
-  // difficulty in every settings dialog that opens a chart. A recording cannot stop and wait, so 整曲 keeps the
-  // cards, disabled, and says why — that is where a player finds out the mode exists.
+  // difficulty in every settings dialog that opens a chart. A recording cannot stop and wait on its own, so 整曲
+  // keeps the cards disabled and says why — that is where a player finds out the mode exists. handRecordings names
+  // the songs that do open 跟手 over their recording: there the file is played and held by followFrame, a few tens
+  // of milliseconds behind the strike. These three have a chart dense enough to play along to; the two licensed
+  // recordings (funkorama, carefree) stay on 跟拍 until their charts are played this way and listened to.
+  const handRecordings=new Set(['tianwailaiwu','tme-wozhende','tme-nanhai']);
   function followFieldHTML(item){
-    const verb=item.piano?'按':'敲',locked=!!item.fullTrack,ranked=!!boardId(item);
+    const verb=item.piano?'按':'敲',withMusic=!!item.fullTrack&&handRecordings.has(item.fullTrack),locked=!!item.fullTrack&&!withMusic,ranked=!!boardId(item);
     const modes=[
       ['hand','跟手','等你一下',`音符停在判定线上等你，${verb}对了才走下一个，快慢由你。`,`最好上手，专心练准 · 不计分${item.lesson?'、不算过关':ranked?'、不上榜':''}`],
       ['tap','跟拍','按拍子敲','音符按固定拍子落下，节奏不会等人，没跟上就算漏击。',`练熟了再来 · 有得分和评级${item.lesson?`，${course.PASS} 分过关`:ranked?'，可以上榜':''}`]];
     const on=v=>locked?v==='tap':modalOptions.follow===v;
     const card=([v,title,tag,how,after])=>`<button type="button" data-follow="${v}" class="follow-card${on(v)?' active':''}" aria-pressed="${on(v)}"${locked?' disabled':''}><span class="follow-card-head"><b>${title}</b><small>${tag}</small>${v==='hand'&&!locked?'<em class="follow-pick">新手推荐</em>':''}<i class="follow-radio" aria-hidden="true"></i></span><span class="follow-card-how">${how}</span><span class="follow-card-after">${after}</span></button>`;
-    return `<div class="field follow-field"><span class="field-title">这一遍怎么跟</span><div class="follow-choices" role="group" aria-label="跟练方式">${modes.map(card).join('')}</div>${locked?`<p class="field-hint" id="follow-hint">${icon('info')}整首歌的录音没法停下来等你，所以这一首只能跟拍。想一下一下来，可以选曲库里的短节奏或闯关练习。</p>`:''}</div>`;
+    return `<div class="field follow-field"><span class="field-title">这一遍怎么跟</span><div class="follow-choices" role="group" aria-label="跟练方式">${modes.map(card).join('')}</div>${locked?`<p class="field-hint" id="follow-hint">${icon('info')}整首歌的录音没法停下来等你，所以这一首只能跟拍。想一下一下来，可以选曲库里的短节奏或闯关练习。</p>`:''}${withMusic?`<p class="field-hint" id="follow-hint">${icon('info')}选跟手时，录音会跟着停下来等你：下一个鼓点敲中，它才接着往下走。</p>`:''}</div>`;
   }
   // A mode chosen on a card or by starting a run with it is the one the next dialog opens with, here and next visit.
   function setFollowMode(mode){state.follow=mode==='tap'?'tap':'hand';try{localStorage.setItem(followModeKey,state.follow);}catch{/* private browsing: this visit only */}}
@@ -882,7 +886,18 @@
     }
     leaveResult();   // 再来一次 / 以更慢速度再练 / 听示范 from the result page
     stopActivities();closeDialog();
-    if(item.fullTrack)return startSongGame(item,options,demo);
+    // A full recording is its own clock (startSongGame). 跟手 over one starts from the chart instead and drags the
+    // recording along (startHand), so it is only the songs in handRecordings that open that way; 先听示范 stays 跟拍.
+    if(item.fullTrack){
+      if(!demo&&options.follow==='hand'&&handRecordings.has(item.fullTrack)){
+        const difficulty=options.difficulty==='normal'?'normal':'easy';
+        const handChart=BeatEngine.createSongChart(item.chart,{difficulty,duration:item.duration});
+        if(!handChart.notes.length){toast('这首歌的鼓点提示还没有准备好');return;}
+        setFollowMode('hand');
+        return startHand(item,{bpm:Math.round(item.chart.bpm),chart:handChart,difficulty,speed:1});
+      }
+      return startSongGame(item,options,demo);
+    }
     const bpm=Math.max(40,Math.min(180,Math.round(item.bpm*(options.speed||1))));
     // A piano chart comes from its melody (piano.js); its notes are keys, which the judge is told about.
     // A course lesson with its cues written out (course-data.js); the first chapter's lessons come from the engine.
@@ -902,11 +917,23 @@
   // s.hand.t; it runs at the song's tempo only up to the target that is waiting (followFrame). The judge is a stand-in
   // so that the page's figures and getState read the same way in both modes; nothing here is ever timed or ranked.
   function startHand(item,{bpm,chart,difficulty,speed}){
-    const beat=60/bpm,hand=BeatFollow.create(chart.notes,{lead:beat*2});
+    const beat=60/bpm;
+    // A recording under 跟手 (handRecordings): the chart clock still decides where the run is, and the file is
+    // pushed to it instead of driving it (followFrame). Its own error goes through the same dialog as 跟拍's.
+    const withMusic=!!(item.fullTrack&&handRecordings.has(item.fullTrack)&&item.src);
+    // The file can only be dragged forward through a seek, so over one the chart never jumps to an early strike:
+    // up to a quarter of a beat ahead is taken and the clock stays on real time, and anything earlier is answered
+    // with 敲快了 and changes nothing (follow.js, early / catchUp). On synthesised cues the chart still catches up.
+    // A recording also starts at its own beginning: its run-up is the whole intro, which is nineteen seconds in
+    // 我真的受伤了, not two beats. On synthesised cues the chart still opens two beats before the first target.
+    const lead=withMusic?Math.max(0,Number(chart.notes[0]&&chart.notes[0].time)||0):beat*2;
+    const hand=BeatFollow.create(chart.notes,withMusic?{lead,early:beat*.25,catchUp:false}:{lead});
     if(!hand.count){toast('这一段还没有可以跟的音符');return;}
-    state.session={item,bpm,beat,chart,hand,judge:{update:()=>[],stats:()=>hand.stats(),hit:()=>({rating:'extra'}),get _events(){return [];}},difficulty,speed,demo:false,mode:'hand',
+    const music=withMusic?new BeatSyncPlayer({src:item.src,mp3:item.mp3,context:audio.context,rate:1,volume:state.musicVolume,onError:()=>songFailed(music)}):null;
+    state.session={item,bpm,beat,chart,hand,judge:{update:()=>[],stats:()=>hand.stats(),hit:()=>({rating:'extra'}),get _events(){return [];}},difficulty,speed,demo:false,mode:'hand',music,
       start:audio.now,readyAt:audio.now,startedAt:audio.now,handLast:audio.now,pausedTotal:0,pauseAt:0,waitSince:performance.now(),
-      paused:false,pausedTime:0,nextBeat:0,demoIndex:0,backIndex:0,judged:new Set(),flashes:{},ended:false,lastUI:0,judgmentUntil:0};
+      paused:false,pausedTime:0,nextBeat:0,demoIndex:0,backIndex:0,judged:new Set(),flashes:{},ended:false,lastUI:0,judgmentUntil:0,
+      musicReady:!music,musicHold:0,musicPausedAt:0,musicStoppedAt:0,musicStarting:false,clockLead:0};
     state.page='game';render();window.scrollTo(0,0);
     raf=requestAnimationFrame(gameFrame);
   }
@@ -915,12 +942,52 @@
   // One frame of 跟手: the chart clock moves on (stopping at the waiting target) and the accompaniment that lies
   // before that target goes on the audio clock. What sits exactly on the target waits for it, and sounds with the
   // strike; when an early strike moves the clock on, whatever it jumped over is left out rather than played late.
+  // A recording under 跟手 is the accompaniment, so it follows the clock instead of being made for it: placed at the
+  // clock's own time and started, held once a target has waited MUSIC_HOLD, and taken up where it stopped when the
+  // strike comes. A hold of a moment is taken up with no seek: playing on from a short pause is exact, while a seek
+  // would restart the decoder and replay the last few tens of milliseconds at every target struck late, which is what
+  // makes a slow run sound choppy. The file stops a moment further on than the clock does, so on resume the clock is
+  // taken up to the file, not the file back to the clock: both keep to the song's own time and neither jumps back.
+  // Only a hold long enough for the browser to have put the element to sleep is realigned, where a hitch is hidden.
+  const MUSIC_HOLD=.06;      // seconds a target may wait before the recording is held
+  const MUSIC_SLEEP=1.5;     // seconds a hold may last before the recording is realigned rather than simply resumed
+  const MUSIC_JUMP=.15;      // seconds the clock may be taken forward on resume; further than that, a seek is cheaper
+  const MUSIC_LEAD=.2;       // seconds the recording may trail the clock before it is taken forward to it
+  const resumeHandMusic=(s,seek)=>{
+    if(s.musicStarting||!s.music||s.music.ended)return;
+    if(seek)s.music.realign(s.hand.t);
+    s.musicStarting=true;s.music.play().then(()=>{s.musicStarting=false;},()=>{s.musicStarting=false;});
+  };
   function followFrame(s){
     const h=s.hand,now=audio.now;
     if(s.paused){s.handLast=now;return;}
+    // The recording has to be in place before the clock starts, or the two would begin apart: the clock waits for it.
+    if(s.music&&!s.musicReady){s.handLast=now;if(s.music.duration>0){s.music.realign(h.t);s.musicReady=true;resumeHandMusic(s,false);}return;}
     h.advance(now-s.handLast);s.handLast=now;
+    // A lead left by a hold is taken up over a few frames, a twentieth of a second at a time: the chart catches up
+    // with the file without the notes jumping forward in one step.
+    if(s.clockLead>0){const was=h.t;h.advance(Math.min(s.clockLead,.02));s.clockLead=Math.max(0,s.clockLead-(h.t-was));}
+    if(s.music){
+      if(h.waiting()){if(!s.musicHold)s.musicHold=now;if(now-s.musicHold>MUSIC_HOLD&&!s.music.paused){s.music.pause();s.musicPausedAt=now;s.musicStoppedAt=s.music.time();}}
+      else{
+        s.musicHold=0;
+        if(s.music.paused){
+          const shortHold=s.musicPausedAt>0&&now-s.musicPausedAt<=MUSIC_SLEEP;
+          // Where the file starts again is where the decoder stopped, read after the pause so it is the position
+          // play() continues from rather than the one being heard, which lags it. Taking the lagging position every
+          // time left a little more of a lead each hold, until the clock had to jump a quarter of a beat to catch up.
+          const jump=(s.musicStoppedAt||0)-h.t;
+          // A hold of a moment is taken up where it stopped and the clock goes with it, which costs nothing to hear.
+          // A jump too long to be taken unnoticed, or a hold long enough for the element to have slept, is realigned.
+          const seek=!shortHold||jump>MUSIC_JUMP;
+          resumeHandMusic(s,seek);
+          if(shortHold&&!seek)h.advance(Math.max(0,jump));
+        }
+        else if(!s.musicStarting&&!s.music.ended&&h.t-s.music.time()>MUSIC_LEAD)s.music.realign(h.t);
+      }
+    }
     const t=h.t,limit=h.limit(),end=s.chart.duration,due=time=>time<limit-1e-6&&time-t<.1,at=time=>now+Math.max(0,time-t);
-    while(s.nextBeat*s.beat<end){const bt=s.nextBeat*s.beat;if(!due(bt))break;if(bt>=t-.05){const when=at(bt);if(!s.item.piano&&s.nextBeat%2===0)audio.backing(Math.floor(s.nextBeat/8)%4,when,s.beat*1.6);if(s.item.lesson)audio.tick(when,s.nextBeat%4===0);}s.nextBeat++;}
+    while(s.nextBeat*s.beat<end){const bt=s.nextBeat*s.beat;if(!due(bt))break;if(bt>=t-.05){const when=at(bt);if(!s.item.piano&&!s.music&&s.nextBeat%2===0)audio.backing(Math.floor(s.nextBeat/8)%4,when,s.beat*1.6);if(s.item.lesson)audio.tick(when,s.nextBeat%4===0);}s.nextBeat++;}
     if(s.item.piano&&s.chart.backing){while(s.backIndex<s.chart.backing.length){const c=s.chart.backing[s.backIndex];if(!due(c.time))break;s.backIndex++;if(c.time>=t-.05)audio.chord(c.midis,at(c.time),c.length*.96);}}
   }
   const handName=(s,id)=>{if(s.item.piano){const k=pianoKeys.find(k=>k.id===id);return k?`${k.num} ${k.solfa}`:id;}return padInfo.find(p=>p.id===id)?.name||id;};
@@ -928,9 +995,12 @@
   function followHit(s,pad,velocity){
     const r=s.hand.hit(pad,handClock(s));
     s.flashes[pad]=performance.now();(s.forces=s.forces||[]).push(velocity);
-    for(const n of r.notes)s.judged.add(n.id);
+    // A target of several pads stays on the chart until the last of them is struck: only a finished target is
+    // taken down, so the notes of one moment go together instead of one pad at a time (follow.js returns them all).
+    if(r.kind==='step')for(const n of r.notes)s.judged.add(n.id);
     const names=r.pads.map(id=>handName(s,id)).join(' + ');
     if(r.kind==='wrong')showJudgment(`不是这个 · 找「${names}」`,true);
+    else if(r.kind==='early')showJudgment('敲快了 · 等它到线上再敲');
     else if(r.kind==='part')showJudgment(`还有「${names}」`);
     else if(r.kind==='step'){showJudgment(r.done?'走完了':'对了');s.waitSince=performance.now();}
   }
@@ -942,6 +1012,9 @@
       if(h.index===0)html=`<strong>跟手</strong><span>音符停在线上等你 · ${verb}「${names}」，下一个才会来</span>`;
       else if(performance.now()-s.waitSince>3500)html=`<span>慢慢来，曲子在等你 · ${verb}亮起的${what}「${names}」</span>`;
     }
+    // A recording opens on its own intro, which can run to twenty seconds: say what is happening before the first
+    // target, rather than leaving the stage blank while the music plays.
+    else if(s.music&&h.index===0)html='<span>前奏 · 跟着音乐，第一个鼓点到线上再敲</span>';
     if(s.messageHTML!==html){s.messageHTML=html;message.innerHTML=html;message.classList.remove('paused','lead');}
   }
   // The figures over the stage in 跟手: the player's own tempo, the streak, the targets done; the pads of the waiting
@@ -1007,7 +1080,7 @@
       }
       if(s.music.time()>=s.pausedTime)s.leadIn=false;
     }
-    if(s.music&&!s.paused){
+    if(s.music&&!s.paused&&!s.hand){
       if(s.demo){
         // Each demonstration hit is put on the drum clock at the moment its beat of the recording sounds.
         while(s.demoIndex<s.chart.notes.length){const n=s.chart.notes[s.demoIndex],at=s.music.contextTimeAt(n.time)-audio.outputDelay;if(at>now+.12)break;s.demoIndex++;if(at>=now-.025)audio.hit(n.pad,n.velocity,Math.max(now,at));}
@@ -1025,8 +1098,8 @@
     }
     drawChart(t);const message=$('#stage-message');
     if(s.paused){if(!message.classList.contains('paused')){s.messageHTML=null;message.classList.add('paused');message.innerHTML=`<strong>稍停一拍</strong><span>准备好了，再回到节奏里。</span><button class="btn" data-action="pause-game" style="margin-top:15px">${icon('play')}继续演奏</button>`;}}
-    else if(s.music)songMessage(s,t,message);
     else if(s.hand)followMessage(s,message);
+    else if(s.music)songMessage(s,t,message);
     else if(now<s.readyAt){message.classList.remove('paused');const count=Math.ceil((s.readyAt-now)/s.beat);message.innerHTML=`<strong>${Math.min(4,count)}</strong><span>${s.demo?'听一遍示范，看看音符怎样落下':'准备好，跟着四拍开始'}</span>`;}
     else if(message.innerHTML){message.innerHTML='';message.classList.remove('paused');}
     if(performance.now()>s.judgmentUntil)$('#judgment')?.classList.remove('show');
@@ -1106,7 +1179,7 @@
     const info=padInfo.find(p=>p.id===pad)||pianoKeys.find(k=>k.id===pad);if(state.page==='free'){if($('#last-pad'))$('#last-pad').textContent=`${pianoKeys.some(k=>k.id===pad)?`${info.solfa} · ${info.num}`:info.name} · ${velocity>.8?'重':velocity<.5?'轻':'中'}击`;if($('#hit-meter'))$('#hit-meter').style.width=`${velocity*100}%`;if($('#strength-readout'))$('#strength-readout').textContent=`本次模拟强度 ${Math.round(velocity*100)}% · 非真实测力`;if(state.recording)state.record.push({pad,velocity,time:audio.now-state.recordStart});return;}
     const s=state.session;if(!s||audio.now<s.readyAt)return;if(s.hand){followHit(s,pad,velocity);return;}if(s.demo)return;const t=gameTime(at);if(s.music&&(s.leadIn||t<s.judgeFrom||t>s.judgeUntil))return;s.flashes[pad]=performance.now();for(const m of s.judge.update(t)){if(m.note)s.judged.add(m.note.id);}const r=s.judge.hit(pad,t,velocity);(s.forces=s.forces||[]).push(velocity);if(['perfect','good'].includes(r.rating))s.missRun=0;if(r.note)s.judged.add(r.note.id);showJudgment(r.rating==='perfect'?'PERFECT · 准确':r.rating==='good'?`${r.deltaMs<0?'稍早一点':'稍晚一点'} · 命中`:r.rating==='wrong'?(s.item.piano?'看清琴键，再来一次':'看清鼓区，再来一次'):(s.item.piano?'等音符到线再按':'等音符到线再敲'),!['perfect','good'].includes(r.rating));
   }
-  async function pauseGame(){const s=state.session;if(!s||s.ended||s.resuming)return;if(!s.paused){s.pausedTime=gameTime();s.paused=true;s.pauseAt=audio.now;if(s.music){s.music.pause();s.leadIn=false;s.clock=s.pausedTime;const next=s.chart.notes.findIndex(n=>n.time>s.pausedTime);s.demoIndex=next<0?s.chart.notes.length:next;}audio.stop();$('#pause-button').innerHTML=icon('play');$('#pause-button').setAttribute('aria-label','继续');}else if(s.music){
+  async function pauseGame(){const s=state.session;if(!s||s.ended||s.resuming)return;if(!s.paused){s.pausedTime=gameTime();s.paused=true;s.pauseAt=audio.now;if(s.music){s.music.pause();s.leadIn=false;s.clock=s.pausedTime;const next=s.chart.notes.findIndex(n=>n.time>s.pausedTime);s.demoIndex=next<0?s.chart.notes.length:next;}audio.stop();$('#pause-button').innerHTML=icon('play');$('#pause-button').setAttribute('aria-label','继续');}else if(s.music&&!s.hand){
       if(!state.input){toast('请先恢复输入');return;}
       s.resuming=true;
       try{
@@ -1719,7 +1792,7 @@
   // of the hit on the performance.now() clock (default: now); `silent` skips the page's own drum sound.
   // pause() stops a running play-along, e.g. when the drum disconnects.
   // boardItems: the songs that have a leaderboard, [{id, title}], for the circle boards in account.js.
-  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,follow:state.session.hand?'hand':'tap',ready:audio.now>=state.session.readyAt,...(state.session.hand?(h=>({stepIndex:h.index,steps:h.count,step:h.done()?null:h.pending(),waiting:h.waiting(),hits:h.stats().hits,wrong:h.stats().wrong}))(state.session.hand):{}),paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
+  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,follow:state.session.hand?'hand':'tap',ready:audio.now>=state.session.readyAt,...(state.session.hand?(h=>({stepIndex:h.index,steps:h.count,step:h.done()?null:h.pending(),waiting:h.waiting(),hits:h.stats().hits,wrong:h.stats().wrong}))(state.session.hand):{}),paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,judged:state.session.judged.size,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting,paused:state.session.music.paused}:null}:null})};
   // Sign-in, sign-out, or records arriving from the account: the three records now come from other keys.
   // A running play-along is left alone (its result is saved under the keys in force when it is settled), and on the
   // free-play page only the recording controls are refreshed, so the music keeps playing.
