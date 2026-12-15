@@ -1,0 +1,289 @@
+<!-- BEATLAB loading screen, app build only. scripts/build-web.mjs puts it right after <body>, so it paints with
+     the page's first frame. Everything moves to a 120 BPM beat (one beat = 0.5 s): the sticks hit the drum on
+     every beat and the eight keys run up and down in eighths. The bar fills in 3 s and lands on a downbeat; once
+     it is full and the page has been read, the keys strike a chord, the screen flies out of the way and removes
+     itself. -->
+<div id="beatlab-splash" role="progressbar" aria-label="正在加载" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<style>
+#beatlab-splash{--u:min(1.1vh,.5vw,6.2px);--logo:calc(var(--u)*15);--fill:cubic-bezier(.24,.58,.76,.42);position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#111315;color:#f4f4ee;font:400 15px/1.2 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;contain:strict;animation:bls-failsafe .3s linear 10s forwards}
+#beatlab-splash *,#beatlab-splash *::before,#beatlab-splash *::after{box-sizing:border-box}
+#beatlab-splash svg{display:block;width:100%;height:100%;overflow:visible}
+#beatlab-splash .bls-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*7)}
+#beatlab-splash .bls-hero{position:relative;display:grid;grid-template-columns:calc(var(--u)*62) auto calc(var(--u)*62);grid-template-areas:"drum brand keys";align-items:center;justify-items:center;column-gap:calc(var(--u)*7)}
+/* Stage: a faint light behind everything, and a floor line that flashes on every beat. */
+#beatlab-splash .bls-hero::before{content:"";position:absolute;z-index:-1;left:-6%;right:-6%;top:-18%;bottom:-30%;background:radial-gradient(closest-side,rgba(244,244,238,.035),rgba(244,244,238,.012) 60%,transparent)}
+#beatlab-splash .bls-hero::after,#beatlab-splash .bls-floor{content:"";position:absolute;left:calc(var(--u)*-3);right:calc(var(--u)*-3);bottom:calc(var(--u)*4.5);height:1px;background:linear-gradient(90deg,transparent,rgba(255,107,87,.42) 18%,rgba(244,244,238,.13) 50%,rgba(117,138,250,.42) 82%,transparent)}
+#beatlab-splash .bls-floor{height:max(2px,calc(var(--u)*.4));margin-bottom:calc(var(--u)*-.2);background:linear-gradient(90deg,transparent,#ff6b57 14%,#ff5e9c 30%,rgba(255,255,255,.75) 50%,#8b5cf6 70%,#57c7ff 86%,transparent);box-shadow:0 0 calc(var(--u)*1.6) rgba(255,120,140,.5);opacity:0;animation:bls-floor .5s ease-out infinite}
+
+/* Drum, drawn on 240 x 220 units. Left stick on beats 1 and 3, right stick on 2 and 4. */
+#beatlab-splash .bls-drum{grid-area:drum;position:relative;width:calc(var(--u)*57);height:calc(var(--u)*52.25);animation:bls-enter-l .7s cubic-bezier(.2,.8,.2,1) both}
+#beatlab-splash .bls-drum-glow{position:absolute;left:-12%;right:-12%;top:14%;bottom:-6%;background:radial-gradient(closest-side,rgba(255,99,120,.28),rgba(255,99,120,.08) 55%,transparent);animation:bls-glow .5s ease-out infinite}
+#beatlab-splash .bls-drum-body{position:absolute;inset:0;transform-origin:50% 92%;animation:bls-squash .5s linear infinite}
+#beatlab-splash .bls-flash,#beatlab-splash .bls-ring{position:absolute;left:15%;top:42.73%;width:70%;height:21.82%;border-radius:50%;opacity:0}
+#beatlab-splash .bls-flash{background:radial-gradient(closest-side,rgba(255,236,228,.95),rgba(255,140,120,.55) 45%,transparent);animation:bls-flash .5s ease-out infinite}
+#beatlab-splash .bls-ring{border:max(1.5px,calc(var(--u)*.42)) solid #ff9a86;box-shadow:0 0 calc(var(--u)*1.6) #ff5e7c,inset 0 0 calc(var(--u)*1.2) rgba(255,94,156,.7);animation:bls-ring 1s cubic-bezier(.1,.6,.3,1) infinite}
+#beatlab-splash .bls-burst{position:absolute;width:calc(var(--u)*10);height:calc(var(--u)*4.2);margin:calc(var(--u)*-2.1) 0 0 calc(var(--u)*-5);border-radius:50%;background:radial-gradient(closest-side,#fff,rgba(255,186,166,.85) 28%,rgba(255,94,156,.28) 62%,transparent);opacity:0;animation:bls-burst 1s ease-out infinite}
+#beatlab-splash .bls-spark{position:absolute;width:0;height:0}
+#beatlab-splash .bls-spark span{position:absolute;left:calc(var(--u)*1.2);top:calc(var(--u)*-.35);width:calc(var(--u)*3);height:calc(var(--u)*.7);border-radius:99px;background:linear-gradient(90deg,rgba(255,150,130,0),#ffe3da);box-shadow:0 0 calc(var(--u)*1) #ff6b57;opacity:0;animation:bls-spark 1s cubic-bezier(.1,.7,.3,1) infinite}
+#beatlab-splash .bls-stick{position:absolute;top:31.82%;width:45.65%;height:calc(var(--u)*1.8);margin-top:calc(var(--u)*-.9)}
+#beatlab-splash .bls-stick svg{filter:drop-shadow(0 calc(var(--u)*.4) calc(var(--u)*.45) rgba(0,0,0,.5))}
+#beatlab-splash .bls-stick-l{left:-1.67%;transform-origin:0 50%;transform:rotate(-12deg);animation:bls-hit-l 1s linear infinite}
+#beatlab-splash .bls-stick-r{right:-1.67%;transform-origin:100% 50%;transform:rotate(12deg);animation:bls-hit-r 1s linear infinite}
+#beatlab-splash .bls-stick-r svg{transform:scaleX(-1)}
+#beatlab-splash .bls-ring-b,#beatlab-splash .bls-burst-r,#beatlab-splash .bls-spark-r span,#beatlab-splash .bls-stick-r{animation-delay:-.5s}
+
+/* Brand: the app icon, its bars bouncing to the beat and a ring going out from it on beats 1 and 3. */
+#beatlab-splash .bls-brand{grid-area:brand;position:relative;display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*3.4);padding-bottom:calc(var(--u)*2)}
+#beatlab-splash .bls-brand::before{content:"";position:absolute;z-index:-1;left:50%;top:calc(var(--logo)/2);width:calc(var(--u)*42);height:calc(var(--u)*42);margin:calc(var(--u)*-21) 0 0 calc(var(--u)*-21);background:radial-gradient(closest-side,rgba(255,130,95,.3),rgba(255,130,95,.08) 50%,transparent);animation:bls-glow .5s ease-out infinite}
+#beatlab-splash .bls-badge{position:relative;width:var(--logo);height:var(--logo);animation:bls-enter-pop .65s cubic-bezier(.3,1.5,.5,1) both}
+#beatlab-splash .bls-ping{position:absolute;inset:0;border-radius:24%;border:max(1.5px,calc(var(--u)*.35)) solid #ff9a7d;box-shadow:0 0 calc(var(--u)*1.4) rgba(255,130,95,.55);opacity:0;animation:bls-ping 1s cubic-bezier(.15,.6,.35,1) infinite}
+#beatlab-splash .bls-logo{position:relative;width:100%;height:100%;border-radius:24%;background:linear-gradient(160deg,#ff9878,#ff825f 48%,#ff7058);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 calc(var(--u)*1.2) calc(var(--u)*4) rgba(255,110,80,.38);animation:bls-pulse .5s ease-out infinite}
+#beatlab-splash .bls-logo span{position:absolute;width:7.8125%;border-radius:99px;background:#121416;animation:bls-eq .5s ease-in-out infinite}
+#beatlab-splash .bls-logo span:nth-child(1){left:21.09%;top:36.72%;height:28.13%;animation-delay:-.36s}
+#beatlab-splash .bls-logo span:nth-child(2){left:36.72%;top:24.22%;height:54.69%}
+#beatlab-splash .bls-logo span:nth-child(3){left:53.91%;top:28.91%;height:45.31%;animation-delay:-.12s}
+#beatlab-splash .bls-logo span:nth-child(4){left:71.09%;top:36.72%;height:28.13%;animation-delay:-.24s}
+#beatlab-splash .bls-word{position:relative;font-size:calc(var(--u)*6);font-weight:800;letter-spacing:.16em;margin-right:-.16em;line-height:1;white-space:nowrap;animation:bls-enter-up .6s .08s cubic-bezier(.2,.8,.2,1) both}
+#beatlab-splash .bls-word span{color:#ff825f}
+
+/* Keyboard: eight keys, as on the mat. Each key lights on the way up and again on the way down. */
+#beatlab-splash .bls-keys{grid-area:keys;position:relative;width:calc(var(--u)*62);height:calc(var(--u)*52.25);--kg:calc(var(--u)*.5);--step:.25s;--cycle:4s;animation:bls-enter-r .7s cubic-bezier(.2,.8,.2,1) both}
+#beatlab-splash .bls-keys-glow{position:absolute;left:-10%;right:-10%;top:10%;bottom:-6%;background:radial-gradient(closest-side,rgba(120,120,250,.25),rgba(87,199,255,.07) 55%,transparent)}
+#beatlab-splash .bls-kb{position:absolute;left:0;right:0;bottom:8.6%;padding:calc(var(--u)*2.3) calc(var(--u)*1.65) calc(var(--u)*1.65);border-radius:calc(var(--u)*2.4);background:linear-gradient(180deg,#2b2f35,#1b1d21);border:1px solid #393d44;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 calc(var(--u)*1.4) calc(var(--u)*3.5) rgba(0,0,0,.5)}
+#beatlab-splash .bls-kb::before{content:"";position:absolute;left:calc(var(--u)*1.65);right:calc(var(--u)*1.65);top:calc(var(--u)*.85);height:max(1px,calc(var(--u)*.35));border-radius:99px;background:linear-gradient(90deg,#8b5cf6,#57c7ff);box-shadow:0 0 calc(var(--u)*1.2) rgba(120,140,255,.8)}
+#beatlab-splash .bls-bed{position:relative;height:calc(var(--u)*24)}
+#beatlab-splash .bls-wk,#beatlab-splash .bls-lit{position:absolute;top:0;bottom:0;left:calc((100% + var(--kg))*var(--k)/8);width:calc((100% - var(--kg)*7)/8);border-radius:0 0 calc(var(--u)*1.1) calc(var(--u)*1.1)}
+#beatlab-splash .bls-wk{background:linear-gradient(180deg,#bdbab2,#efede6 14%,#e2dfd7 80%,#c6c2b8);box-shadow:inset 0 calc(var(--u)*-.55) 0 rgba(0,0,0,.16)}
+#beatlab-splash .bls-lit{background:linear-gradient(180deg,rgba(255,255,255,.7),var(--c) 62%);box-shadow:0 0 calc(var(--u)*1.4) var(--c),0 0 calc(var(--u)*4.5) var(--g);opacity:0;animation:bls-key var(--cycle) linear infinite;animation-delay:calc(var(--n)*var(--step) - var(--cycle))}
+#beatlab-splash.bls-full .bls-lit{animation:bls-chord .45s ease-out forwards}
+#beatlab-splash .bls-lit::after{content:"";position:absolute;left:14%;right:14%;bottom:calc(100% + var(--u)*2.4);height:calc(var(--u)*15);border-radius:99px 99px 0 0;background:linear-gradient(0deg,var(--g),transparent)}
+#beatlab-splash .bls-bk{position:absolute;top:0;height:calc(var(--u)*14.5);width:calc(var(--u)*4);left:calc((100% + var(--kg))*(var(--k) + 1)/8 - var(--kg)/2 - var(--u)*2);border-radius:0 0 calc(var(--u)*.8) calc(var(--u)*.8);background:linear-gradient(180deg,#0b0c0e,#202328 80%,#3b3f46);box-shadow:0 calc(var(--u)*.5) calc(var(--u)*.8) rgba(0,0,0,.55)}
+#beatlab-splash .bls-note{position:absolute;bottom:58%;left:calc(var(--k)*12.5% + 3%);width:calc(var(--u)*4.4);height:calc(var(--u)*4.4);color:var(--c);opacity:0;animation:bls-note 2s cubic-bezier(.2,.6,.4,1) infinite;animation-delay:var(--d)}
+#beatlab-splash .bls-note svg{fill:currentColor;filter:drop-shadow(0 0 calc(var(--u)*.8) currentColor)}
+
+/* Progress: 3 s; quick start, steady middle, quick finish. The fill stays put while its window opens. */
+#beatlab-splash .bls-load{width:calc(var(--u)*104);display:flex;flex-direction:column;gap:calc(var(--u)*2.6);animation:bls-enter-up .6s .12s cubic-bezier(.2,.8,.2,1) both}
+#beatlab-splash .bls-bar{position:relative;height:max(4px,calc(var(--u)*1.1))}
+#beatlab-splash .bls-track{position:absolute;inset:0;border-radius:99px;overflow:hidden;background:#24272c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+#beatlab-splash .bls-win{position:absolute;inset:0;border-radius:99px;overflow:hidden;animation:bls-move 3s var(--fill) both}
+#beatlab-splash .bls-fill{position:absolute;inset:0;background:linear-gradient(90deg,#ff6b57,#ff825f 45%,#ff5e9c);animation:bls-back 3s var(--fill) both}
+#beatlab-splash .bls-mover{position:absolute;inset:0;animation:bls-move 3s var(--fill) both}
+#beatlab-splash .bls-mover::before{content:"";position:absolute;right:0;top:50%;width:calc(var(--u)*18);height:calc(var(--u)*3);margin-top:calc(var(--u)*-1.5);border-radius:99px;background:linear-gradient(90deg,rgba(255,110,120,0),rgba(255,130,95,.38));animation:bls-fade .5s .2s both}
+#beatlab-splash .bls-head{position:absolute;right:0;top:50%;width:calc(var(--u)*5);height:calc(var(--u)*5);margin:calc(var(--u)*-2.5) calc(var(--u)*-2.5) 0 0;border-radius:50%;background:radial-gradient(closest-side,#fff 0 22%,rgba(255,204,188,.9) 34%,rgba(255,120,100,.35) 60%,transparent);animation:bls-beat .5s ease-out infinite}
+#beatlab-splash.bls-full .bls-head{animation:bls-flare .45s ease-out forwards}
+#beatlab-splash .bls-meta{display:flex;justify-content:space-between;align-items:baseline;font-size:max(11px,calc(var(--u)*3));letter-spacing:.12em;color:#858b96}
+#beatlab-splash .bls-dots i{display:inline-block;width:.24em;height:.24em;margin-left:.22em;border-radius:50%;background:currentColor;opacity:.25;animation:bls-dot 1.5s ease-out infinite}
+#beatlab-splash .bls-dots i:nth-child(2){animation-delay:.5s}
+#beatlab-splash .bls-dots i:nth-child(3){animation-delay:1s}
+#beatlab-splash .bls-pct{color:#f4f4ee;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+
+/* The way out (0.45 s): the picture flies towards the player and is gone by 0.25 s; then the background goes. */
+#beatlab-splash.bls-leaving{animation:bls-out .45s ease forwards}
+#beatlab-splash.bls-leaving .bls-stage{animation:bls-zoom .45s cubic-bezier(.5,0,.75,0) forwards}
+#beatlab-splash.bls-leaving .bls-hero,#beatlab-splash.bls-leaving .bls-load{animation:bls-vanish .25s ease-in forwards}
+
+@media (orientation:portrait){
+  #beatlab-splash{--u:min(.62vh,.66vw,6.4px);--logo:calc(var(--u)*18)}
+  #beatlab-splash .bls-hero{grid-template-columns:calc(var(--u)*62) calc(var(--u)*62);grid-template-areas:"brand brand" "drum keys";row-gap:calc(var(--u)*5)}
+  #beatlab-splash .bls-word{font-size:calc(var(--u)*7.2)}
+}
+/* Reduced motion: the pages switch every animation off with !important (styles.css). The loading screen
+   keeps, just as firmly, what it needs: the bar, slow fades, a calm walk over the keys and the way out. */
+@media (prefers-reduced-motion:reduce){
+  #beatlab-splash .bls-ring,#beatlab-splash .bls-flash,#beatlab-splash .bls-burst,#beatlab-splash .bls-spark,#beatlab-splash .bls-note,#beatlab-splash .bls-ping,#beatlab-splash .bls-floor{display:none}
+  #beatlab-splash{animation:bls-failsafe .3s linear 10s forwards!important}
+  #beatlab-splash .bls-win,#beatlab-splash .bls-mover{animation:bls-move 3s var(--fill) both!important}
+  #beatlab-splash .bls-fill{animation:bls-back 3s var(--fill) both!important}
+  #beatlab-splash .bls-mover::before{animation:bls-fade .5s .2s both!important}
+  #beatlab-splash .bls-drum,#beatlab-splash .bls-keys,#beatlab-splash .bls-badge,#beatlab-splash .bls-load{animation:bls-fade .6s ease-out both!important}
+  #beatlab-splash .bls-word{animation:bls-fade .6s .08s ease-out both!important}
+  #beatlab-splash .bls-lit{animation:bls-key-soft 8s linear calc(var(--n)*.5s - 8s) infinite!important}
+  #beatlab-splash .bls-dots i{animation:bls-dot 3s ease-out infinite!important}
+  #beatlab-splash .bls-dots i:nth-child(2){animation-delay:1s!important}
+  #beatlab-splash .bls-dots i:nth-child(3){animation-delay:2s!important}
+  #beatlab-splash.bls-leaving{animation:bls-out .45s ease forwards!important}
+  #beatlab-splash.bls-leaving .bls-hero,#beatlab-splash.bls-leaving .bls-load{animation:bls-vanish .25s ease-in forwards!important}
+}
+
+@keyframes bls-enter-l{from{opacity:0;transform:translateX(-14%)}}
+@keyframes bls-enter-r{from{opacity:0;transform:translateX(14%)}}
+@keyframes bls-enter-pop{from{opacity:0;transform:scale(.55)}}
+@keyframes bls-enter-up{from{opacity:0;transform:translateY(45%)}}
+@keyframes bls-fade{from{opacity:0}}
+@keyframes bls-out{0%,45%{opacity:1}to{opacity:0}}
+@keyframes bls-zoom{to{transform:scale(1.15)}}
+@keyframes bls-vanish{to{opacity:0}}
+@keyframes bls-failsafe{to{opacity:0;visibility:hidden}}
+@keyframes bls-move{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+@keyframes bls-back{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes bls-hit-l{0%{transform:rotate(21.4deg);animation-timing-function:cubic-bezier(.15,.7,.3,1)}22%{transform:rotate(-12deg);animation-timing-function:ease-in-out}78%{transform:rotate(-15deg);animation-timing-function:cubic-bezier(.6,0,.95,.5)}100%{transform:rotate(21.4deg)}}
+@keyframes bls-hit-r{0%{transform:rotate(-21.4deg);animation-timing-function:cubic-bezier(.15,.7,.3,1)}22%{transform:rotate(12deg);animation-timing-function:ease-in-out}78%{transform:rotate(15deg);animation-timing-function:cubic-bezier(.6,0,.95,.5)}100%{transform:rotate(-21.4deg)}}
+@keyframes bls-squash{0%{transform:scale(1.025,.95)}18%{transform:scale(.99,1.015)}40%,100%{transform:scale(1)}}
+@keyframes bls-flash{0%{opacity:.85}45%,100%{opacity:0}}
+@keyframes bls-ring{0%{opacity:.95;transform:scale(1)}55%,100%{opacity:0;transform:scale(1.8)}}
+@keyframes bls-burst{0%{opacity:1;transform:scale(.45)}30%,100%{opacity:0;transform:scale(1.6)}}
+@keyframes bls-spark{0%{opacity:1;transform:translateX(0) scaleX(1.2)}40%,100%{opacity:0;transform:translateX(260%) scaleX(.3)}}
+@keyframes bls-floor{0%{opacity:.9}55%,100%{opacity:0}}
+@keyframes bls-dot{0%{opacity:1}33%,100%{opacity:.25}}
+@keyframes bls-glow{0%{opacity:1}60%,100%{opacity:.55}}
+@keyframes bls-ping{0%{opacity:.8;transform:scale(1)}60%,100%{opacity:0;transform:scale(1.65)}}
+@keyframes bls-pulse{0%{transform:scale(1.08)}35%,100%{transform:scale(1)}}
+@keyframes bls-eq{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.55)}}
+@keyframes bls-beat{0%{transform:scale(1.35)}40%,100%{transform:scale(1)}}
+@keyframes bls-flare{to{opacity:0;transform:scale(2.6)}}
+@keyframes bls-key{0%{opacity:1}5%{opacity:.9}16%,100%{opacity:0}}
+@keyframes bls-chord{25%,100%{opacity:1}}
+@keyframes bls-key-soft{0%{opacity:.7}20%,100%{opacity:0}}
+@keyframes bls-note{0%{opacity:0;transform:translateY(0) rotate(-10deg) scale(.6)}12%{opacity:1}70%{opacity:.8}100%{opacity:0;transform:translate(60%,-380%) rotate(12deg) scale(1)}}
+</style>
+<div class="bls-stage" aria-hidden="true">
+  <div class="bls-hero">
+    <span class="bls-floor"></span>
+    <div class="bls-drum">
+      <div class="bls-drum-glow"></div>
+      <div class="bls-drum-body">
+        <svg viewBox="0 0 240 220">
+          <defs>
+            <linearGradient id="bls-shell" x1="0" x2="1"><stop offset="0" stop-color="#ff6b57"/><stop offset="1" stop-color="#ff5e9c"/></linearGradient>
+            <linearGradient id="bls-shade" x1="0" x2="1"><stop offset="0" stop-opacity=".5"/><stop offset=".16" stop-opacity=".06"/><stop offset=".27" stop-color="#fff" stop-opacity=".3"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".78" stop-opacity=".12"/><stop offset="1" stop-opacity=".55"/></linearGradient>
+            <linearGradient id="bls-metal" x1="0" x2="1"><stop offset="0" stop-color="#7a7e88"/><stop offset=".24" stop-color="#f6f5f0"/><stop offset=".52" stop-color="#b4b7bf"/><stop offset=".8" stop-color="#e6e7eb"/><stop offset="1" stop-color="#686c75"/></linearGradient>
+            <radialGradient id="bls-skin" cx=".38" cy=".32" r=".85"><stop offset="0" stop-color="#3f434b"/><stop offset="1" stop-color="#1a1c20"/></radialGradient>
+            <radialGradient id="bls-floor"><stop offset="0" stop-opacity=".55"/><stop offset="1" stop-opacity="0"/></radialGradient>
+            <linearGradient id="bls-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff5d8"/><stop offset=".45" stop-color="#e7cf90"/><stop offset="1" stop-color="#a7884a"/></linearGradient>
+          </defs>
+          <ellipse cx="120" cy="203" rx="96" ry="13" fill="url(#bls-floor)"/>
+          <path d="M36 118V176A84 24 0 0 0 204 176V118A84 24 0 0 1 36 118Z" fill="url(#bls-shell)"/>
+          <path d="M36 118V176A84 24 0 0 0 204 176V118A84 24 0 0 1 36 118Z" fill="url(#bls-shade)"/>
+          <path d="M45.8 136.3V180.3M80.6 146.2V190.2M120 149V193M159.4 146.2V190.2M194.2 136.3V180.3" stroke="#fff" stroke-opacity=".42" stroke-width="1.6"/>
+          <g fill="url(#bls-metal)"><rect x="42.9" y="150.3" width="5.8" height="16" rx="2.9"/><rect x="76.1" y="160.2" width="9.1" height="16" rx="3.5"/><rect x="115" y="163" width="10" height="16" rx="3.5"/><rect x="154.9" y="160.2" width="9.1" height="16" rx="3.5"/><rect x="191.3" y="150.3" width="5.8" height="16" rx="2.9"/></g>
+          <path d="M36 118A84 24 0 0 0 204 118V125.5A84 24 0 0 1 36 125.5Z" fill="url(#bls-metal)"/>
+          <path d="M36 169A84 24 0 0 0 204 169V177A84 24 0 0 1 36 177Z" fill="url(#bls-metal)"/>
+          <ellipse cx="120" cy="118" rx="84" ry="24" fill="url(#bls-skin)"/>
+          <ellipse cx="120" cy="118" rx="78" ry="21" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="2"/>
+          <ellipse cx="120" cy="118" rx="84" ry="24" fill="none" stroke="url(#bls-metal)" stroke-width="4"/>
+        </svg>
+        <span class="bls-flash"></span>
+      </div>
+      <span class="bls-ring"></span><span class="bls-ring bls-ring-b"></span>
+      <span class="bls-burst" style="left:40.83%;top:50%"></span><span class="bls-burst bls-burst-r" style="left:59.17%;top:50%"></span>
+      <span class="bls-spark" style="left:40.83%;top:50%;transform:rotate(-168deg)"><span></span></span>
+      <span class="bls-spark" style="left:40.83%;top:50%;transform:rotate(-140deg)"><span></span></span>
+      <span class="bls-spark" style="left:40.83%;top:50%;transform:rotate(-112deg)"><span></span></span>
+      <span class="bls-spark" style="left:40.83%;top:50%;transform:rotate(-90deg)"><span></span></span>
+      <span class="bls-spark bls-spark-r" style="left:59.17%;top:50%;transform:rotate(-12deg)"><span></span></span>
+      <span class="bls-spark bls-spark-r" style="left:59.17%;top:50%;transform:rotate(-40deg)"><span></span></span>
+      <span class="bls-spark bls-spark-r" style="left:59.17%;top:50%;transform:rotate(-68deg)"><span></span></span>
+      <span class="bls-spark bls-spark-r" style="left:59.17%;top:50%;transform:rotate(-90deg)"><span></span></span>
+      <span class="bls-stick bls-stick-l"><svg viewBox="0 0 120 8" preserveAspectRatio="none"><path d="M3.5 .6H98L109 2V6L98 7.4H3.5A3.4 3.4 0 0 1 3.5 .6Z" fill="url(#bls-wood)"/><ellipse cx="112.5" cy="4" rx="6.5" ry="3.1" fill="url(#bls-wood)"/></svg></span>
+      <span class="bls-stick bls-stick-r"><svg viewBox="0 0 120 8" preserveAspectRatio="none"><path d="M3.5 .6H98L109 2V6L98 7.4H3.5A3.4 3.4 0 0 1 3.5 .6Z" fill="url(#bls-wood)"/><ellipse cx="112.5" cy="4" rx="6.5" ry="3.1" fill="url(#bls-wood)"/></svg></span>
+    </div>
+    <div class="bls-brand">
+      <div class="bls-badge"><span class="bls-ping"></span><div class="bls-logo"><span></span><span></span><span></span><span></span></div></div>
+      <div class="bls-word">BEAT<span>LAB</span></div>
+    </div>
+    <div class="bls-keys">
+      <div class="bls-keys-glow"></div>
+      <span class="bls-note" style="--k:1;--c:#a78bfa;--d:-1.75s"><svg viewBox="0 0 24 24"><ellipse cx="8.6" cy="17.6" rx="4.3" ry="3.3" transform="rotate(-22 8.6 17.6)"/><rect x="11.3" y="3.6" width="1.9" height="14"/><path d="M13.2 3.6c.3 2.6 2.4 3.6 3.9 5.1 1.4 1.4 1.8 3.4 1 5.5-.1-2.3-2.1-3.9-4.9-4.3z"/></svg></span>
+      <span class="bls-note" style="--k:3;--c:#8fa2ff;--d:-1.25s"><svg viewBox="0 0 24 24"><ellipse cx="6" cy="18.4" rx="3.6" ry="2.8" transform="rotate(-22 6 18.4)"/><ellipse cx="17.2" cy="16.4" rx="3.6" ry="2.8" transform="rotate(-22 17.2 16.4)"/><rect x="8.5" y="5.6" width="1.7" height="12.8"/><rect x="19.7" y="3.6" width="1.7" height="12.8"/><path d="M8.5 5.6l12.9-2v3.6l-12.9 2z"/></svg></span>
+      <span class="bls-note" style="--k:5;--c:#7cc4ff;--d:-.75s"><svg viewBox="0 0 24 24"><ellipse cx="8.6" cy="17.6" rx="4.3" ry="3.3" transform="rotate(-22 8.6 17.6)"/><rect x="11.3" y="3.6" width="1.9" height="14"/><path d="M13.2 3.6c.3 2.6 2.4 3.6 3.9 5.1 1.4 1.4 1.8 3.4 1 5.5-.1-2.3-2.1-3.9-4.9-4.3z"/></svg></span>
+      <span class="bls-note" style="--k:6;--c:#bdacf0;--d:-.25s"><svg viewBox="0 0 24 24"><ellipse cx="6" cy="18.4" rx="3.6" ry="2.8" transform="rotate(-22 6 18.4)"/><ellipse cx="17.2" cy="16.4" rx="3.6" ry="2.8" transform="rotate(-22 17.2 16.4)"/><rect x="8.5" y="5.6" width="1.7" height="12.8"/><rect x="19.7" y="3.6" width="1.7" height="12.8"/><path d="M8.5 5.6l12.9-2v3.6l-12.9 2z"/></svg></span>
+      <div class="bls-kb">
+        <div class="bls-bed">
+          <span class="bls-wk" style="--k:0"></span><span class="bls-wk" style="--k:1"></span><span class="bls-wk" style="--k:2"></span><span class="bls-wk" style="--k:3"></span><span class="bls-wk" style="--k:4"></span><span class="bls-wk" style="--k:5"></span><span class="bls-wk" style="--k:6"></span><span class="bls-wk" style="--k:7"></span>
+          <span class="bls-lit" style="--k:0;--n:0;--c:#8b5cf6;--g:#8b5cf666"></span><span class="bls-lit" style="--k:0;--n:15;--c:#8b5cf6;--g:#8b5cf666"></span>
+          <span class="bls-lit" style="--k:1;--n:1;--c:#846bf7;--g:#846bf766"></span><span class="bls-lit" style="--k:1;--n:14;--c:#846bf7;--g:#846bf766"></span>
+          <span class="bls-lit" style="--k:2;--n:2;--c:#7c7bf9;--g:#7c7bf966"></span><span class="bls-lit" style="--k:2;--n:13;--c:#7c7bf9;--g:#7c7bf966"></span>
+          <span class="bls-lit" style="--k:3;--n:3;--c:#758afa;--g:#758afa66"></span><span class="bls-lit" style="--k:3;--n:12;--c:#758afa;--g:#758afa66"></span>
+          <span class="bls-lit" style="--k:4;--n:4;--c:#6d99fb;--g:#6d99fb66"></span><span class="bls-lit" style="--k:4;--n:11;--c:#6d99fb;--g:#6d99fb66"></span>
+          <span class="bls-lit" style="--k:5;--n:5;--c:#66a8fc;--g:#66a8fc66"></span><span class="bls-lit" style="--k:5;--n:10;--c:#66a8fc;--g:#66a8fc66"></span>
+          <span class="bls-lit" style="--k:6;--n:6;--c:#5eb8fe;--g:#5eb8fe66"></span><span class="bls-lit" style="--k:6;--n:9;--c:#5eb8fe;--g:#5eb8fe66"></span>
+          <span class="bls-lit" style="--k:7;--n:7;--c:#57c7ff;--g:#57c7ff66"></span><span class="bls-lit" style="--k:7;--n:8;--c:#57c7ff;--g:#57c7ff66"></span>
+          <span class="bls-bk" style="--k:0"></span><span class="bls-bk" style="--k:1"></span><span class="bls-bk" style="--k:3"></span><span class="bls-bk" style="--k:4"></span><span class="bls-bk" style="--k:5"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="bls-load">
+    <div class="bls-bar">
+      <div class="bls-track"><div class="bls-win"><div class="bls-fill"></div></div></div>
+      <div class="bls-mover"><span class="bls-head"></span></div>
+    </div>
+    <div class="bls-meta"><span>加载中<span class="bls-dots"><i></i><i></i><i></i></span></span><span class="bls-pct">0%</span></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var root = document.getElementById('beatlab-splash');
+  if (!root) return;
+  // As in the CSS above: the bar fills in 3 s along cubic-bezier(.24,.58,.76,.42) and the way out takes 0.45 s.
+  var FILL = 3000, LEAVE = 450, LAST_RESORT = FILL + 6000;
+  var mover = root.querySelector('.bls-mover');
+  var label = root.querySelector('.bls-pct');
+  var begun = Date.now(), timers = [], frame = 0, bar, shown = -1, started = false, full = false, leaving = false;
+
+  function later(run, ms) { timers.push(setTimeout(run, ms)); }
+  function curve(s, a, b) { var r = 1 - s; return 3 * r * r * s * a + 3 * r * s * s * b + s * s * s; }
+  // The bar's easing, so the number says what the bar shows.
+  function eased(x) {
+    var lo = 0, hi = 1, s = x;
+    for (var i = 0; i < 20; i++) { s = (lo + hi) / 2; if (curve(s, .24, .76) < x) lo = s; else hi = s; }
+    return curve(s, .58, .42);
+  }
+  function show(percent) {
+    if (percent === shown) return;
+    shown = percent;
+    label.textContent = percent + '%';
+    root.setAttribute('aria-valuenow', String(percent));
+  }
+  // The bar moves by itself on the compositor; the number follows the bar's own clock.
+  function tick() {
+    frame = 0;
+    if (full || leaving) return;
+    if (bar === undefined) bar = (mover.getAnimations && mover.getAnimations().filter(function (a) { return a.animationName === 'bls-move'; })[0]) || null;
+    var time = bar ? Number(bar.currentTime) || 0 : Date.now() - begun;
+    show(Math.min(99, Math.floor(eased(Math.min(1, time / FILL)) * 100)));
+    frame = requestAnimationFrame(tick);
+  }
+  function fill() {
+    if (full) return;
+    full = true;
+    show(100);
+    root.classList.add('bls-full');
+    ready();
+  }
+  function ready() {
+    if (full && document.readyState !== 'loading') leave();
+  }
+  // Only the bar itself counts (the glow behind its head reports to the same element).
+  function ours(event) { return event.target === mover && event.animationName === 'bls-move' && !event.pseudoElement; }
+  function onStart(event) {
+    if (!ours(event) || started) return;
+    started = true;
+    later(fill, FILL + 400);   // in case animationend never comes
+  }
+  function onEnd(event) {
+    if (ours(event)) fill();
+  }
+  function leave() {
+    if (leaving) return;
+    leaving = true;
+    timers.forEach(clearTimeout);
+    if (frame) cancelAnimationFrame(frame);
+    mover.removeEventListener('animationstart', onStart);
+    mover.removeEventListener('animationend', onEnd);
+    document.removeEventListener('readystatechange', ready);
+    root.classList.add('bls-leaving');
+    setTimeout(function () { root.remove(); }, LEAVE + 50);
+  }
+
+  mover.addEventListener('animationstart', onStart);
+  mover.addEventListener('animationend', onEnd);
+  document.addEventListener('readystatechange', ready);
+  // Animations switched off: the bar never starts, so it counts as full once its time is up.
+  later(function () { if (!started) fill(); }, FILL + 400);
+  later(leave, LAST_RESORT);
+  frame = requestAnimationFrame(tick);
+})();
+</script>
+</div>

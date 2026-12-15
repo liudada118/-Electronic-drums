@@ -193,11 +193,17 @@ function DrumWorkspace() {
     return false;
   }, [pageUrl]);
 
-  if (failure || !pageUrl) {
+  if (failure) {
     return <View style={styles.notice}>
       <StatusBar style="light" />
       <Text style={styles.title}>BEATLAB</Text>
-      <Text accessibilityRole={failure ? 'alert' : undefined} style={failure ? styles.error : styles.muted}>{failure || '正在打开…'}</Text>
+      <Text accessibilityRole="alert" style={styles.error}>{failure}</Text>
+    </View>;
+  }
+  // Until the page server is up: only the background. The pages' own loading screen follows moments later.
+  if (!pageUrl) {
+    return <View style={styles.blank} accessible accessibilityLabel="正在打开">
+      <StatusBar style="light" />
     </View>;
   }
 
@@ -231,8 +237,8 @@ export default function App() { return <SafeAreaProvider><DrumWorkspace /></Safe
 const styles = StyleSheet.create({
   workspace: { flex: 1, backgroundColor: colors.background },
   web: { flex: 1, backgroundColor: colors.background },
+  blank: { flex: 1, backgroundColor: colors.background },
   notice: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   title: { color: colors.text, fontSize: 24, fontWeight: '700', letterSpacing: 2 },
-  muted: { color: colors.muted, fontSize: 15, textAlign: 'center' },
   error: { color: colors.error, fontSize: 15, lineHeight: 22, textAlign: 'center' },
 });

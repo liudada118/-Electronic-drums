@@ -1,7 +1,7 @@
 // Copies the BEATLAB pages into the Android module's assets and adds the app's host script.
 // The prototype folder stays the single source of the pages; nothing is edited there.
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +41,16 @@ export function injectHost(html) {
     result = result.replace(meta[0], `<meta name="beatlab-account-api" content="${account}">`);
   }
   return result;
+}
+
+/** Puts the app's loading screen (web-host/splash.html) right after <body>, so it is there from the first frame. */
+export function injectSplash(html) {
+  const body = html.match(/<body\b[^>]*>/i);
+  if (!body) throw new Error('index.html 的结构变了：找不到 <body> 标签，放不进启动动画');
+  if (html.includes('id="beatlab-splash"')) throw new Error('index.html 已经包含启动动画');
+  const splash = readFileSync(path.join(hostDir, 'splash.html'), 'utf8').trim();
+  const at = body.index + body[0].length;
+  return `${html.slice(0, at)}\n${splash}${html.slice(at)}`;
 }
 
 async function copyTree(from, to, keep, skip) {
@@ -83,7 +93,7 @@ export async function buildWeb({ source = process.env.BEATLAB_WEB_DIR || default
     files += 1;
   }
   const index = path.join(target, 'index.html');
-  await writeFile(index, injectHost(await readFile(index, 'utf8')));
+  await writeFile(index, injectSplash(injectHost(await readFile(index, 'utf8'))));
 
   // The page calls these; a build without them would install and then not work.
   const app = await readFile(path.join(target, 'app.js'), 'utf8');

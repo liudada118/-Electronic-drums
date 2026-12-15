@@ -62,9 +62,12 @@
 .view-note{color:var(--muted);font-size:13px;line-height:1.7;margin:2px 2px 18px}
 .view-top{display:flex;justify-content:flex-end;margin:0 2px 14px}
 
+/* 手机竖屏：开关保持一枚紧凑的胶囊（两格等宽，滑块照样对齐），使用指导在同一行右侧，不再被挤成竖排。 */
 @media(max-width:570px){
-  .instrument-switch{width:100%}
-  .instrument-option{flex:1;min-width:0}
+  .view-top{justify-content:space-between;align-items:center;gap:10px}
+  .instrument-switch{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr}
+  .instrument-option{min-width:84px;padding:6px 12px}
+  .guide-link{flex:none;white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){
   .instrument-thumb,.instrument-switch::after,.instrument-option{transition:none}

@@ -14,16 +14,27 @@
       "./plugins/withBeatlabAndroid.cjs"
     ],
     "ios": {
-      "bundleIdentifier": "com.beatlab.drum",
-      "buildNumber": "1",
+      "bundleIdentifier": "com.jqindustries.beatlab",
+      "buildNumber": "2",
       "supportsTablet": true,
       "infoPlist": {
         "NSBluetoothAlwaysUsageDescription": "BEATLAB 用蓝牙连接传感器电子鼓，把你敲的每一下变成鼓声和练习成绩。",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UISupportedInterfaceOrientations": [
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       }
     },
     "android": {
       "package": "com.beatlab.drum",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#ff825f"

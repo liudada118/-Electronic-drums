@@ -73,6 +73,23 @@ if (threeLocal) {
     .replace('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', './vendor/three/build/three.module.js')
     .replace('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/', './vendor/three/examples/jsm/');
 }
+
+// A phone or tablet that opens the bare front page of the public site, which is what the printed QR code
+// points at, is sent on to the download page. Computers open the site as before, and so do links that carry
+// a song, a mode or a source (a query or a hash), search engines, and the app shells and previews, which are
+// not served from jq-industries.com. iPadOS Safari presents itself as a Mac, hence the touch check.
+const TO_DOWNLOAD = `<script>
+    (function () {
+      if (!/(^|\\.)jq-industries\\.com$/i.test(location.hostname) || location.search || location.hash) return;
+      var ua = navigator.userAgent || '';
+      if (/bot|spider|crawl|slurp|lighthouse/i.test(ua)) return;
+      var touchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+      if (/Android|iPhone|iPad|iPod|HarmonyOS|OpenHarmony|Mobile/i.test(ua) || touchMac) location.replace('/download/');
+    })();
+  </script>`;
+const charset = '<meta charset="UTF-8">';
+if (!html.includes(charset)) throw new Error('index.html 缺少 <meta charset="UTF-8">，放不下跳转下载页的脚本');
+html = html.replace(charset, `${charset}\n  ${TO_DOWNLOAD}`);
 fs.writeFileSync(index, html);
 
 const bytes = dir => fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => {
