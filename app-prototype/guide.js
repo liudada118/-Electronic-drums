@@ -28,6 +28,9 @@
   'use strict';
 
   const MAT = { src: 'assets/drums/drums-face.webp', w: 2048, h: 1176 };
+  // A phone held sideways (phone-landscape.css): the mat stands on the right, the words on the left, and the mat's
+  // printed caption is never under them.
+  const land = () => innerWidth >= 571 && innerHeight <= 500;
   // Each crop encloses one complete printed pattern in the original image's pixel coordinates.
   const zones = [
     { crop: [498, 54, 438, 225], outline: 'upper-left' },
@@ -68,6 +71,9 @@
   // Where the name pill sits around its piece, so that the eight labels do not cover each other.
   const SIDE = { ride: 'right', tomHi: 'up', crash: 'left', tomMid: 'up', snare: 'right', tomLo: 'right', kick: 'down', hat: 'left' };
   const PHONE_SIDE = { ...SIDE, hat: 'up', ride: 'up', tomMid: 'right', tomLo: 'up' };
+  // A phone held sideways draws the kit smaller, on the right: the kick's marker comes up under the snare's label,
+  // and the low tom's label has no room on its right, so it goes above the drum instead of onto the kick's.
+  const LAND_SIDE = { ...SIDE, snare: 'left', tomLo: 'up' };
   // Where each piece of the built-in kit sits, in metres (drum-3d-demo.html): the playing surface
   // centre and its normal. The drummer sits at +z looking towards -z.
   const KIT = {
@@ -365,7 +371,19 @@
   function placeCard(n, instant) {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, ratio = MAT.h / MAT.w;
     let w, left, top, opacity = 1;
-    if (wide) {
+    if (land()) {
+      // The words take the left column; the mat keeps the right, as tall as the screen allows.
+      if (n === 4) {
+        w = Math.round(Math.min(vw * 0.26, (vh - 70) / ratio * 0.7));
+        left = 20;
+        top = 54;
+      } else {
+        w = Math.round(Math.min(vw * 0.52, (vh - 56) / ratio));
+        left = Math.round(vw - w - 14);
+        top = Math.round(Math.max(54, (vh - w * ratio) / 2));
+      }
+      if (n === 2) opacity = 0;
+    } else if (wide) {
       if (n === 1) {
         w = Math.round(Math.min(600, vw * 0.46));
         left = Math.round((vw - w) / 2);
@@ -415,6 +433,11 @@
   // Without the 3D scene the pieces sit on a ring in the free part of the screen.
   function ringPoint(i) {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, m = Math.min(vw, vh);
+    if (land()) {
+      // On the mat's own place, so the drum names stay around the instrument they belong to.
+      const b = G.cardBox || { left: vw * 0.48, top: vh * 0.15, w: vw * 0.5, h: vh * 0.7 }, a = -Math.PI / 2 + i * Math.PI / 4;
+      return { x: b.left + b.w / 2 + Math.cos(a) * b.w * 0.36, y: b.top + b.h / 2 + Math.sin(a) * b.h * 0.34, ok: true };
+    }
     const cx = vw * (wide ? 0.33 : 0.5), cy = vh * (wide ? 0.42 : 0.32);
     const a = -Math.PI / 2 + i * Math.PI / 4;
     return { x: cx + Math.cos(a) * m * (wide ? 0.27 : 0.36), y: cy + Math.sin(a) * m * (wide ? 0.2 : 0.24), ok: true };
@@ -422,7 +445,7 @@
 
   // Move a label beside or along its instrument when it approaches the edge of the screen.
   function placePill(c) {
-    const sides = innerWidth <= 640 ? PHONE_SIDE : SIDE;
+    const sides = land() ? LAND_SIDE : innerWidth <= 640 ? PHONE_SIDE : SIDE;
     let side = sides[c.pad.id], shift = 0;
     if (!c.pw) c.pw = c.pillEl.offsetWidth;
     const vw = innerWidth, room = 8;
@@ -507,6 +530,11 @@
   function roadBox() {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980;
     const copyTop = G.copy ? G.copy.getBoundingClientRect().top : vh - 220;
+    if (land()) {
+      // Beside the small mat at the top left, the whole height of the screen: the words sit under the mat.
+      const left = Math.round((G.cardBox ? G.cardBox.left + G.cardBox.w : vw * 0.3) + 14);
+      return { left, top: 52, width: Math.round(vw - left - 14), height: Math.round(vh - 60) };
+    }
     if (wide) {
       const left = Math.round(Math.max(vw * 0.42, (G.cardBox ? G.cardBox.left + G.cardBox.w : 0) + 48));
       const right = Math.round(vw * 0.95);
@@ -771,10 +799,19 @@
     // A narrow screen steps back, so that the whole kit still fits from side to side.
     const aspect = K ? K.camera.aspect : innerWidth / innerHeight;
     const back = aspect < 1.2 ? Math.pow(1.2 / aspect, 0.7) : 1;
-    return {
-      pos: view.pos.map((v, i) => view.target[i] + (v - view.target[i]) * back),
-      target: view.target, fov: view.fov,
-    };
+    const pos = view.pos.map((v, i) => view.target[i] + (v - view.target[i]) * back);
+    let target = view.target;
+    if (land() && G.cardBox) {
+      // The mat covers the right of the screen: move the camera and its target together to the left, which moves the
+      // kit to the right, in the middle of the mat instead of behind the words.
+      const centre = G.cardBox.left + G.cardBox.w / 2, px = (innerHeight / 2) / Math.tan((view.fov / 2) * Math.PI / 180);
+      const f = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]], dist = Math.hypot(f[0], f[1], f[2]);
+      const flat = Math.hypot(f[0], f[2]) || 1, right = [-f[2] / flat, 0, f[0] / flat];   // the screen's right, on the floor
+      const d = -((centre - innerWidth / 2) / px) * dist;
+      target = target.map((v, i) => v + right[i] * d);
+      for (let i = 0; i < 3; i += 1) pos[i] += right[i] * d;
+    }
+    return { pos, target, fov: view.fov };
   }
 
   function moveCamera(n, instant) {
@@ -1414,6 +1451,10 @@
     G.chips.forEach((c) => { c.pw = 0; });
     placeCard(G.step || 1, true);
     if (G.lane) { sizeRoad(); G.lane.geo = roadGeometry(); placeJudge(); }
+    // A phone turned into or out of landscape: the kit follows the mat (cameraPlace); other screens keep the view.
+    const sideways = land();
+    if ((sideways || G.sideways) && G.step && G.step < 4) moveCamera(G.step, true);
+    G.sideways = sideways;
     if (K && K.renderer) {
       K.renderer.setSize(innerWidth, innerHeight, false);
       K.camera.aspect = innerWidth / innerHeight;

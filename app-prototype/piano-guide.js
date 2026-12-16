@@ -32,6 +32,8 @@
   const KEYS = P.KEYS;
 
   const MAT = { src: 'assets/piano/piano-face.webp', w: 2048, h: 1176 };
+  // A phone held sideways (phone-landscape.css): the words on the left, the mat on the right (as guide.js).
+  const land = () => innerWidth >= 571 && innerHeight <= 500;
   // The printed key cap of each key on the mat, in the image's pixels, left to right.
   const ZONES = [
     [46, 816, 171, 311], [240, 816, 170, 311], [434, 816, 169, 311], [627, 816, 170, 311],
@@ -359,7 +361,23 @@
   function placeCard(n, instant) {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, ratio = MAT.h / MAT.w;
     let w, left, top, opacity = 1;
-    if (n === 1) {
+    if (land()) {
+      if (n === 4) {
+        // The mat small at the top left, the words under it, the road on the right.
+        w = Math.round(Math.min(vw * 0.26, (vh - 70) / ratio * 0.7));
+        left = 20;
+        top = 54;
+      } else if (n === 1) {
+        w = Math.round(Math.min(vw * 0.52, (vh - 56) / ratio));
+        left = Math.round(vw - w - 14);
+        top = Math.round(Math.max(54, (vh - w * ratio) / 2));
+      } else {
+        // Steps 2 and 3: the mat on the right, the 3D keyboard in the room above the words on the left.
+        w = Math.round(Math.min(vw * 0.42, (vh - 70) / ratio));
+        left = Math.round(vw - w - 14);
+        top = Math.round(Math.max(54, (vh - w * ratio) / 2));
+      }
+    } else if (n === 1) {
       w = Math.round(wide ? Math.min(600, vw * 0.46) : vw * 0.88);
       left = Math.round((vw - w) / 2);
       top = Math.round(wide ? Math.max(92, (vh - w * ratio) / 2 - 26) : Math.max(76, (vh - w * ratio) / 2 - 46));
@@ -405,6 +423,7 @@
     const vw = innerWidth, wide = vw >= 980, c = G.cardBox;
     let box = null;   // steps 1 and 4: the whole canvas (step 4 dims the keyboard behind the road, guide.css)
     if (n === 1 || n === 4) box = null;
+    else if (land()) box = { left: 0, top: 50, width: Math.max(240, c.left - 8), height: Math.max(110, stageBottom() - 50) };
     else if (wide) box = { left: 0, top: 70, width: Math.max(240, c.left - 20), height: Math.max(200, stageBottom() - 70) };
     else {
       const top = Math.round(c.top + c.h + 8);
@@ -484,6 +503,10 @@
   function roadBox() {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980;
     const copyTop = G.copy ? G.copy.getBoundingClientRect().top : vh - 220;
+    if (land()) {
+      const left = Math.round((G.cardBox ? G.cardBox.left + G.cardBox.w : vw * 0.3) + 14);
+      return { left, top: 52, width: Math.round(vw - left - 14), height: Math.round(vh - 60) };
+    }
     if (wide) {
       const left = Math.round(Math.max(vw * 0.42, (G.cardBox ? G.cardBox.left + G.cardBox.w : 0) + 48));
       const right = Math.round(vw * 0.95);
@@ -749,6 +772,7 @@
     G.chips.forEach((c) => { c.pw = 0; });
     placeCard(G.step || 1, true);
     if (G.lane) { sizeRoad(); G.lane.geo = roadGeometry(); placeJudge(); }
+    G.sideways = land();   // a phone held sideways frames the keyboard with placeStage
   }
 
   function frame(now) {

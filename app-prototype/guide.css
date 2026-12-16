@@ -263,3 +263,37 @@ body.guide-open{overflow:hidden}
   .dg.piano .dg-card figcaption,.dg.piano.merge .dg-card figcaption{left:auto;right:2.2%;top:3.5%;max-width:17%;box-sizing:border-box;
     padding:3px 4px;text-align:center;letter-spacing:.04em;line-height:1.35}
 }
+/* A phone held sideways (the query of phone-landscape.css; guide.js / piano-guide.js land()): the words and the
+   buttons in the left column, the mat on the right, never under the words. Step 4: the mat small at the top left,
+   the words under it, the road on the right. */
+@media (max-height:500px) and (min-width:571px){
+  .dg-top{padding:6px 10px 6px 16px;gap:10px}
+  .dg-brand b{font-size:12px}
+  .dg-brand span{font-size:11px}
+  .dg-progress{gap:8px}
+  .dg-progress span{display:none}
+  .dg-x{width:40px;height:40px;min-width:40px}
+  .dg-copy,.dg.mapping .dg-copy,.dg.lanes .dg-copy{left:20px;right:auto;max-width:40vw;bottom:66px}
+  .dg-eyebrow{margin-bottom:6px}
+  .dg-copy h2{font-size:18px;margin:0}
+  .dg-song{margin-top:4px}
+  .dg-status{margin-top:4px;min-height:0}
+  .dg-note{margin-top:6px;font-size:12px}
+  .dg-foot{left:20px;right:auto;bottom:12px;justify-content:flex-start;gap:10px}
+  .dg-next{min-height:44px;padding:0 20px;font-size:13.5px}
+  .dg-back{min-height:44px;padding:0 16px}
+  .dg.lanes .dg-copy{max-width:calc(26vw + 8px);bottom:64px}
+  .dg.lanes .dg-eyebrow{display:none}
+  .dg.lanes .dg-copy h2{font-size:15px;line-height:1.35}
+  .dg.lanes .dg-veil{background:linear-gradient(90deg,#07060ecc 0%,#07060e66 40%,#07060e33 100%)}
+  .dg-veil{background:linear-gradient(90deg,#07060ee6 0%,#07060e99 30%,#07060e00 52%)}
+  .pgk-stage .free-kit-status{top:auto;bottom:50%;left:auto;right:8px;width:52vw}
+  /* the mat's caption goes into its blank strip (left on the drums, right on the piano), clear of the printed zones;
+     on the small mat of step 4 the strip is too narrow for it, and the printed name says the same */
+  .dg-card figcaption,.dg.merge .dg-card figcaption{left:2%;top:3.5%;max-width:17.5%;box-sizing:border-box;
+    padding:3px 4px;text-align:center;font-size:8.5px;letter-spacing:.04em;line-height:1.35}
+  .dg.piano .dg-card figcaption,.dg.piano.merge .dg-card figcaption{left:auto;right:2.2%;max-width:17%}
+  .dg.lanes .dg-card figcaption,.dg.piano.lanes .dg-card figcaption{display:none}
+  .dg-song{font-size:12px}
+  .dg-status{font-size:12px;line-height:1.5}
+}

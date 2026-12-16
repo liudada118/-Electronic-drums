@@ -583,6 +583,8 @@
       if (close) close.click(); else pageDialog.close();
       return;
     }
+    // The phone's own secondary pages (a chapter of 闯关练习, a list of 我的, a ⓘ): back goes to their parent first.
+    if (window.BeatPhoneUI && window.BeatPhoneUI.back && window.BeatPhoneUI.back()) return;
     const state = window.BeatLab && window.BeatLab.getState ? window.BeatLab.getState() : null;
     if (state && state.page === 'game') {
       if (state.session && !state.session.paused && window.BeatLab.pause) { window.BeatLab.pause(); return; }

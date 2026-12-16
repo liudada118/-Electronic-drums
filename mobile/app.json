@@ -15,7 +15,7 @@
     ],
     "ios": {
       "bundleIdentifier": "com.jqindustries.beatlab",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": true,
       "infoPlist": {
         "NSBluetoothAlwaysUsageDescription": "BEATLAB 用蓝牙连接传感器电子鼓，把你敲的每一下变成鼓声和练习成绩。",
@@ -34,7 +34,7 @@
     },
     "android": {
       "package": "com.beatlab.drum",
-      "versionCode": 2,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#ff825f"
