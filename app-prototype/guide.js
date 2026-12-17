@@ -1204,11 +1204,23 @@
   const free = {
     root: null, buttons: [], status: null, resize: null, onStrike: null,
     raf: 0, animateUntil: 0, releaseTimer: 0, width: 0, height: 0, flight: null, fadeTimer: 0,
+    // 手机横屏: the way in round the kit ({at, ms, to}) while it lasts, and whether one is due when the kit is first drawn
+    intro: null, introDue: false,
+    // 手机横屏, a mode switch (app.js): the way in waits behind the stage's colour bars until reveal(), and drawn() is
+    // told once the kit's first frame is on screen
+    hold: false, drawn: null,
   };
+  // 手机横屏 (land()): the free page puts the player on the drum stool. The camera sits just behind and above a seated
+  // drummer's head, so the kit wraps around the screen: the hi-hat on the left, the snare in front, the toms across the
+  // top, the cymbals up at the sides, the floor tom on the right and the kick at the bottom. hub: what the way in turns
+  // round. STAGE: the colour behind the kit (phone-free.css), the fog's own, so the far floor melts into it.
+  const SEAT = { eye: [0.02, 1.5, 1.0], look: [0.06, 0.66, -0.04], hub: [0.06, 0.7, -0.06] };
+  const STAGE = 0x07060e;
 
   function freeFallback() {
     if (!free.root) return;
     free.root.classList.remove('has3d');
+    if (land()) free.root.classList.add('no3d');   // 手机横屏 shows the flat pads only now, not while the kit loads (phone-free.css)
     free.status.textContent = '3D 鼓组未能加载，可以用下方八个鼓区继续演奏。';
   }
 
@@ -1218,6 +1230,7 @@
     free.raf = 0;
     free.width = 0;
     endFreeFlight();
+    endSeatIntro();
     free.root?.classList.remove('has3d');
     if (G.canvas.parentElement !== G.root) G.root.prepend(G.canvas);
     if (K) {
@@ -1225,6 +1238,7 @@
       K.camera.clearViewOffset();
       K.scene.fog.near = 4.2;
       K.scene.fog.far = 10.5;
+      K.renderer.setClearColor(0x000000, 0);   // the guide's backdrop shows through, as before
     }
   }
 
@@ -1232,6 +1246,7 @@
     free.raf = 0;
     if (!free.root || G.open || !K || !free.width) return;
     stepFreeFlight(now);
+    stepSeatIntro(now);
     update3D(now, free.width, free.height);
     K.renderer.render(K.scene, K.camera);
     for (const button of free.buttons) {
@@ -1239,7 +1254,17 @@
       button.style.setProperty('--x', Math.round(point.x) + 'px');
       button.style.setProperty('--y', Math.round(point.y) + 'px');
     }
-    if (now < free.animateUntil || free.flight) free.raf = requestAnimationFrame(drawFreeScene);
+    if (free.drawn) { const told = free.drawn; free.drawn = null; requestAnimationFrame(() => told()); }
+    // a way in held behind the bars stays on its first frame: nothing to draw until reveal()
+    if (now < free.animateUntil || free.flight || (free.intro && !free.intro.held)) free.raf = requestAnimationFrame(drawFreeScene);
+  }
+
+  // 手机横屏: the free page draws on an opaque backdrop of the stage's colour, so no frame of whatever lies behind the
+  // canvas ever shows; the camera flying in from the guide still sees the guide's backdrop until it lands.
+  // Other screens: a clear canvas over the stage's gradient, as before.
+  function freeLook() {
+    const seat = land() && !free.flight;
+    K.renderer.setClearColor(seat ? STAGE : 0x000000, seat ? 1 : 0);
   }
 
   // Framing the instruments and stands (excluding the rug and floor) keeps every playable
@@ -1267,6 +1292,7 @@
   // The free page's shot for a stage of width × height: where the camera stands and looks, its field of view, the
   // view offset that keeps the kit clear of the top bar and the status line, and the fog behind it.
   function freePose(width, height) {
+    if (land()) return seatPose(width, height);
     const portrait = width <= 640 && width < height;
     // Use a consistent horizontal field of view for the oblique shot across phones.
     const fov = portrait ? 360 / Math.PI * Math.atan(Math.tan(7.5 * Math.PI / 180) / (width / height)) : 39;
@@ -1287,6 +1313,152 @@
       offsetX: (right - left) / 2, offsetY: (bottom - top) / 2,
       fogNear: Math.max(4.2, distance + 1), fogFar: Math.max(10.5, distance + 7),
     };
+  }
+
+  // 手机横屏: each playing surface seen from the stool, in the camera's coordinates as tangents (x right, y down): its rim
+  // and the point its name sits on. Cached with the scene.
+  function seatFrame() {
+    if (K.seatFrame) return K.seatFrame;
+    const T = K.THREE, pos = new T.Vector3().fromArray(SEAT.eye), target = new T.Vector3().fromArray(SEAT.look);
+    const view = new T.Matrix4().lookAt(pos, target, new T.Vector3(0, 1, 0)).setPosition(pos).invert();
+    const tan = (v) => { const q = v.clone().applyMatrix4(view); return [q.x / -q.z, q.y / q.z]; };
+    const pads = Object.values(K.pads).map((p) => {
+      const rim = padRim(p);
+      return { id: p.id, rim: rim.map(tan), mid: tan(p.anchor.clone().addScaledVector(p.normal, 0.012)) };
+    });
+    K.seatFrame = { pos, target, pads };
+    return K.seatFrame;
+  }
+
+  // Sixteen points round a pad's playing surface, in the world (cached on the pad).
+  function padRim(p) {
+    if (p.rim) return p.rim;
+    const T = K.THREE, up = Math.abs(p.normal.y) < 0.9 ? new T.Vector3(0, 1, 0) : new T.Vector3(1, 0, 0);
+    const a = new T.Vector3().crossVectors(up, p.normal).normalize(), b = new T.Vector3().crossVectors(p.normal, a);
+    p.rim = Array.from({ length: 16 }, (_, i) => {
+      const t = i / 16 * Math.PI * 2;
+      return p.anchor.clone().addScaledVector(a, Math.cos(t) * p.radius).addScaledVector(b, Math.sin(t) * p.radius);
+    });
+    return p.rim;
+  }
+
+  // 手机横屏: the shot from the stool for a stage of width × height. The camera stays put; its zoom and view offset are the
+  // largest that keep every rim and every name on the screen, the rims and names out from under the buttons along the
+  // top, and the names off the status line.
+  function seatPose(width, height) {
+    const { pos, target, pads } = seatFrame();
+    const stage = free.root.parentElement, origin = free.root.getBoundingClientRect();
+    const boxes = (selector) => [...stage.querySelectorAll(selector)].filter((el) => el.offsetWidth).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left - origin.left - 4, r: r.right - origin.left + 4, t: r.top - origin.top - 4, b: r.bottom - origin.top + 4 };
+    });
+    const above = boxes('.free-stage-bar :is(.free-back,.mode-switch,.free-stage-actions)'), below = boxes('.free-stage-hit');
+    const sizes = free.buttons.map((b) => [b.offsetWidth, b.offsetHeight]);
+    const hw = Math.max(20, ...sizes.map((s) => s[0])) / 2 + 2, hh = Math.max(12, ...sizes.map((s) => s[1])) / 2 + 2;
+    const edge = 6;
+    // Every point that has to fit: its tangents (u, v), half its size (w, h) and the pixels its centre may take.
+    const pts = [];
+    for (const p of pads) {
+      for (const [u, v] of p.rim) pts.push({ u, v, w: 0, h: 0, rim: true });
+      pts.push({ u: p.mid[0], v: p.mid[1], w: hw, h: hh, rim: false });
+    }
+    for (const q of pts) Object.assign(q, { x0: q.w + edge, x1: width - q.w - edge, y0: q.h + edge, y1: height - q.h - edge });
+    // The largest scale (pixels per tangent) that fits along one axis, and where the centre goes at that scale.
+    const scale = (t, lo, hi) => {
+      let F = Infinity;
+      for (const a of pts) for (const b of pts) if (b[t] > a[t] + 1e-6) F = Math.min(F, (b[hi] - a[lo]) / (b[t] - a[t]));
+      return F;
+    };
+    const centre = (t, lo, hi, F) => {
+      let from = -Infinity, to = Infinity;
+      for (const q of pts) { from = Math.max(from, q[lo] - F * q[t]); to = Math.min(to, q[hi] - F * q[t]); }
+      return (from + to) / 2;
+    };
+    let F = 0, cx = 0, cy = 0;
+    // A rim or a name that lands under a button goes below it, a name on the status line above it: fit again.
+    for (let pass = 0; pass < 6; pass += 1) {
+      F = Math.min(scale('u', 'x0', 'x1'), scale('v', 'y0', 'y1'));
+      cx = centre('u', 'x0', 'x1', F); cy = centre('v', 'y0', 'y1', F);
+      let moved = false;
+      for (const q of pts) {
+        const x = cx + F * q.u, y = cy + F * q.v;
+        for (const b of above) {
+          if (x + q.w > b.l && x - q.w < b.r && y - q.h < b.b && q.y0 < b.b + q.h) { q.y0 = b.b + q.h; moved = true; }
+        }
+        if (!q.rim) for (const b of below) {
+          if (x + q.w > b.l && x - q.w < b.r && y + q.h > b.t && q.y1 > b.t - q.h) { q.y1 = b.t - q.h; moved = true; }
+        }
+      }
+      if (!moved) break;
+    }
+    const fov = 360 / Math.PI * Math.atan(height / 2 / F);
+    const reach = pos.distanceTo(target);
+    return {
+      pos: pos.clone(), target: target.clone(), fov,
+      offsetX: width / 2 - cx, offsetY: height / 2 - cy,
+      fogNear: reach + 0.8, fogFar: reach + 5,   // the floor is gone into the backdrop long before its edge
+    };
+  }
+
+  // 手机横屏: the way in. The camera comes round the kit from the floor tom's side, higher and further out, and settles
+  // on the stool, fast at first and gently at the end. k: 0 the start, 1 the stool.
+  function seatIntroPose(to, k) {
+    const T = K.THREE, hub = new T.Vector3().fromArray(SEAT.hub), s = Math.pow(1 - k, 3);
+    const rel = to.pos.clone().sub(hub), r = rel.length() * (1 + 0.6 * s);
+    const az = Math.atan2(rel.x, rel.z) + 1.75 * s, el = Math.asin(rel.y / rel.length()) + 0.38 * s;
+    const pos = hub.clone().add(new T.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(r));
+    const far = r - rel.length();
+    return {
+      pos, target: hub.clone().lerp(to.target, 1 - s), fov: to.fov + 8 * s,
+      offsetX: to.offsetX * (1 - s), offsetY: to.offsetY * (1 - s),
+      fogNear: to.fogNear + far, fogFar: to.fogFar + far,
+    };
+  }
+
+  // Less motion (prefers-reduced-motion): the kit only fades in where it stays. The fade is drawn here, as the page's
+  // style sheets turn every CSS animation off then.
+  // held: behind the bars of a mode switch the kit waits, whole, on the first frame of the way in; the bars uncover it
+  // and reveal() starts the way in (no fade: at: Infinity keeps k at 0).
+  function startSeatIntro(to) {
+    free.introDue = false;
+    const still = reduced.matches, held = free.hold && !still;
+    free.intro = { at: held ? Infinity : performance.now(), ms: still ? 320 : 1450, to, still, held, fade: !held };
+    free.root.style.transition = 'none';
+    free.root.style.opacity = held ? '' : '0';
+    if (!still) free.root.classList.add('seat-intro');
+    applyPose(still ? to : seatIntroPose(to, 0));
+  }
+
+  // 手机横屏: the bars of a mode switch go (app.js): the way in round the kit starts now, or as soon as the kit is drawn
+  function revealFree() {
+    free.hold = false;
+    const f = free.intro;
+    if (!f || !f.held || !free.root) return;
+    f.held = false;
+    f.at = performance.now();
+    if (!free.raf) free.raf = requestAnimationFrame(drawFreeScene);
+  }
+
+  function stepSeatIntro(now) {
+    const f = free.intro;
+    if (!f) return;
+    const k = clamp((now - f.at) / f.ms, 0, 1);
+    if (f.fade) free.root.style.opacity = String(clamp((now - f.at) / (f.still ? f.ms : 260), 0, 1));
+    if (!f.still) applyPose(seatIntroPose(f.to, k));
+    // the names come in as the camera settles
+    if (k > 0.78) free.root.classList.remove('seat-intro');
+    if (k < 1) return;
+    endSeatIntro();
+    window.dispatchEvent(new Event('beatlab:free-kit-seated'));   // app.js: the drums of a switch answer now
+  }
+
+  function endSeatIntro() {
+    const f = free.intro;
+    free.intro = null;
+    if (!f || !free.root) return;
+    free.root.classList.remove('seat-intro');
+    free.root.style.opacity = free.root.style.transition = '';
+    if (K && !G.open && free.width) applyPose(f.to);
   }
 
   // The same description of wherever the camera is now (the guide has no view offset).
@@ -1331,22 +1503,32 @@
   }
 
   function endFreeFlight() {
+    const flew = !!free.flight;
     free.flight = null;
     clearTimeout(free.fadeTimer);
     free.root?.parentElement?.classList.remove('from-guide');
+    if (flew && K && free.root && !G.open) freeLook();
   }
 
   function sizeFreeCanvas() {
     if (!free.root || G.open || !K || !K.ready) return;
     const width = free.root.clientWidth, height = free.root.clientHeight;
     if (!width || !height || (free.width === width && free.height === height)) return;
+    const first = !free.width;
     free.width = width; free.height = height;
     K.renderer.setSize(width, height, false);
     K.camera.aspect = width / height;
+    freeLook();
     const pose = freePose(width, height);
-    // During the flight from the guide a new size only moves where it lands.
+    // During the flight from the guide or the way in, a new size only moves where it lands.
     if (free.flight) free.flight.to = pose;
-    else applyPose(pose);
+    else if (free.intro && land()) free.intro.to = pose;
+    else {
+      endSeatIntro();
+      applyPose(pose);
+      if (first && free.introDue && land()) startSeatIntro(pose);
+    }
+    free.introDue = false;
     cancelAnimationFrame(free.raf);
     drawFreeScene(performance.now());
   }
@@ -1355,11 +1537,21 @@
     if (!free.root || G.open) return;
     if (K === false) { freeFallback(); return; }
     if (G.canvas.parentElement !== free.root) free.root.appendChild(G.canvas);
-    if (!K) { start3D(); return; }
+    if (!K) {
+      // 手机横屏 keeps the flat pads hidden while the kit loads, unless that takes long
+      if (land()) {
+        const root = free.root;
+        free.status.textContent = '3D 鼓组加载中…';
+        setTimeout(() => { if (free.root === root && !G.open && !root.classList.contains('has3d')) root.classList.add('no3d'); }, 6000);
+      }
+      start3D();
+      return;
+    }
     if (!K.ready) { freeFallback(); return; }
     K.move = null;
     K.controls.enabled = false;
     free.status.textContent = '';
+    free.root.classList.remove('no3d');
     free.root.classList.add('has3d');
     sizeFreeCanvas();
   }
@@ -1372,13 +1564,31 @@
       y: 1 - 2 * (event.clientY - rect.top) / rect.height,
     }, K.camera);
     const hit = K.ray.intersectObjects(K.surfaces, false)[0];
-    if (hit) {
+    // 手机横屏: a tap just off a drum or a cymbal still plays the one it was meant for
+    const pad = hit ? hit.object.userData.pad : land() ? nearestPad(event.clientX - rect.left, event.clientY - rect.top) : null;
+    if (pad) {
       event.preventDefault();
-      free.onStrike(hit.object.userData.pad, event);
+      free.onStrike(pad, event);
     }
   }
 
-  function mountFree(root, onStrike) {
+  // The pad whose rim is nearest to (x, y) on the canvas, within a fingertip; null if none is that close.
+  function nearestPad(x, y) {
+    let best = null, gap = 28;
+    const v = new K.THREE.Vector3();
+    for (const id in K.pads) {
+      for (const point of padRim(K.pads[id])) {
+        v.copy(point).project(K.camera);
+        const d = Math.hypot((v.x + 1) / 2 * free.width - x, (1 - v.y) / 2 * free.height - y);
+        if (v.z < 1 && d < gap) { gap = d; best = id; }
+      }
+    }
+    return best;
+  }
+
+  // opts.hold (手机横屏, a mode switch of app.js): the kit comes up behind the stage's colour bars and its way in waits
+  // there until reveal(); opts.drawn() is told once its first frame is on screen.
+  function mountFree(root, onStrike, opts = {}) {
     if (!root) return;
     if (root === free.root) { free.onStrike = onStrike; return; }
     unmountFree();
@@ -1397,6 +1607,9 @@
     root.addEventListener('pointerdown', strikeFreeSurface);
     free.resize = new ResizeObserver(sizeFreeCanvas);
     free.resize.observe(root);
+    free.introDue = land();   // 手机横屏: the way in round the kit, once it is drawn
+    free.hold = !!opts.hold;
+    free.drawn = opts.drawn || null;
     activateFreeCanvas();
   }
 
@@ -1421,6 +1634,10 @@
   function unmountFree() {
     if (!free.root) return;
     endFreeFlight();
+    endSeatIntro();
+    free.introDue = free.hold = false;
+    free.drawn = null;
+    free.root.classList.remove('no3d');
     free.resize.disconnect();
     free.root.removeEventListener('pointerdown', strikeFreeSurface);
     free.root.classList.remove('has3d');
@@ -1443,6 +1660,21 @@
     free.animateUntil = now + 1450;
     if (!free.raf) free.raf = requestAnimationFrame(drawFreeScene);
   }
+
+  // 手机横屏: the Android back key (mobile-host.js asks BeatPhoneUI.back() before it leaves the page) first closes what
+  // lies over free play, as its ✕ does: 鼓位引导, 琴键引导 or 演奏设置; then it leaves the page as the ← in the corner
+  // does (the host's own way out looks for 返回曲库 and closes the app without it). Whatever back() handles stays first.
+  function freeBack() {
+    if (!window.BeatPhoneUI.on() || window.BeatLab?.getState?.().page !== 'free') return false;
+    if (G.open && !playing()) { close(); return true; }
+    if (window.BeatPianoGuide?.isOpen) { window.BeatPianoGuide.close('close'); return true; }
+    const shut = document.querySelector('#free-stage-panel:not([hidden]) [data-action="close-free-controls"]') || document.querySelector('.free-stage-bar .free-back');
+    if (shut?.dataset.nav) shut.dataset.nav = 'library';   // 返回钢琴 of a switch made upright: page 'piano' is the desktop one
+    shut?.click();
+    return !!shut;
+  }
+  const phoneBack = window.BeatPhoneUI?.back;
+  if (typeof phoneBack === 'function') window.BeatPhoneUI.back = function () { return phoneBack.apply(this, arguments) || freeBack(); };
 
   // ==================== the loop ====================
 
@@ -1614,6 +1846,6 @@
     get playOpen() { return G.open && playing(); },
     get step() { return G.step; },
   };
-  window.BeatFreeKit = { mount: mountFree, unmount: unmountFree, show: showFreeHit };
+  window.BeatFreeKit = { mount: mountFree, unmount: unmountFree, show: showFreeHit, reveal: revealFree };
   window.dispatchEvent(new Event('beatlab:free-kit-ready'));
 })();

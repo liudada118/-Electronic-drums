@@ -1,0 +1,137 @@
+/* 手机横屏版的自由演奏：3D 鼓组和钢琴、顶上的按钮、鼓 / 琴切换（free-kit.css、piano.css 之上的手机横屏样式）。
+   与 phone-ui.css 同一条媒体查询，加载在它之后；平板、电脑和手机竖屏不受影响。 */
+@media (max-height:500px) and (min-width:571px){
+  /* ---- 舞台：鼓和琴同一种深色，也是 3D 画面的底色和雾色（guide.js / piano-3d.js 的 STAGE），切换时没有一帧是亮的或蓝的 ---- */
+  body.free-stage,.free-stage-view,.free-kit,.free-kit.free-piano{background:#07060e}
+  /* 舞台是 fixed 的，body 自己没有高度：撑满一屏，量布局的工具才不会把整页当成被 body 裁掉 */
+  body.free-stage{min-height:100vh;min-height:100dvh}
+  .free-stage-view{--stage-left:max(10px,env(safe-area-inset-left));--stage-right:max(10px,env(safe-area-inset-right));--stage-top:8px;--stage-bottom:8px}
+
+  /* ---- 顶上：角落里的小玻璃按钮，鼓 / 琴开关在正中；不放品牌字（标题留给读屏） ---- */
+  .free-stage-bar{gap:var(--ph-gap);padding:var(--stage-top) var(--stage-right) 0 var(--stage-left);background:none}
+  .free-stage-brand{position:absolute;left:-9999px;top:0}
+  .free-stage-bar button{position:relative;min-height:0;height:var(--ph-ctl);padding:0 12px;gap:6px;border:1px solid var(--ph-line-hi);border-radius:var(--ph-r-ctl);
+    background:#15111ebf;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 4px 14px #0006;
+    color:#f3effb;font-size:12px;font-weight:600;letter-spacing:.02em;transition:background-color .18s,border-color .18s,color .18s}
+  .free-stage-bar button .icon{width:15px;height:15px}
+  /* 看着 32px，手指按得到 40px */
+  .free-stage-bar button::after{content:"";position:absolute;inset:-4px}
+  .free-stage-bar button:hover,.free-stage-bar [aria-expanded="true"]{border-color:#ff8fb666;background-color:#2a1c31d9}
+  /* 安卓上 :hover 会粘在最后点过的按钮上：用返回键关掉面板或引导后，打开它的按钮回到原样，和点 ✕ 关掉时一样 */
+  @media (hover:none){.free-stage-bar>.free-back:hover:not(:active),.free-stage-actions>button:hover:not([aria-expanded="true"]):not(:active){border-color:var(--ph-line-hi);background-color:#15111ebf}}
+  .free-stage-bar button:active{background-color:#2c2238e6}
+  /* 返回只有箭头、设置只有齿轮：字变 0 号，读屏照样读出「返回曲库」「演奏设置」 */
+  .free-stage-bar :is(.free-back,[data-action="free-controls"]){width:var(--ph-ctl);padding:0;gap:0;font-size:0}
+  .free-stage-actions{gap:var(--ph-gap)}
+
+  /* 鼓 / 琴：一条细的分段开关，选中的一半是一块柔和的渐变 */
+  .free-stage-bar .mode-switch{position:absolute;left:50%;top:var(--stage-top);transform:translateX(-50%);height:var(--ph-ctl);padding:2px;
+    border:1px solid var(--ph-line-hi);background:#15111ebf;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 4px 14px #0006}
+  .free-stage-bar .mode-switch button{height:26px;padding:0 14px;gap:5px;border:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#b9b1d0;font-size:12px}
+  .free-stage-bar .mode-switch button .icon{width:14px;height:14px}
+  .free-stage-bar .mode-switch button:hover,.free-stage-bar .mode-switch button:active{background:none}
+  .free-stage-bar .mode-switch button::after{inset:-5px 0}
+  .free-stage-bar .mode-switch button.on{color:#fff}
+  .mode-thumb{top:2px;bottom:2px;left:2px;width:calc(50% - 2px);box-shadow:0 2px 10px #ff5e9c4d,inset 0 1px 0 #ffffff4d;
+    transition:transform .24s cubic-bezier(.3,.7,.2,1),background .24s,box-shadow .24s}
+  .mode-switch.is-piano .mode-thumb{box-shadow:0 2px 10px #57c7ff4d,inset 0 1px 0 #ffffff4d}
+
+  /* ---- 状态：左下角一行小字 ---- */
+  .free-stage-hit{bottom:var(--stage-bottom);left:var(--stage-left);gap:6px;height:24px;padding:0 10px;border-color:var(--ph-line);
+    background:#0e0b16b3;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#d6d0e6;font-size:var(--ph-fs-meta);white-space:nowrap}
+  .free-stage-hit::before{width:5px;height:5px;box-shadow:0 0 6px #65e1b1}
+  .free-stage-view.piano-mode .free-stage-hit::before{box-shadow:0 0 6px #57c7ff}
+
+  /* ---- 鼓上的名字：小胶囊，前面一个鼓的颜色点；进场时等镜头落座再出来（guide.js .seat-intro） ---- */
+  .free-kit.has3d .drum-pad{min-height:0;height:24px;padding:0 9px 0 19px;gap:0;border:1px solid color-mix(in srgb,var(--pad-color) 48%,transparent);border-radius:999px;
+    background:radial-gradient(circle at 10px 50%,var(--pad-color) 0 2.8px,transparent 3.4px),#0d0a15cc;box-shadow:0 3px 10px #0008;
+    transition:opacity .25s ease,background-color .12s,box-shadow .12s}
+  .free-kit.has3d .drum-pad::before{font:600 11.5px/1 var(--font);letter-spacing:.03em;color:#f6f3fc}
+  .free-kit.has3d .drum-pad::after{content:"";position:absolute;inset:-6px}
+  .free-kit.has3d .drum-pad.hit{background-color:color-mix(in srgb,var(--pad-color) 36%,#0d0a15);box-shadow:0 0 14px var(--pad-color)}
+  .free-kit.seat-intro .drum-pad{opacity:0;pointer-events:none;transition:none}
+
+  /* 3D 还在加载：只有一行小字（稍等一下才出来）；平面的鼓区 / 琴键要等加载不了或太慢（guide.js / piano-3d.js 加 .no3d）才露出 */
+  .free-kit:not(.has3d):not(.no3d) > :is(.drum-pad,.piano-key){visibility:hidden}
+  .free-kit .free-kit-status{top:calc(var(--stage-top) + var(--ph-ctl) + 24px);font-size:var(--ph-fs-meta);animation:ph-free-late .3s ease .8s both}
+  @keyframes ph-free-late{from{opacity:0;visibility:hidden}}
+
+  /* ---- 鼓 ⇄ 琴（app.js switchFreeMode）：先是和电脑上一样的八道彩条（颜色、先后、方向和中间的卡片都一样）扫过来盖住舞台；
+     新乐器在条后面画好第一帧，条再照原来的方向退开（.warp-out：最早和电脑上同时，最晚点下后 1.2 秒），镜头随之转进座位
+     （guide.js / piano-3d.js reveal）。条后面的旧乐器不发亮、不模糊（手机上画布一模糊就卡），也没有白光一闪 ---- */
+  .free-stage-view.warp .mode-warp[data-to] i{animation:warp-in .27s cubic-bezier(.7,0,.25,1) calc(var(--d,0) * 1ms) both}
+  .free-stage-view.warp.warp-out .mode-warp[data-to="piano"] i{animation:warp-out-up .34s cubic-bezier(.6,0,.2,1) calc(var(--d,0) * 1ms) both}
+  .free-stage-view.warp.warp-out .mode-warp[data-to="drum"] i{animation:warp-out-down .34s cubic-bezier(.6,0,.2,1) calc(var(--d,0) * 1ms) both}
+  .free-stage-view.warp .mode-warp::after{animation:none}
+  /* 中间的卡片照电脑上的时间进来、走开（piano.css warp-emblem），不跟着条换动画：换了的话，换的时候卡片会有几帧画不出来，后面的彩条亮一下 */
+  .free-kit.entering,.free-stage-view.warp .free-kit:not(.entering){animation:none}
+
+  /* ---- 琴键下的数字：键帽上已经印着 1–7 和 Do Re Mi，手机上不再挂一排胶囊（按键直接点 3D 琴键）。
+     按钮还在：读屏照样读，用键盘移到哪个键，哪个键下面就出现一个小胶囊 ---- */
+  .free-piano.has3d > .piano-key{min-width:28px;height:22px;padding:0 8px;gap:0;justify-content:center;border-color:color-mix(in srgb,var(--pad-color) 55%,transparent);
+    background:#0d0a15cc;box-shadow:0 3px 10px #0008;opacity:0;pointer-events:none}
+  .free-piano.has3d > .piano-key:focus-visible{opacity:1}
+  .free-piano.has3d > .piano-key b{font-size:12px}
+
+  /* ---- 演奏设置：右边一块玻璃面板，在按钮下面，只在面板里滚动 ---- */
+  /* 从屏幕底边升起的一块：下面贴边，滚出去的内容直接走出屏幕，不会被卡在半行 */
+  .free-stage-panel{top:calc(var(--stage-top) + var(--ph-ctl) + 8px);right:var(--stage-right);bottom:0;width:min(340px,48vw);padding:0 12px max(12px,env(safe-area-inset-bottom));
+    border:1px solid var(--ph-line-hi);border-bottom:0;border-radius:var(--ph-r-card) var(--ph-r-card) 0 0;background:#120f1af0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 18px 50px #000a}
+  /* 标题的底边 10px 是渐隐的：滚到下面的内容慢慢淡出，不是被一刀切掉；没滚动时什么也不盖 */
+  .free-panel-heading{margin:0 -12px;padding:8px 12px 10px;background:linear-gradient(#120f1a calc(100% - 10px),#120f1a00)}
+  .free-panel-heading h2{font-size:var(--ph-fs-title)}
+  .free-stage-panel-close{position:relative;width:28px;height:28px;min-height:0;padding:0;border-color:var(--ph-line-hi);background:#ffffff0d}
+  .free-stage-panel-close::after{content:"";position:absolute;inset:-5px}
+  .free-stage-panel-close .icon{width:14px;height:14px}
+  /* 面板里的东西：小一号的卡片和控件；按钮看着 28–32px，手指按得到 36px 以上 */
+  .free-panel-tools{gap:6px;margin-bottom:8px}
+  .free-panel-tools :is(.connection-pill,.btn,.avatar){min-height:0;min-width:0;height:var(--ph-ctl-sm);padding:0 11px;gap:6px;border-radius:var(--ph-r-ctl);font-size:var(--ph-fs-meta)}
+  .free-panel-tools .btn{flex:none}
+  .free-panel-tools .btn .icon{width:14px;height:14px}
+  .free-panel-tools .avatar{display:grid;width:auto;min-width:var(--ph-ctl-sm)}
+  .free-stage-panel .free-controls{gap:var(--ph-gap)}
+  .free-stage-panel #full-track-player:not(:empty){margin-bottom:var(--ph-gap)}
+  .free-stage-panel :is(.control-card,.ft-player){padding:10px 12px;border:1px solid var(--ph-line);border-radius:12px;background:var(--ph-surface)}
+  .free-stage-panel .control-card h3{margin:0 0 6px;font-size:var(--ph-fs-body);font-weight:700}
+  .free-stage-panel .control-card .section-head{margin-bottom:2px!important}
+  .free-stage-panel :is(.control-card select,.ft-select select){min-height:0;height:var(--ph-ctl);padding:0 10px;border-radius:9px;font-size:12px}
+  .free-stage-panel .range-label{margin:8px 0 0}
+  .free-stage-panel .range-label :is(label,output){font-size:var(--ph-fs-meta)}
+  .free-stage-panel .control-card .range-label[style]{margin-top:8px!important}
+  .free-stage-panel input[type=range]{min-height:30px;margin:0}
+  .free-stage-panel .strengths{gap:6px}
+  .free-stage-panel .strengths button{position:relative;min-height:0;height:var(--ph-ctl-sm);padding:0 6px;border-radius:var(--ph-r-ctl);font-size:12px}
+  .free-stage-panel .meter{height:4px;margin:10px 0 4px}
+  .free-stage-panel .hint{margin:0;font-size:var(--ph-fs-tag)}
+  .free-stage-panel .icon-btn{position:relative;min-width:0;min-height:0;width:var(--ph-ctl-sm);height:var(--ph-ctl-sm);border-radius:50%}
+  .free-stage-panel .icon-btn .icon{width:14px;height:14px}
+  .free-stage-panel .record-controls{gap:8px}
+  .free-stage-panel .record-controls .btn{position:relative;min-height:0;height:var(--ph-ctl);padding:0 12px;border-radius:var(--ph-r-ctl);font-size:12px}
+  .free-stage-panel .record-time{margin:6px 0 0;font-size:var(--ph-fs-meta)}
+  .free-stage-panel .room-hint{margin-top:10px;font-size:var(--ph-fs-tag);line-height:1.5}
+  .free-stage-panel .room-credit{margin-top:6px;font-size:10px;line-height:1.5}
+  .free-stage-panel :is(.strengths button,.icon-btn,.record-controls .btn,.ft-transport .btn)::after{content:"";position:absolute;inset:-4px}
+  /* 整曲跟打：选歌一行，播放 / 从头 和进度一行，音量一行 */
+  .free-stage-panel .ft-player-heading{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:6px}
+  .free-stage-panel .ft-player-heading h2{display:none}   /* 下拉框里已经是歌名 */
+  .free-stage-panel .ft-kicker{font-size:var(--ph-fs-tag);letter-spacing:.06em}
+  .free-stage-panel .ft-select{width:100%;flex:none}
+  .free-stage-panel .ft-player-main{grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center}
+  .free-stage-panel .ft-transport{gap:6px}
+  .free-stage-panel .ft-transport .btn{position:relative;flex:none;min-height:0;min-width:0;height:var(--ph-ctl);padding:0 12px;border-radius:var(--ph-r-ctl);font-size:12px}
+  .free-stage-panel .ft-player input[type=range]{min-height:24px}
+  .free-stage-panel .ft-times{font-size:10px}
+  .free-stage-panel .ft-volume{grid-column:1/-1;display:flex;align-items:center;gap:10px;max-width:none}
+  .free-stage-panel .ft-volume>div{flex:none;gap:8px;font-size:var(--ph-fs-meta)}
+  .free-stage-panel .ft-volume input{flex:1;min-width:0}
+  /* 折行只在标点和空格处、两行一样长：「点击播放音乐，用鼓面或键盘 / A S D F · H J K L 自由跟打。」，最后一行不会只剩「打。」 */
+  .free-stage-panel .ft-player-status{margin:4px 0;min-height:0;font-size:var(--ph-fs-meta);line-height:1.5;word-break:keep-all;overflow-wrap:break-word;text-wrap:balance}
+  .free-stage-panel .ft-player-bottom{flex-direction:column;align-items:flex-start;gap:2px;padding-top:6px;border-color:var(--ph-line)}
+  .free-stage-panel .ft-credits{gap:0 8px;font-size:10.5px;line-height:1.5}
+  .free-stage-panel .ft-credits a{min-height:28px}
+  .free-stage-panel .ft-guided-link{min-height:32px;font-size:12px}
+}
+/* 减少动态效果：开关不滑，只留淡入淡出（guide.js 也不转镜头） */
+@media (max-height:500px) and (min-width:571px) and (prefers-reduced-motion:reduce){
+  .mode-thumb{transition:none}
+}

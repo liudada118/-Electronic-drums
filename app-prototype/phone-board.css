@@ -1,0 +1,372 @@
+/* 手机横屏版的排行榜（phone-board.js 的 boardHTML 和 leaderboard.js 画出的页面）。
+   与 phone-ui.css 同一条媒体查询，加载在它之后；平板、电脑和手机竖屏不受影响。尺寸用 phone-ui.css 的设计尺寸（--ph-*）。
+   一屏：最上面一条「我的名次」，下面一行选歌、选榜和筛选，再下面左边领奖台、右边 4 名以后的名次（在自己的框里滚）。
+   phone-landscape.css 里旧的排行榜规则（.lb-head … .lb-guest-copy p）在这里都被盖掉了。 */
+@media (max-height:500px) and (min-width:571px){
+  .ph-shell{
+    --ph-lb-thumb:#8b5cf63d;        /* 分段开关选中的那一格：淡紫底 + 细边 */
+    --ph-lb-thumb-line:#a78bfa5c;
+    --ph-lb-down:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --ph-lb-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  }
+
+  /* ---- 框架：页面本身不滚 ---- */
+  .ph-shell .page:has(>.ph-board){display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+  .ph-board{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .ph-board #leaderboard-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .ph-board #leaderboard-page>.lb{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:var(--ph-gap)}
+  .ph-shell .lb .icon{width:15px;height:15px}
+  .ph-shell .lb-head,.ph-shell .lb-board-head,.ph-shell .lb-offlist{display:none}   /* 规则在顶栏的 ⓘ 里；榜外的名次在「我的名次」里 */
+  /* 圈子在它自己的一页（顶栏的「圈子」）；排行榜这一页没有圈子 */
+  .ph-board:not(.ph-circles) .lb-circles,.ph-board:not(.ph-circles)>.ph-circles-head{display:none}
+  .ph-circles #leaderboard-page>.lb>:not(.lb-circles):not(dialog):not([data-lb-live]){display:none}
+
+  /* ---- 顶栏里的这一段：ⓘ · 结算倒计时 · 圈子 ---- */
+  .ph-reset{margin-left:auto;font-size:var(--ph-fs-meta);color:var(--muted);white-space:nowrap}
+  .ph-reset b{margin:0 1px;color:var(--text);font:700 12.5px/1 "Outfit",var(--font);font-variant-numeric:tabular-nums}
+  .ph-tool{position:relative;flex:none;display:flex;align-items:center;gap:6px;height:var(--ph-ctl);min-height:0;padding:0 13px 0 11px;border-radius:var(--ph-r-ctl);
+    background:var(--ph-surface);border:1px solid var(--ph-line-hi);color:var(--muted);font-size:12.5px;font-weight:650;white-space:nowrap;transition:background-color .18s,border-color .18s,color .18s}
+  .ph-tool::after{content:"";position:absolute;inset:-4px -2px}   /* 手指按得到的范围 */
+  .ph-tool .icon{width:15px;height:15px}
+  .ph-tool.active{background:var(--ph-lb-thumb);border-color:var(--ph-lb-thumb-line);color:#fff}
+  .ph-reset+.ph-tool{margin-left:4px}
+  .ph-reset+.top-actions,.ph-tool+.top-actions{margin-left:10px}
+
+  /* ---- 我的名次：一条。名次 | 两行字（差几分 / 细节） | 去冲榜；底边一条细线是离上一名还有多远 ---- */
+  .ph-shell .lb>[data-lb-region="me"]{flex:none}
+  .ph-shell .lb>[data-lb-region="me"]:empty{display:none}
+  .ph-shell .lb-standing{display:flex;align-items:center;gap:12px;height:44px;padding:0 8px 0 14px;border-radius:var(--ph-r-card);
+    border:1px solid #34e0a12e;background:linear-gradient(90deg,#34e0a114,#ffffff06 42%,#ffffff04)}
+  .ph-shell .lb-standing::before{background:radial-gradient(28% 150% at 0% 50%,#34e0a11c,transparent 70%)}
+  .ph-shell .lb-standing-board{flex:none;display:flex;align-items:baseline;gap:6px;min-width:0;padding:0 12px 0 0;border:0;border-right:1px solid var(--ph-line)}
+  .ph-shell .lb-standing-label{margin:0;color:var(--muted);font-size:var(--ph-fs-meta);white-space:nowrap}
+  .ph-shell .lb-standing-rank{gap:3px}
+  .ph-shell .lb-standing-rank b{font-size:21px}
+  .ph-shell .lb-standing-rank span{font-size:var(--ph-fs-meta)}
+  .ph-shell .lb-standing-body{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1px}
+  .ph-shell .lb-standing-line{margin:0;font-size:var(--ph-fs-body);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .lb-standing-meta{margin:0;color:var(--subtle);font-size:var(--ph-fs-meta);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .lb-standing .lb-progress{position:absolute;left:14px;right:14px;bottom:0;max-width:none;height:2px;margin:0;border-radius:2px;background:#ffffff0d}
+  .ph-shell .lb-standing .lb-progress i{opacity:.8}
+  /* 没参加全站榜：第二行是去「我的账号」的链接 */
+  .ph-shell .lb-standing-body:has(.lb-link) .lb-standing-meta{display:none}
+  .ph-shell .lb-standing .lb-link{position:relative;align-self:flex-start;max-width:100%;min-height:0;margin:0;padding:0;color:var(--lilac);font-size:var(--ph-fs-meta);line-height:1.35;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:underline;text-decoration-color:#a78bfa66;text-underline-offset:2px}
+  .ph-shell .lb-standing .lb-standing-go{position:relative;flex:none;display:inline-flex;align-items:center;gap:5px;width:auto;height:var(--ph-ctl-sm);min-height:0;padding:0 13px 0 11px;font-size:12.5px;box-shadow:0 4px 14px #ff5e9c33}
+  .ph-shell .lb-standing-go .icon{width:14px;height:14px}
+  .ph-shell .lb-standing-go::after{content:"";position:absolute;inset:-5px -4px}
+
+  /* ---- 一行：♪ 选歌 ▾ · ⊕ 选榜 ▾ ……… 本周榜|总榜 · 基础|进阶 · 0.75×|1×|1.25× ----
+     右边三组开关总是整宽（max-content），放不下时是左边两枚胶囊变窄、名字省略，开关不会被挤出屏幕 */
+  .ph-shell .lb>.lb-board:not(.lb-guest):not(.lb-empty){flex:1 1 auto;min-height:0;container:lb-board / inline-size;display:grid;
+    grid-template-columns:minmax(0,max-content) minmax(0,max-content) minmax(0,1fr) max-content;grid-template-rows:var(--ph-ctl-sm) minmax(0,1fr);column-gap:6px;row-gap:var(--ph-gap);
+    padding:0;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
+  .ph-shell .lb-board::before{display:none}
+  .ph-shell .lb-board>.lb-songs,.ph-shell .lb-board>.lb-scopes{grid-row:1;display:flex;align-items:center;min-width:0;margin:0;padding:0;border:0;overflow:visible;-webkit-mask-image:none;mask-image:none}
+  .ph-shell .lb-board>.lb-songs{grid-column:1}
+  .ph-shell .lb-board>.lb-scopes{grid-column:2}
+  .ph-shell .lb-board>.lb-controls{grid-column:4;grid-row:1;display:flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;min-width:0}
+  .ph-shell .lb-controls>[data-lb-region]{display:contents}
+  /* 歌和榜：只摆出选中的那一个，一枚带 ▾ 的小胶囊；点开是选择面板（phone-board.js） */
+  .ph-shell .lb-songs .lb-song:not(.active),.ph-shell .lb-scopes .lb-chip:not(.active){display:none}
+  .ph-shell .lb-songs:not(:has(.active)) .lb-song:first-child,.ph-shell .lb-scopes:not(:has(.active)) .lb-chip:first-child{display:inline-flex}
+  .ph-shell .lb-songs .lb-song,.ph-shell .lb-scopes .lb-chip{position:relative;flex:0 1 auto;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;
+    height:var(--ph-ctl-sm);min-height:0;margin:0;padding:0 27px 0 10px;border-radius:var(--ph-r-ctl);border:1px solid var(--ph-line-hi);
+    background:var(--ph-surface-hi);box-shadow:none;color:var(--text);font-size:12.5px;font-weight:700;line-height:1;white-space:nowrap;
+    transition:background-color .18s,border-color .18s}
+  .ph-shell .lb-songs .lb-song{display:block;max-width:16em;line-height:26px;overflow:hidden;text-overflow:ellipsis;padding-left:29px;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9b8ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l11-2v13'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='17' cy='16' r='3'/%3E%3C/svg%3E") 10px 50%/14px no-repeat,var(--ph-surface-hi)}
+  .ph-shell .lb-scopes .lb-chip .icon{width:14px;height:14px;color:#c9b8ff}
+  .ph-shell .lb-scopes .lb-chip span{min-width:0;max-width:12em;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .lb-scopes .lb-chip small{display:none}
+  .ph-shell .lb-songs .lb-song::after,.ph-shell .lb-scopes .lb-chip::after{content:"";position:absolute;right:9px;top:50%;width:11px;height:11px;margin-top:-5.5px;
+    background:currentColor;opacity:.5;-webkit-mask:var(--ph-lb-down) center/contain no-repeat;mask:var(--ph-lb-down) center/contain no-repeat;transition:transform .2s}
+  .ph-shell .lb-board>.lb-songs::after,.ph-shell .lb-board>.lb-scopes::after{content:"";position:absolute;inset:-5px -3px}   /* 手指按得到的范围（整条都算） */
+  .ph-shell .lb-board>.lb-songs,.ph-shell .lb-board>.lb-scopes{position:relative;isolation:isolate}
+  .ph-shell .lb-board>.lb-songs>*,.ph-shell .lb-board>.lb-scopes>*{z-index:1}
+  .ph-shell .lb-songs .lb-song[aria-expanded="true"],.ph-shell .lb-scopes .lb-chip[aria-expanded="true"]{background-color:#8b5cf62e;border-color:#a78bfa73}
+  .ph-shell .lb-songs .lb-song[aria-expanded="true"]::after,.ph-shell .lb-scopes .lb-chip[aria-expanded="true"]::after{transform:rotate(180deg)}
+  /* 分段开关：细边轨道，选中的一格是淡紫的 */
+  .ph-shell .lb-controls .lb-periods,.ph-shell .lb-controls .lb-filter-group{flex:none;display:flex;align-items:stretch;gap:2px;width:auto;height:var(--ph-ctl-sm);
+    padding:2px;border-radius:var(--ph-r-ctl);border:1px solid var(--ph-line);background:#ffffff06}
+  .ph-shell .lb-controls .lb-filter-label{display:none}
+  .ph-shell .lb-controls .lb-periods button,.ph-shell .lb-controls .lb-filter-group button{position:relative;flex:none;min-width:34px;min-height:0;height:auto;padding:0 9px;
+    border:0;border-radius:var(--ph-r-ctl);background:none;color:var(--muted);font-size:12px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;transition:background-color .18s,color .18s}
+  .ph-shell .lb-controls .lb-periods button::after,.ph-shell .lb-controls .lb-filter-group button::after{content:"";position:absolute;inset:-7px 0}
+  .ph-shell .lb-controls .lb-periods button.active,.ph-shell .lb-controls .lb-filter-group button.active{background:var(--ph-lb-thumb);color:#fff;font-weight:700;box-shadow:inset 0 0 0 1px var(--ph-lb-thumb-line)}
+  /* 740–767 宽：分段开关每格窄 2px，整曲的歌名和五个字的圈子名能一起放下 */
+  @container lb-board (max-width:700px){
+    .ph-shell .lb-controls .lb-periods button,.ph-shell .lb-controls .lb-filter-group button{padding:0 8px}
+  }
+  /* 窄屏（640–667 宽）：分段开关和两枚胶囊都收紧一点，常见的歌名和圈子名仍完整，再长的才省略 */
+  @container lb-board (max-width:600px){
+    .ph-shell .lb-controls .lb-periods button,.ph-shell .lb-controls .lb-filter-group button{padding:0 6px;font-size:11.5px}
+    .ph-shell .lb-board>.lb-controls{gap:3px}
+    .ph-shell .lb-songs .lb-song,.ph-shell .lb-scopes .lb-chip{font-size:12px}
+    .ph-shell .lb-songs .lb-song{padding:0 23px 0 27px;background-position:9px 50%,0 0}
+    .ph-shell .lb-scopes .lb-chip{gap:4px;padding:0 23px 0 9px}
+    .ph-shell .lb-songs .lb-song::after,.ph-shell .lb-scopes .lb-chip::after{right:8px}
+  }
+  @container lb-board (max-width:520px){
+    .ph-shell .lb-scopes .lb-chip span{max-width:6em}
+  }
+
+  /* ---- 领奖台（左）和名次（右）：两边上下都对齐 ---- */
+  .ph-shell .lb-board>[data-lb-region="board"]{grid-column:1 / -1;grid-row:2;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);
+    grid-template-rows:minmax(0,1fr);column-gap:12px}
+  .ph-shell [data-lb-region="board"]>.lb-podium{grid-column:1;grid-row:1;margin:0 0 var(--ph-gap)}
+  /* 只有前三名：领奖台占满一行，三个座位在中间，不拉宽 */
+  .ph-shell [data-lb-region="board"]:not(:has(>.lb-list,>.lb-empty-stage,>.lb-board-invite,>.lb-loading))>.lb-podium{grid-column:1 / -1;
+    grid-template-columns:minmax(0,150px) minmax(0,172px) minmax(0,150px);justify-content:center;column-gap:12px}
+
+  /* 领奖台：一张卡，台子从卡片底边升起，三个座位按名次高低排开。大小随卡片高度（cqh）变，皇冠不会顶出卡片 */
+  .ph-shell .lb-podium,.ph-shell .lb-guest .lb-podium{container-type:size;align-self:stretch;min-height:0;width:auto;padding:6px 12px 0;
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr) minmax(0,1fr);align-items:end;gap:0 8px;overflow:hidden;
+    border-radius:var(--ph-r-card);border:1px solid var(--ph-line);
+    background:radial-gradient(55% 60% at 50% 24%,#8b5cf62b,transparent 72%),radial-gradient(80% 45% at 50% 108%,#ff5e9c17,transparent 72%),var(--ph-surface)}
+  .ph-shell .lb-seat{justify-content:flex-end;min-width:0}
+  .ph-shell .lb-crown-wrap{height:clamp(12px,9cqh,22px);margin-bottom:-2px}
+  .ph-shell .lb-seat-1 .lb-crown-wrap{height:clamp(15px,12cqh,30px)}
+  .ph-shell .lb-crown{width:auto;height:100%;aspect-ratio:76 / 62}
+  .ph-shell .lb-seat-1 .lb-crown{width:auto;height:100%;filter:drop-shadow(0 0 8px #ff5e9c80) drop-shadow(0 2px 4px #0009)}
+  .ph-shell .lb-halo{padding:2px}
+  .ph-shell .lb-seat-1 .lb-halo{padding:2.5px}
+  .ph-shell .lb-seat-1 .lb-halo::after{inset:-9px}
+  .ph-shell .lb-seat .lb-avatar{width:clamp(28px,19cqh,50px);height:clamp(28px,19cqh,50px);border-width:2px;font-size:clamp(12px,8cqh,19px)}
+  .ph-shell .lb-seat-1 .lb-avatar{width:clamp(34px,24cqh,62px);height:clamp(34px,24cqh,62px);font-size:clamp(14px,10cqh,24px)}
+  .ph-shell .lb-seat.vacant .lb-avatar .icon{width:45%;height:45%}
+  .ph-shell .lb-seat-name{max-width:100%;margin-top:4px;font-size:clamp(11px,7cqh,13px);line-height:1.3}
+  .ph-shell .lb-seat-1 .lb-seat-name{font-size:clamp(11.5px,7.5cqh,14px)}
+  .ph-shell .lb-seat-score{max-width:100%;color:var(--subtle);font-size:var(--ph-fs-tag);line-height:1.35;white-space:nowrap}
+  .ph-shell .lb-seat-score b{margin-right:2px;font:800 clamp(13px,8.5cqh,18px)/1.15 "Outfit",var(--font)}
+  .ph-shell .lb-seat-1 .lb-seat-score b{font-size:clamp(14px,10cqh,22px)}
+  .ph-shell .lb-pedestal{align-items:center;margin-top:5px;padding:0;border-radius:10px 10px 0 0;font:900 clamp(13px,8cqh,20px)/1 "Outfit",var(--font);color:#ffffffc2}
+  .ph-shell .lb-seat-1 .lb-pedestal{height:30cqh;font-size:clamp(16px,11cqh,26px)}
+  .ph-shell .lb-seat-2 .lb-pedestal{height:21cqh}
+  .ph-shell .lb-seat-3 .lb-pedestal{height:14cqh}
+  .ph-shell .lb-name em,.ph-shell .lb-seat-name em{margin-left:5px;padding:1px 6px;font-size:10px}
+
+  /* 名次：和领奖台一样高，在自己的框里滚；底边淡出说明下面还有 */
+  .ph-shell [data-lb-region="board"]>.lb-list{grid-column:2;grid-row:1;min-height:0;margin:0;padding:0 0 22px;gap:3px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent)}
+  .ph-shell .lb-list::-webkit-scrollbar{display:none}
+  /* 名次：没有底色，只有行与行之间的细线（像参考里的歌单）；我这一行是淡薄荷的一条 */
+  .ph-shell .lb-list .lb-row{flex:none;grid-template-columns:22px 24px minmax(0,1fr) auto;gap:8px;min-height:34px;padding:0 12px 0 6px;border-radius:9px;
+    border:0;background:none;font-size:var(--ph-fs-body)}
+  .ph-shell .lb-list .lb-row+.lb-row{position:relative}
+  .ph-shell .lb-list .lb-row+.lb-row::before{content:"";position:absolute;left:6px;right:12px;top:-1.5px;height:1px;background:var(--ph-line)}
+  .ph-shell .lb-list .lb-row:active{background:#ffffff08}
+  .ph-shell .lb-list .lb-row.me{border:1px solid #34e0a147;background:linear-gradient(90deg,#34e0a11c,#ffffff05 70%)}
+  .ph-shell .lb-list .lb-row.me::before{display:none}
+  .ph-shell .lb-list .lb-meter{display:none}
+  .ph-shell .lb-list .lb-rank{font:800 12px/1 "Outfit",var(--font)}
+  .ph-shell .lb-list .lb-avatar.small{width:24px;height:24px;font-size:11px}
+  .ph-shell .lb-list .lb-name{font-size:var(--ph-fs-body)}
+  .ph-shell .lb-list .lb-score{font-size:14px}
+  .ph-shell .lb-new{padding:1px 6px;font-size:10px}
+
+  /* 没人上榜 / 领奖台还有空位：右边一张安静的卡，和领奖台一样高 */
+  .ph-shell [data-lb-region="board"]>.lb-empty-stage,.ph-shell [data-lb-region="board"]>.lb-board-invite{grid-column:2;grid-row:1;align-self:stretch;min-height:0;margin:0 0 var(--ph-gap);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px 16px;text-align:center;
+    border-radius:var(--ph-r-card);border:1px dashed #a78bfa3d;background:radial-gradient(60% 55% at 50% 38%,#8b5cf61a,transparent 75%),#ffffff04}
+  .ph-shell .lb-empty-stage::before{display:none}
+  .ph-shell .lb-empty-mark,.ph-shell .lb-invite-crown{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:0 0 6px;border-radius:50%;color:var(--lilac);
+    background:radial-gradient(circle,#8b5cf63d,#8b5cf608 72%);box-shadow:0 0 24px #8b5cf62b}
+  .ph-shell .lb-empty-mark .lb-crown,.ph-shell .lb-invite-crown .lb-crown{width:26px;height:21px}
+  .ph-shell .lb-empty-stage h3{max-width:100%;margin:0;font-size:var(--ph-fs-title);line-height:1.4}
+  .ph-shell .lb-empty-stage p,.ph-shell .lb-board-invite p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+  .ph-shell .lb-board-invite div{flex:none}
+  .ph-shell .lb-board-invite strong{font-size:var(--ph-fs-title);line-height:1.4}
+  .ph-shell .lb-empty-actions{gap:8px;margin-top:8px}
+  .ph-shell .lb-empty-actions:empty{display:none}
+  .ph-shell .lb-empty-actions .btn{min-height:0;height:var(--ph-ctl-sm);padding:0 12px;font-size:12px}
+  .ph-shell .lb-empty-actions .lb-notice{margin:0}
+  /* 没加载出来 */
+  .ph-shell [data-lb-region="board"]>.lb-empty{grid-column:1 / -1;grid-row:1;margin:0 0 var(--ph-gap);justify-content:center;gap:10px;padding:16px;
+    border-radius:var(--ph-r-card);border:1px solid var(--ph-line);background:var(--ph-surface);font-size:var(--ph-fs-body)}
+  .ph-shell .lb-empty .btn{min-height:0;height:var(--ph-ctl);padding:0 16px;font-size:12.5px}
+  /* 正在加载：右边先放几条空行 */
+  .ph-shell [data-lb-region="board"]:has(>.lb-loading)::after{content:"";grid-column:2;grid-row:1;margin:0 0 var(--ph-gap);border-radius:10px;opacity:.55;
+    background:repeating-linear-gradient(180deg,#ffffff09 0 34px,transparent 34px 37px);-webkit-mask-image:linear-gradient(180deg,#000 40%,transparent);mask-image:linear-gradient(180deg,#000 40%,transparent)}
+
+  /* ---- 选歌 / 选榜：点胶囊，在领奖台和名次的位置上展开一块（phone-board.js），榜先让开 ---- */
+  .ph-shell .lb-board>.ph-lb-pick{grid-column:1 / -1;grid-row:2;position:absolute;inset:0 0 var(--ph-gap);z-index:3;width:auto;height:auto;max-width:none;max-height:none;
+    margin:0;padding:8px 10px 10px 14px;flex-direction:column;gap:6px;overflow:visible;border-radius:var(--ph-r-card);border:1px solid var(--ph-line-hi);color:var(--text);
+    background:radial-gradient(70% 90% at 50% 0%,#8b5cf61a,transparent 70%),var(--ph-surface);animation:ph-lb-in .2s ease-out}
+  .ph-shell .lb-board>.ph-lb-pick[open]{display:flex}
+  .ph-shell .lb-board:has(>.ph-lb-pick[open])>[data-lb-region="board"]{visibility:hidden}
+  /* 选榜（全站榜 · 我的圈子 · 加入 / 新建圈子）通常只有一行：面板和内容一样高，下面的榜淡下去、按不到（点一下收起面板）；
+     圈子多了，面板最高到榜的底边，选项在自己里面滚。面板是实底的，压在榜上不透 */
+  .ph-shell .lb-board>#ph-lb-pick-scopes{bottom:auto;max-height:calc(100% - var(--ph-gap));box-shadow:0 14px 32px #000000b3;
+    background:radial-gradient(70% 90% at 50% 0%,#8b5cf61a,transparent 70%),var(--ph-surface),#110f1d}
+  .ph-shell .lb-board>[data-lb-region="board"]{transition:opacity .2s}
+  .ph-shell .lb-board:has(>#ph-lb-pick-scopes[open])>[data-lb-region="board"]{visibility:visible;opacity:.3;pointer-events:none}
+  .ph-lb-pick-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;height:var(--ph-ctl-sm)}
+  .ph-lb-pick-head strong{font-size:var(--ph-fs-body);font-weight:700;color:var(--muted);letter-spacing:.5px}
+  .ph-lb-pick-x{position:relative;flex:none;display:grid;place-items:center;width:var(--ph-ctl-sm);height:var(--ph-ctl-sm);padding:0;border-radius:50%;background:none;border:1px solid var(--ph-line);color:var(--muted)}
+  .ph-lb-pick-x::after{content:"";position:absolute;inset:-5px}
+  .ph-lb-pick-x .icon{width:14px;height:14px}
+  .ph-lb-pick-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));grid-auto-rows:36px;gap:6px;align-content:start;
+    margin-right:4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+  .ph-lb-pick-grid::-webkit-scrollbar{display:none}
+  .ph-lb-opt{position:relative;display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 10px 0 6px;border-radius:10px;border:1px solid var(--ph-line);
+    background:#ffffff05;color:var(--muted);font-size:var(--ph-fs-body);font-weight:600;text-align:left;white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s}
+  .ph-lb-opt:active{background:#ffffff0f}
+  .ph-lb-opt img{flex:none;width:26px;height:26px;border-radius:7px;object-fit:cover}
+  .ph-lb-opt>.icon{flex:none;width:15px;height:15px;margin-left:4px;color:#c9b8ff}
+  .ph-lb-opt span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .ph-lb-opt em{flex:none;padding:2px 5px;border-radius:5px;background:#57c7ff1f;color:#9fdcff;font-size:var(--ph-fs-tag);font-style:normal;font-weight:650;line-height:1}
+  .ph-lb-opt small{flex:none;margin-left:auto;color:var(--subtle);font-size:var(--ph-fs-tag);font-weight:500}
+  .ph-lb-opt:focus-visible{outline:1.5px solid #a78bfa99;outline-offset:-3px}
+  .ph-lb-opt.on{padding-right:28px;background:var(--ph-lb-thumb);border-color:var(--ph-lb-thumb-line);color:#fff}
+  .ph-lb-opt.on::after{content:"";position:absolute;right:9px;top:50%;width:13px;height:13px;margin-top:-6.5px;background:var(--mint);
+    -webkit-mask:var(--ph-lb-check) center/contain no-repeat;mask:var(--ph-lb-check) center/contain no-repeat}
+  .ph-lb-opt.extra{border-style:dashed;border-color:var(--ph-line-hi);background:none}
+  .ph-lb-opt.extra>.icon{color:var(--muted)}
+  @keyframes ph-lb-in{from{opacity:0;transform:translateY(-6px)}}
+
+  /* ---- 游客：左边锁着的领奖台，右边一张「登录后参加排行榜」 ---- */
+  .ph-shell .lb>.lb-guest{flex:1 1 auto;min-height:0;margin:0 0 var(--ph-gap);padding:0;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr);gap:12px;align-items:stretch}
+  .ph-shell .lb-guest .lb-podium{grid-column:1;grid-row:1;margin:0}
+  .ph-shell .lb-guest .lb-seat-score{display:none}
+  .ph-shell .lb-guest .lb-seat:not(.lb-seat-1) .lb-seat-name{display:none}   /* 「登录后上榜」只在中间写一次，两边只有锁 */
+  .ph-shell .lb-guest-copy{grid-column:2;grid-row:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px 22px;text-align:center;
+    border-radius:var(--ph-r-card);border:1px solid var(--ph-line);background:radial-gradient(70% 55% at 50% 20%,#ff5e9c12,transparent 72%),var(--ph-surface)}
+  .ph-shell .lb-guest-copy::before{content:"";flex:none;width:40px;height:40px;margin-bottom:4px;border-radius:50%;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffb4a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3'/%3E%3C/svg%3E") center/20px no-repeat,radial-gradient(circle,#ff6b5730,#ff5e9c0a 72%)}
+  .ph-shell .lb-guest-copy h2{margin:0;font-size:15px;line-height:1.35}
+  /* 只在标点处折行、各行差不多长：最后一行不会只剩「上。」 */
+  .ph-shell .lb-guest-copy p{display:block;max-width:26em;margin:0;color:var(--muted);font-size:12px;line-height:1.6;word-break:keep-all;overflow-wrap:break-word;text-wrap:balance}
+  .ph-shell .lb-guest-copy .btn{position:relative;display:inline-flex;align-items:center;gap:6px;margin-top:6px;min-height:0;height:var(--ph-ctl);padding:0 18px;font-size:13px}
+  .ph-shell .lb-guest-copy .btn .icon{width:15px;height:15px}
+  .ph-shell .lb-guest-copy .btn::after{content:"";position:absolute;inset:-3px}
+  /* 矮屏（约 320 高，状态栏还在）：说明收短一点、奖项牌小一点，两行仍放得下 */
+  @media (max-height:340px){
+    .ph-shell .lb-guest-copy{padding:10px 18px}
+    .ph-shell .lb-guest-copy::before{width:34px;height:34px;margin-bottom:2px;background-size:17px}
+    .ph-shell .lb-guest-copy p{font-size:11.5px;line-height:1.55}
+  }
+  /* 没接账号服务 */
+  .ph-shell .lb>.lb-board.lb-empty{flex:1 1 auto;margin:0 0 var(--ph-gap);justify-content:center;border-radius:var(--ph-r-card);border:1px solid var(--ph-line);background:var(--ph-surface);font-size:var(--ph-fs-body)}
+
+  /* ---- 圈子（顶栏的「圈子」）：两张一样高的卡，我的圈子 · 发现圈子；放不下时整块在自己的框里滚 ---- */
+  .ph-circles .lb-circles{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(min-content,1fr);gap:12px;align-items:stretch;align-content:start;
+    margin:0;padding:0 0 var(--ph-gap);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+  .ph-circles .lb-circles::-webkit-scrollbar{display:none}
+  .ph-circles .lb-circles>[data-lb-region]{display:flex;flex-direction:column;min-height:0}
+  .ph-circles .lb-col{flex:1 1 auto;min-height:0;padding:12px 14px;border-radius:var(--ph-r-card);border:1px solid var(--ph-line);background:var(--ph-surface)}
+  .ph-circles .lb-card-head{align-items:center;margin-bottom:8px}
+  .ph-circles .lb-card-head h2{gap:7px;font-size:var(--ph-fs-title)}
+  .ph-circles .lb-card-head h2 .icon{color:#c9b8ff}
+  .ph-circles .lb-card-head span{font-size:var(--ph-fs-meta)}
+  .ph-circles .lb-muted{font-size:12px;line-height:1.55}
+  /* 圈子多了，两张卡一起往下长，整页（这一块）在自己的框里滚；卡片里的列表不再单独滚，按钮不会被切掉一半 */
+  .ph-circles [data-lb-fit]{flex:0 0 auto;min-height:0;max-height:none!important;overflow:visible;padding-right:0}
+  .ph-circles [data-lb-fit]::-webkit-scrollbar{display:none}
+  .ph-circles [data-lb-fit].has-end{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent)}
+  .ph-circles [data-lb-fit].has-start{-webkit-mask-image:linear-gradient(180deg,transparent,#000 18px);mask-image:linear-gradient(180deg,transparent,#000 18px)}
+  .ph-circles [data-lb-fit].has-start.has-end{-webkit-mask-image:linear-gradient(180deg,transparent,#000 18px,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(180deg,transparent,#000 18px,#000 calc(100% - 18px),transparent)}
+  .ph-circles .lb-col>:not([data-lb-fit]){flex:none}
+  .ph-circles .lb-circle-list{gap:4px}
+  .ph-circles .lb-circle-row{gap:6px}
+  .ph-circles .lb-circle-pick{min-height:44px;gap:10px;padding:6px 10px;border-radius:10px}
+  .ph-circles .lb-circle-pick .lb-avatar.small{width:28px;height:28px}
+  .ph-circles .lb-circle-row-copy strong{font-size:var(--ph-fs-body)}
+  .ph-circles .lb-circle-row-copy small{font-size:var(--ph-fs-tag)}
+  .ph-circles .lb-circle-detail{position:relative;width:36px;height:36px;border-radius:50%;background:none;border-color:var(--ph-line-hi)}
+  .ph-circles .lb-circle-detail::after{content:"";position:absolute;inset:-4px -2px}
+  .ph-circles .lb-open-join{position:relative;min-height:0;height:var(--ph-ctl);margin-top:10px;padding:0 14px;border-radius:var(--ph-r-ctl);font-size:12.5px}
+  .ph-circles .lb-circle-list{margin-bottom:10px}
+  .ph-circles .lb-open-join.quiet{margin-top:0;border-color:var(--ph-line-hi);color:var(--muted)}   /* 紧跟在列表下面 */
+  /* 圈子少：卡片下面的空处放一句安静的提示（图标 + 一行字），不留一个大空洞。一个圈子时总有；两个圈子只在高一点的屏上（≥380）有；再多就没有 */
+  .ph-circles .lb-mycircles:has(.lb-circle-list>li:only-child):not(:has(.lb-notice))::after{content:"用邀请码拉家人、同学进圈"}
+  @media (min-height:380px){.ph-circles .lb-mycircles:has(.lb-circle-list>li:nth-child(2):last-child):not(:has(.lb-notice))::after{content:"用邀请码拉家人、同学进圈"}}
+  .ph-circles .lb-mycircles::after{flex:none;margin:auto 0;padding-top:44px;
+    color:var(--subtle);font-size:var(--ph-fs-meta);line-height:1.4;text-align:center;white-space:nowrap;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9b8ff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M19 8v6M22 11h-6'/%3E%3C/svg%3E") 50% 9px/17px no-repeat,
+      radial-gradient(circle at 50% 18px,#8b5cf633 0 17px,#8b5cf600 18px) no-repeat}
+  .ph-circles .lb-open-join::after{content:"";position:absolute;inset:-3px 0}
+  .ph-circles .lb-open-join .icon{width:14px;height:14px}
+  /* 一个圈子都还没有：说明和按钮落在卡片的中间，底下不留一大块空 */
+  .ph-circles .lb-col.empty .lb-muted{margin-top:auto}
+  .ph-circles .lb-col.empty .lb-open-join{margin-bottom:auto}
+  .ph-circles .lb-rec-list{gap:8px;margin:8px 0 10px;padding:0}
+  .ph-circles .lb-rec-card{padding:10px 12px;border-radius:12px}
+  .ph-circles .lb-rec-head .lb-avatar.small{width:30px;height:30px}
+  .ph-circles .lb-rec-copy h3{font-size:var(--ph-fs-title)}
+  .ph-circles .lb-rec-copy p{gap:6px;margin-top:3px;font-size:var(--ph-fs-meta)}
+  .ph-circles .lb-rec-copy .lb-circle-badge{padding:1px 7px;font-size:var(--ph-fs-tag)}
+  .ph-circles .lb-circle-badge .icon{width:12px;height:12px}
+  .ph-circles .lb-rec-actions{gap:8px;margin-top:10px}
+  .ph-circles .lb-rec-actions .btn{position:relative;min-height:0;height:var(--ph-ctl);padding:0 12px;font-size:12.5px}
+  .ph-circles .lb-rec-actions .btn::after{content:"";position:absolute;inset:-3px 0}
+  .ph-circles .lb-rec-foot{gap:6px;margin-top:auto;padding-top:10px;font-size:var(--ph-fs-meta);line-height:1.55}
+  .ph-circles .lb-rec-foot .icon{width:13px;height:13px;margin-top:2px}
+  .ph-circles .lb-notice{margin-top:8px;padding:7px 10px}
+  .ph-circles .lb-again{min-height:32px}
+
+  /* ---- 圈子的对话框：从右边滑出来的一整条，从屏幕顶到屏幕底，内容多时在自己里面滚 ---- */
+  .ph-shell .lb-dialog{inset:0 0 0 auto;margin:0 0 0 auto;width:min(420px,calc(100% - 72px));max-width:none;height:100%;max-height:none}
+  .ph-shell .lb-dialog-card{height:100%;max-height:none;padding:14px 16px 16px;border-width:0 0 0 1px;border-radius:18px 0 0 18px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+    animation:ph-lb-sheet .24s cubic-bezier(.22,1,.36,1)}
+  .ph-shell .lb-dialog-card::-webkit-scrollbar{display:none}
+  .ph-shell .lb-dialog-close{right:12px;top:12px;width:32px;height:32px}
+  .ph-shell .lb-dialog-close::after{content:"";position:absolute;inset:-4px;border-radius:50%}
+  .ph-shell .lb-dialog-close .icon{width:15px;height:15px}
+  .ph-shell .lb-dialog-close:focus-visible{outline:1.5px solid #a78bfa99;outline-offset:2px}
+  .ph-shell .lb-dialog-head{margin:0 40px 10px 0}
+  .ph-shell .lb-dialog-head h2{gap:7px;margin-top:4px;font-size:16px;line-height:1.35}
+  .ph-shell .lb-dialog-head h2 .icon{color:#c9b8ff}
+  .ph-shell .lb-dialog-head p{margin-top:3px;font-size:12px;line-height:1.55}
+  .ph-shell .lb-dialog .lb-circle-badge{padding:2px 8px;font-size:var(--ph-fs-tag)}
+  .ph-shell .lb-dialog .lb-circle-badge .icon{width:12px;height:12px}
+  .ph-shell .lb-dialog .lb-form{margin-top:12px}
+  .ph-shell .lb-form label>span:first-child{margin-bottom:5px;font-size:12px}
+  .ph-shell .lb-inline{gap:8px}
+  .ph-shell .lb-inline input{min-height:0;height:36px;padding:0 12px;border-radius:10px;font-size:13px}
+  .ph-shell .lb-inline .btn{min-height:0;height:36px;padding:0 16px;font-size:13px}
+  .ph-shell .lb-dialog .lb-muted{font-size:12px;line-height:1.55}
+  .ph-shell .lb-circle-settings{gap:8px;margin:0 0 10px;padding:10px 12px;border-radius:12px;border-color:var(--ph-line);background:#ffffff05}
+  .ph-shell .lb-settings-label{font-size:12px}
+  .ph-shell .lb-circle-settings .lb-filter-group{height:var(--ph-ctl-sm);padding:2px;gap:2px;border-radius:var(--ph-r-ctl);border-color:var(--ph-line);background:#ffffff06}
+  .ph-shell .lb-circle-settings .lb-filter-group button{position:relative;min-height:0;height:auto;padding:0 12px;border-radius:var(--ph-r-ctl);font-size:12px}
+  .ph-shell .lb-circle-settings .lb-filter-group button::after{content:"";position:absolute;inset:-6px 0}
+  .ph-shell .lb-circle-settings .lb-filter-group button.active{background:var(--ph-lb-thumb);color:#fff;box-shadow:inset 0 0 0 1px var(--ph-lb-thumb-line)}
+  .ph-shell .lb-cap input{min-height:0;height:32px;width:76px;padding:0 10px;border-radius:9px}
+  .ph-shell .lb-circle-settings .btn{min-height:0;height:var(--ph-ctl);padding:0 16px;font-size:12.5px}
+  .ph-shell .lb-invite{gap:10px;margin-bottom:6px;padding:9px 12px;border-radius:12px}
+  .ph-shell .lb-invite small{font-size:var(--ph-fs-tag)}
+  .ph-shell .lb-invite strong{font-size:17px;letter-spacing:1px}
+  .ph-shell .lb-invite .btn{min-height:0;height:var(--ph-ctl);padding:0 12px;font-size:12.5px}
+  .ph-shell .lb-members{max-height:none;overflow:visible;gap:3px;margin-top:10px}
+  .ph-shell .lb-members li{gap:8px;padding:5px 8px;border-radius:9px}
+  .ph-shell .lb-members .lb-avatar.small{width:24px;height:24px;font-size:11px}
+  .ph-shell .lb-member-name{font-size:var(--ph-fs-body)}
+  .ph-shell .lb-kick,.ph-shell .lb-quit,.ph-shell .lb-again{min-height:32px;font-size:12px}
+  .ph-shell .lb-dialog .lb-quit{margin-top:10px}
+  .ph-shell .lb-confirm{margin-top:10px;padding:10px 12px}
+  .ph-shell .lb-confirm p{margin-bottom:8px;line-height:1.55}
+  .ph-shell .lb-confirm .btn{min-height:0;height:var(--ph-ctl);font-size:12.5px}
+  .ph-shell .lb-notice{margin-top:10px;padding:7px 10px;font-size:12px}
+  @keyframes ph-lb-sheet{from{transform:translateX(28px);opacity:0}}
+
+  /* 矮屏（约 320 高）：圈子的两张卡收紧一点，两张卡仍一屏放下，不用滚 */
+  @media (max-height:340px){
+    .ph-circles .lb-col{padding:9px 12px}
+    .ph-circles .lb-card-head{margin-bottom:6px}
+    .ph-circles .lb-circle-pick{min-height:40px}
+    .ph-circles .lb-circle-list{margin-bottom:8px}
+    .ph-circles .lb-open-join{margin-top:8px}
+    .ph-circles .lb-rec-list{margin:5px 0 6px}
+    .ph-circles .lb-rec-card{padding:8px 11px}
+    .ph-circles .lb-rec-actions{margin-top:8px}
+    .ph-circles .lb-rec-foot{margin-top:auto;padding-top:8px;line-height:1.45}
+    .ph-circles .lb-muted{line-height:1.45}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    .ph-shell .lb-dialog-card,.ph-shell .lb-board>.ph-lb-pick{animation:none}
+    .ph-tool,.ph-lb-opt,.ph-shell .lb-songs .lb-song,.ph-shell .lb-scopes .lb-chip,.ph-shell .lb-songs .lb-song::after,.ph-shell .lb-scopes .lb-chip::after,.ph-shell .lb-board>[data-lb-region="board"]{transition:none}
+  }
+}

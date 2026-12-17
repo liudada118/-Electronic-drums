@@ -278,7 +278,7 @@
       <span class="row-genre">${esc(s.genre)}</span><div class="row-content"><span class="catalog-badge ready">可跟练</span><small>${s.bpm} BPM · ${s.bars} 小节 · ${pianoKeyRange(s)}</small></div><div class="row-actions"><button class="btn" data-piano-song="${esc(s.id)}">${icon('play')}弹这首</button></div></article>`).join('');
   const pianoFiltered=()=>{
     const query=state.query.trim().toLowerCase();
-    return pianoSongs.filter(s=>(state.filter==='全部'||s.genre===state.filter)&&`${s.title} ${s.origin} ${s.genre}`.toLowerCase().includes(query));
+    return pianoSongs.filter(s=>(state.filter==='全部'||(state.filter==='已收藏'?state.favorites.includes(s.id):s.genre===state.filter))&&`${s.title} ${s.origin} ${s.genre}`.toLowerCase().includes(query));
   };
   function refreshPianoCatalog(){
     if(phoneOn()){Phone.refreshList();return;}
@@ -315,11 +315,12 @@
   // The mode switch of free play, in place: the light sweep, then the other stage. The music, the metronome and a
   // recording keep going; the drum guide only comes back with the drums on its own first visit (guide: false from
   // the switch, whose entrance is the drums striking one after another).
-  let modeWarping=false;
+  let modeWarping=false,modeRoll=null;
   function switchFreeMode(mode,from,quiet=false){
     const next=mode==='piano'?'piano':'drum';
     if(state.page!=='free'||modeWarping||next===state.freeMode)return;
     modeWarping=true;
+    modeRoll?.();   // 手机横屏: a roll still waiting for the last switch's drums is dropped
     state.freeMode=next;
     announceInstrument();   // the sensor turns to the other side straight away, not after the sweep
     stopReplay();
@@ -335,8 +336,11 @@
       emblem.style.setProperty('--ox',`${Math.round(r.left+r.width/2-innerWidth/2)}px`);
       emblem.style.setProperty('--oy',`${Math.round(r.top+r.height/2-innerHeight/2)}px`);
     }
+    // 手机横屏: the other instrument comes up behind the bars and waits there on the first frame of its way in (guide.js /
+    // piano-3d.js mount opts.hold); curtain.drawn() hears when that frame is on screen. Set up below.
+    const curtain=phoneOn()&&!quiet&&!reducedMotion()?{up:false,seen:false,roll:null,drawn:null}:null;
     const settle=()=>{
-      modeWarping=false;
+      if(!curtain)modeWarping=false;   // 手机横屏: a switch is taken again once the bars have gone
       if(state.page!=='free')return;
       const stage=$('.free-stage-view');
       stage?.classList.toggle('piano-mode',piano);
@@ -347,23 +351,58 @@
       const tone=$('#free-tone-card');if(tone)tone.innerHTML=toneCardHTML();
       const hint=$('#free-hint');if(hint)hint.innerHTML=freeHintHTML();
       const last=$('#last-pad');if(last)last.textContent=piano?'按下第一个琴键':'等待你的第一下';
-      const back=$('.free-back');if(back){back.innerHTML=`${icon('back')}返回${piano?'钢琴':'曲库'}`;back.dataset.nav=piano?'piano':'library';}
+      // 手机横屏: no page of the piano's own there (page 'piano' draws the desktop library), so ← goes to 曲库 either way
+      const back=$('.free-back'),home=piano&&!phoneOn();if(back){back.innerHTML=`${icon('back')}返回${home?'钢琴':'曲库'}`;back.dataset.nav=home?'piano':'library';}
       const guide=$('.free-guide');if(guide){guide.innerHTML=`${icon(piano?'piano':'drums')}${piano?'琴键引导':'鼓位引导'}`;guide.dataset.guide=piano?'piano':'drum';}
       for(const b of $$('[data-mode]')){const on=b.dataset.mode===next;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
       const brand=$('.free-stage-brand');if(brand)brand.innerHTML=`JQTempo<span class="sr-only"> ${piano?'钢琴':'自由演奏'}</span>`;
-      $('#free-piano, #free-kit')?.classList.toggle('entering',!quiet&&!reducedMotion());
-      if(piano){window.BeatFreeKit?.unmount();mountPianoKit();}
-      else{window.BeatPianoKit?.unmount();mountFreeKit(!quiet);}
+      $('#free-piano, #free-kit')?.classList.toggle('entering',!quiet&&!reducedMotion()&&!phoneOn());
+      if(piano){window.BeatFreeKit?.unmount();mountPianoKit(true,false,curtain);}
+      else{window.BeatPianoKit?.unmount();mountFreeKit(!quiet,curtain);}
       syncFree();
       if(quiet)return;
       if(reducedMotion()){toast(piano?'已切换到钢琴':'已切换到架子鼓');return;}
       // The entrance is heard and seen together: the keys run up as they rise out of the piano (piano-3d.js), the
       // eight drums answer one after another on the kit.
-      if(audio.ready){const at=audio.now;if(piano)pianoKeys.forEach((k,i)=>audio.piano(k.midi,.55,at+.6+i*.075));else padInfo.forEach((p,i)=>audio.hit(p.id,.66,at+.12+i*.075));}
-      if(!piano)padInfo.forEach((p,i)=>setTimeout(()=>{if(state.page==='free'&&state.freeMode==='drum'&&!window.BeatGuide?.isOpen)window.BeatFreeKit?.show(p.id,.75);},120+i*75));
+      const roll=()=>{
+        if(state.page!=='free'||state.freeMode!==next)return;
+        if(audio.ready){const at=audio.now;if(piano)pianoKeys.forEach((k,i)=>audio.piano(k.midi,.55,at+.6+i*.075));else padInfo.forEach((p,i)=>audio.hit(p.id,.66,at+.12+i*.075));}
+        if(!piano)padInfo.forEach((p,i)=>setTimeout(()=>{if(state.page==='free'&&state.freeMode==='drum'&&!window.BeatGuide?.isOpen)window.BeatFreeKit?.show(p.id,.75);},120+i*75));
+      };
+      // 手机横屏: the drums answer once the camera has come round the kit and settled on the stool (guide.js); the keys
+      // run up with the piano's way in, as the bars go (lift below).
+      if(phoneOn()&&!piano){const go=(play)=>{modeRoll=null;clearTimeout(late);removeEventListener('beatlab:free-kit-seated',go);if(play!==false&&!window.BeatGuide?.isOpen)roll();},late=setTimeout(go,3200);modeRoll=()=>go(false);addEventListener('beatlab:free-kit-seated',go);}
+      else if(curtain)curtain.roll=roll;
+      else roll();
     };
     if(quiet||reducedMotion()){settle();return;}
     root?.classList.remove('warp');void root?.offsetWidth;root?.classList.add('warp');
+    // 手机横屏: the bars stay over the stage until the new instrument has drawn the first frame of its way in behind them,
+    // at the earliest when they go on other screens (560 ms after the tap), at the latest 1.2 s after it, drawn or not
+    // (the stage's dark backdrop shows until it is). As the first bars go (phone-free.css .warp-out) its camera turns
+    // into the seat (reveal), a few frames after them, so the turn's quick start shows through the first gaps instead of
+    // passing under the bars. No light flash and no blur on the 3D canvas there.
+    if(curtain){
+      const at=performance.now();
+      let turned=false;
+      const turn=()=>{
+        turned=true;
+        if(state.page!=='free'||state.freeMode!==next)return;
+        (piano?window.BeatPianoKit:window.BeatFreeKit)?.reveal?.();
+        if(curtain.seen||$('#free-piano.no3d'))curtain.roll?.();   // no 3D keyboard: the keys are heard all the same
+      };
+      const lift=()=>{
+        if(curtain.up)return;
+        curtain.up=true;clearTimeout(cap);
+        if(state.page==='free'&&state.freeMode===next){$('.free-stage-view')?.classList.add('warp-out');setTimeout(turn,80);}
+        setTimeout(()=>{$('.free-stage-view')?.classList.remove('warp','warp-out');modeWarping=false;},640);
+      };
+      const cap=setTimeout(lift,1200);
+      // drawn after the bars had to go: its way in starts as it is drawn, and the keys run up with it
+      curtain.drawn=()=>{curtain.seen=true;if(turned)curtain.roll?.();else if(!curtain.up)setTimeout(lift,Math.max(0,at+560-performance.now()));};
+      setTimeout(settle,430);
+      return;
+    }
     setTimeout(settle,430);
     setTimeout(()=>{$('.free-stage-view')?.classList.remove('warp');$('#free-piano, #free-kit')?.classList.remove('entering');},1200);
   }
@@ -411,9 +450,10 @@
     (open ? panel.querySelector('.free-stage-panel-close') : toggle).focus({preventScroll:true});
   }
   // guide: false when the drums come back by the mode switch, which plays its own entrance instead of the guide.
-  function mountFreeKit(guide=true){
+  // curtain (手机横屏, switchFreeMode): the kit comes up behind the bars and its way in waits for them to go.
+  function mountFreeKit(guide=true,curtain=null){
     if(state.page!=='free'||state.freeMode!=='drum')return;
-    window.BeatFreeKit?.mount($('#free-kit'),strikeFromPointer);
+    window.BeatFreeKit?.mount($('#free-kit'),strikeFromPointer,curtain?{hold:true,drawn:()=>curtain.drawn?.()}:undefined);
     if(guide && window.BeatGuide && (guideRequested || !hasSeenFreeGuide())){
       const track=window.BeatFullTracks?.getState();
       if(track && (!track.paused || track.loading))trackAfterGuide=track.trackId;
@@ -422,9 +462,10 @@
   }
   // guide: false when the keyboard comes back from its own guide. While the 琴键引导 is open it has the keyboard.
   // handoff: it comes back from the guide as it is, one scene, the camera gliding to the page's shot (piano-3d.js).
-  function mountPianoKit(guide=true,handoff=false){
+  // curtain: as mountFreeKit's.
+  function mountPianoKit(guide=true,handoff=false,curtain=null){
     if(state.page!=='free'||state.freeMode!=='piano'||window.BeatPianoGuide?.isOpen)return;
-    window.BeatPianoKit?.mount($('#free-piano'),strikeFromPointer,{handoff});
+    window.BeatPianoKit?.mount($('#free-piano'),strikeFromPointer,curtain?{handoff,hold:true,drawn:()=>curtain.drawn?.()}:{handoff});
     if(guide&&window.BeatPianoGuide&&!hasSeenFreePianoGuide())openFreePianoGuide();
   }
   // The piano side's 琴键引导: the drums' 鼓位引导 for the eight keys (piano-guide.js). Like the drums' it stops

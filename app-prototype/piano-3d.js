@@ -26,6 +26,11 @@
   const PITCH = 0.164, KEY_W = 0.152, KEY_L = 0.6, KEY_H = 0.06, KEY_Y = 0.8;
   const keyX = (i) => (i - 3.5) * PITCH;
   const BLACK_AFTER = [0, 1, 3, 4, 5];
+  // 手机横屏 (the query of phone-landscape.css): the free page seats the player at the keyboard, the eight keys across the
+  // screen (seatShot). STAGE: the stage's colour (phone-free.css), drawn behind the piano so no frame shows anything else.
+  const land = () => innerWidth >= 571 && innerHeight <= 500;
+  const SEAT = { eye: [0, 1.62, 1.42], look: [0, 0.76, -0.04] };
+  const STAGE = 0x07060e;
 
   const S = {
     root: null, onStrike: null, buttons: [], status: null, resize: null,
@@ -33,6 +38,9 @@
     // frameBox(): the part of the canvas the keyboard is framed in (the 琴键引导 puts its mat beside it), and the
     // box it is moving from. The canvas itself keeps its size: resizing a WebGL canvas blanks it until the next draw.
     box: null, boxFrom: null, boxAt: -1e9, boxMs: 650, lender: null,
+    // 手机横屏, a mode switch (app.js mount opts): hold, the way in waits behind the stage's colour bars until reveal();
+    // drawn, told once the first frame is on screen; turn, the way in is the turn into the seat (turnShot), while turning.
+    hold: false, drawn: null, turn: false, turning: false,
   };
   let K = null;          // the scene while it is loaded; false when it cannot be
   let loading = null;
@@ -260,6 +268,7 @@
       if (!K) return;
       K.ready = false;
       S.root?.classList.remove('has3d');
+      flat();
       if (S.status) S.status.textContent = '3D 钢琴暂时不可用，可以继续用下方八个琴键演奏。';
     });
     canvas.addEventListener('webglcontextrestored', () => {
@@ -275,6 +284,7 @@
     let T, RoundedBox = null, OrbitControls = null, RoomEnvironment = null;
     try { T = await import('three'); } catch (_) {
       K = false;
+      flat();
       if (S.status) S.status.textContent = '3D 钢琴没有加载出来（需要联网），可以用下方八个琴键演奏。';
       return;
     }
@@ -283,12 +293,18 @@
     try { ({ RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')); } catch (_) { RoomEnvironment = null; }
     try { build(T, RoundedBox, OrbitControls, RoomEnvironment); } catch (_) {
       K = false;
+      flat();
       if (S.status) S.status.textContent = '这台设备没能启动 3D 画面，可以用下方八个琴键演奏。';
       return;
     }
     if (S.root) activate();
     else release();
   }
+
+  // The free page on a phone held sideways (not the 琴键引导's stage).
+  const seated = () => !!S.root && S.root.id === 'free-piano' && land();
+  // 手机横屏: no 3D keyboard here (yet): the page's flat keys show (phone-free.css .no3d)
+  const flat = () => { if (S.root && land()) S.root.classList.add('no3d'); };
 
   // ---------- framing ----------
   // The keyboard fills the width that is free between the bars of the page; a phone held upright looks
@@ -311,9 +327,13 @@
   }
 
   function frame(now = performance.now()) {
+    if (seated()) { seatFrame(now); return; }
+    S.turn = S.turning = false;   // turned upright on the way in: the usual entrance goes on
     const T = K.THREE, w = S.width, h = S.height;
     const portrait = w < h;   // the screen, not the box: a phone keeps looking from above, without a jump
-    const b = currentBox(now), bw = Math.max(1, b.width), bh = Math.max(1, b.height), top = b.padTop, bottom = b.padBottom;
+    // 手机横屏: a glide that begins on the free page's seat (a handoff to the 琴键引导) starts from that shot
+    const glide = !!(S.boxFrom && S.boxFrom.shot) && now < S.boxAt + S.boxMs;
+    const b = glide ? (S.box || fullBox()) : currentBox(now), bw = Math.max(1, b.width), bh = Math.max(1, b.height), top = b.padTop, bottom = b.padBottom;
     K.camera.aspect = bw / bh;
     K.camera.fov = portrait ? 44 : 34;
     const dir = (portrait ? new T.Vector3(0, 1.35, 1) : new T.Vector3(0, 0.78, 1)).normalize();
@@ -328,6 +348,143 @@
     // The camera frames the keyboard as if the canvas were the box, and draws the whole canvas around it.
     K.camera.setViewOffset(bw, bh, -b.left, -b.top + (bottom - top) / 2, w, h);
     place(now);
+    if (glide) applyShot(mixShot(S.boxFrom.shot, shotNow(), reduced.matches ? 1 : ease((now - S.boxAt) / S.boxMs)));
+  }
+
+  // ---------- 手机横屏: the seat ----------
+  // A shot: where the camera is (target, dir, distance) and how the canvas sees it: s, the tangent of one pixel, and
+  // (cx, cy), the pixel the camera looks through. Any framing here is one, so two of them blend smoothly.
+  function shotNow() {
+    const c = K.camera, v = c.view && c.view.enabled ? c.view : null, target = K.view ? K.view.target.clone() : new K.THREE.Vector3();
+    const rel = c.position.clone().sub(target), fullW = v ? v.fullWidth : S.width, fullH = v ? v.fullHeight : S.height;
+    return { target, dir: rel.clone().normalize(), distance: rel.length(), s: 2 * Math.tan(c.fov * Math.PI / 360) / c.zoom / fullH,
+      cx: fullW / 2 - (v ? v.offsetX : 0), cy: fullH / 2 - (v ? v.offsetY : 0) };
+  }
+
+  function mixShot(a, b, k) {
+    const mix = (x, y) => x + (y - x) * k;
+    return { target: a.target.clone().lerp(b.target, k), dir: a.dir.clone().lerp(b.dir, k).normalize(), distance: mix(a.distance, b.distance),
+      s: a.s * Math.pow(b.s / a.s, k), cx: mix(a.cx, b.cx), cy: mix(a.cy, b.cy) };
+  }
+
+  function applyShot(shot) {
+    const w = S.width, h = S.height;
+    K.view = { target: shot.target, dir: shot.dir, distance: shot.distance };
+    K.camera.position.copy(shot.target).addScaledVector(shot.dir, shot.distance);
+    K.camera.lookAt(shot.target);
+    K.camera.aspect = w / h;
+    K.camera.fov = 360 / Math.PI * Math.atan(shot.s * h / 2);
+    K.camera.setViewOffset(w, h, w / 2 - shot.cx, h / 2 - shot.cy, w, h);
+    K.camera.updateProjectionMatrix();
+    K.camera.updateMatrixWorld();
+  }
+
+  // The box framing of frame() as a shot, for a glide from the 琴键引导 to the seat.
+  function boxShot(b) {
+    const T = K.THREE, bw = Math.max(1, b.width), bh = Math.max(1, b.height), top = b.padTop, bottom = b.padBottom;
+    const fov = 34, aspect = bw / bh, tan = Math.tan(fov * Math.PI / 360);
+    const half = (8 * PITCH + 0.36) / 2;
+    const distance = Math.max(half / (tan * aspect * (bw - 24) / bw) + 0.45, 0.42 / (tan * (bh - top - bottom) / bh) + 0.3, 1.6);
+    return { target: new T.Vector3(0, KEY_Y - 0.02, -0.02), dir: new T.Vector3(0, 0.78, 1).normalize(), distance,
+      s: 2 * tan / bh, cx: bw / 2 + b.left, cy: bh / 2 + b.top - (bottom - top) / 2 };
+  }
+
+  // The player's seat: the camera stays put; its zoom and the pixel it looks through are the largest that put the eight
+  // keys and the case on the screen, every name under its key, and nothing under the buttons or the status line.
+  function seatShot() {
+    const T = K.THREE, w = S.width, h = S.height;
+    const eye = new T.Vector3().fromArray(SEAT.eye), look = new T.Vector3().fromArray(SEAT.look);
+    const view = new T.Matrix4().lookAt(eye, look, new T.Vector3(0, 1, 0)).setPosition(eye).invert();
+    const tan = (x, y, z) => { const q = new T.Vector3(x, y, z).applyMatrix4(view); return [q.x / -q.z, q.y / q.z]; };
+    const origin = S.root.getBoundingClientRect(), stage = S.root.parentElement;
+    const boxes = [...stage.querySelectorAll('.free-stage-bar :is(.free-back,.mode-switch,.free-stage-actions), .free-stage-hit')]
+      .filter((el) => el.offsetWidth).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { l: r.left - origin.left - 4, r: r.right - origin.left + 4, t: r.top - origin.top - 4, b: r.bottom - origin.top + 4, up: r.top + r.height / 2 < h / 2 };
+      });
+    // the names under the keys, while they are shown (phone-free.css hides them: the keys carry their numbers)
+    const names = S.buttons.filter((el) => el.offsetWidth && getComputedStyle(el).opacity !== '0');
+    const chip = names.reduce((m, el) => [Math.max(m[0], el.offsetWidth), Math.max(m[1], el.offsetHeight)], [24, 18]);
+    const edge = 8, wide = (8 * PITCH + 0.2) / 2;
+    // Every point that has to fit: its tangents and the box round it in pixels (l, r to the sides, t above, b below).
+    const pts = [];
+    const add = (x, y, z, l = 0, r = 0, t = 0, bt = 0) => { const [u, v] = tan(x, y, z); pts.push({ u, v, l, r, t, b: bt }); };
+    for (const x of [-wide, -wide / 2, 0, wide / 2, wide]) add(x, KEY_Y + 0.14, -0.49);   // the back panel's top
+    for (const x of [-wide, wide]) { add(x, KEY_Y - 0.125, 0.35); add(x, KEY_Y + 0.067, 0.35); }   // the case's front corners
+    KEYS.forEach((k, i) => (names.length ? add(keyX(i), KEY_Y - 0.08, 0.39, chip[0] / 2, chip[0] / 2, 0, chip[1] + 2) : add(keyX(i), KEY_Y - 0.03, 0.39)));
+    for (const q of pts) Object.assign(q, { x0: q.l + edge, x1: w - q.r - edge, y0: q.t + edge, y1: h - q.b - edge });
+    const scale = (t, lo, hi) => {
+      let F = Infinity;
+      for (const a of pts) for (const c of pts) if (c[t] > a[t] + 1e-6) F = Math.min(F, (c[hi] - a[lo]) / (c[t] - a[t]));
+      return F;
+    };
+    const centre = (t, lo, hi, F) => {
+      let from = -Infinity, to = Infinity;
+      for (const q of pts) { from = Math.max(from, q[lo] - F * q[t]); to = Math.min(to, q[hi] - F * q[t]); }
+      return (from + to) / 2;
+    };
+    let F = 0, cx = 0, cy = 0;
+    for (let pass = 0; pass < 6; pass += 1) {
+      F = Math.min(scale('u', 'x0', 'x1'), scale('v', 'y0', 'y1'));
+      cx = centre('u', 'x0', 'x1', F); cy = centre('v', 'y0', 'y1', F);
+      let moved = false;
+      for (const q of pts) {
+        const x = cx + F * q.u, y = cy + F * q.v;
+        for (const o of boxes) {
+          if (x + q.r <= o.l || x - q.l >= o.r) continue;
+          if (o.up && y - q.t < o.b && q.y0 < o.b + q.t) { q.y0 = o.b + q.t; moved = true; }
+          if (!o.up && y + q.b > o.t && q.y1 > o.t - q.b) { q.y1 = o.t - q.b; moved = true; }
+        }
+      }
+      if (!moved) break;
+    }
+    const rel = eye.clone().sub(look);
+    return { target: look, dir: rel.clone().normalize(), distance: rel.length(), s: 1 / F, cx, cy };
+  }
+
+  function seatFrame(now) {
+    let shot = seatShot();
+    if (S.boxFrom && now < S.boxAt + S.boxMs) {
+      const k = reduced.matches ? 1 : ease((now - S.boxAt) / S.boxMs);
+      shot = mixShot(S.boxFrom.shot || boxShot(S.boxFrom), shot, k);
+    }
+    // after the bars of a mode switch: the turn into the seat instead of the entrance of place()
+    if (S.turn) {
+      const k = reduced.matches ? 1 : clamp((now - S.introAt) / TURN_MS, 0, 1);
+      if (k < 1) shot = turnShot(shot, k);
+      S.turning = k < 1;
+    }
+    K.view = { target: shot.target, dir: shot.dir, distance: shot.distance };
+    K.scene.fog.near = shot.distance + 1.2;
+    K.scene.fog.far = shot.distance + 6;
+    K.camera.aspect = S.width / S.height;
+    K.camera.fov = 360 / Math.PI * Math.atan(shot.s * S.height / 2);
+    K.camera.setViewOffset(S.width, S.height, S.width / 2 - shot.cx, S.height / 2 - shot.cy, S.width, S.height);
+    if (!S.turn) { place(now); return; }
+    K.camera.position.copy(shot.target).addScaledVector(shot.dir, shot.distance);
+    K.camera.lookAt(shot.target);
+    K.camera.updateProjectionMatrix();
+    K.camera.updateMatrixWorld();
+  }
+
+  // 手机横屏, after the bars of a mode switch (app.js): the camera swings round from the low keys' side, higher and further
+  // out, and settles on the seat, fast at first and gently at the end, while the keys rise; the drums come round their
+  // kit the same way (guide.js seatIntroPose). The bars go left to right, so does the camera. k: 0 the start, 1 the seat.
+  const TURN_MS = 1350;
+  function turnShot(to, k) {
+    const T = K.THREE, s = Math.pow(1 - k, 3), w = S.width, h = S.height;
+    const az = Math.atan2(to.dir.x, to.dir.z) - 1.05 * s, el = Math.asin(clamp(to.dir.y, -1, 1)) + 0.3 * s;
+    return {
+      target: to.target, dir: new T.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)),
+      distance: to.distance * (1 + 0.6 * s), s: to.s * (1 + 0.25 * s),
+      cx: to.cx + (w / 2 - to.cx) * s, cy: to.cy + (h / 2 - to.cy) * s,
+    };
+  }
+
+  // 手机横屏: the free page draws on the stage's own colour; anywhere else the canvas stays clear, as before.
+  function look() {
+    const seat = seated();
+    K.renderer.setClearColor(seat ? STAGE : 0x000000, seat ? 1 : 0);
   }
 
   // The entrance: the camera comes down from higher and further away while the keys rise.
@@ -350,6 +507,7 @@
     if (!w || !h || (w === S.width && h === S.height)) return;
     S.width = w; S.height = h;
     K.renderer.setSize(w, h, false);
+    look();
     frame();
     cancelAnimationFrame(S.raf);   // setSize clears the canvas: repaint before the browser shows it
     draw(performance.now());
@@ -360,13 +518,21 @@
   // padBottom}). The scene goes on from there: no entrance, the camera glides from that box to this root's.
   function activate(from = null) {
     if (!S.root) return;
-    if (K === false) return;
-    if (!K) { if (!loading) loading = load().finally(() => { loading = null; }); return; }
+    if (K === false) { flat(); return; }
+    if (!K) {
+      if (!loading) loading = load().finally(() => { loading = null; });
+      // 手机横屏 keeps the flat keys hidden while the keyboard loads, unless that takes long
+      const root = S.root;
+      if (land()) setTimeout(() => { if (S.root === root && !root.classList.contains('has3d')) flat(); }, 6000);
+      return;
+    }
     if (!K.ready) return;
     if (K.canvas.parentElement !== S.root) S.root.prepend(K.canvas);
     S.status.textContent = '';
+    S.root.classList.remove('no3d');
     S.root.classList.add('has3d');
-    S.root.classList.toggle('handoff', !!from);   // piano.css: no fade-in for a canvas that was on screen already
+    // piano.css: no fade-in for a canvas that was on screen already, or that comes up behind the bars of a switch
+    S.root.classList.toggle('handoff', !!from || S.hold);
     S.width = 0;
     if (from) {
       S.box = null;
@@ -383,9 +549,19 @@
     if (!S.raf) S.raf = requestAnimationFrame(draw);
   }
 
+  // Held (behind the bars of a mode switch): the first frame of the way in, keys down, until reveal() (Infinity keeps
+  // every step of it at its start).
   function intro() {
-    S.introAt = performance.now();
-    kick(reduced.matches ? 120 : 2100);
+    S.introAt = S.hold ? Infinity : performance.now();
+    S.turning = S.turn;
+    kick(reduced.matches ? 120 : S.hold ? 0 : 2100);
+  }
+
+  // 手机横屏: the bars of a mode switch go (app.js): the way in starts now, or as soon as the keyboard is drawn
+  function reveal() {
+    if (!S.hold) return;
+    S.hold = false;
+    if (S.introAt === Infinity && S.root && K && K.ready) intro();
   }
 
   function update(now) {
@@ -438,8 +614,8 @@
   function draw(now) {
     S.raf = 0;
     if (!S.root || !K || !K.ready || !S.width) return;
-    if (now < S.boxAt + S.boxMs) frame(now);
-    else if (now - S.introAt < 1600) place(now);
+    if (now < S.boxAt + S.boxMs || S.turning) frame(now);
+    else if (now - S.introAt < 1600 && !S.turn) place(now);
     update(now);
     K.renderer.render(K.scene, K.camera);
     for (const button of S.buttons) {
@@ -448,6 +624,7 @@
       button.style.setProperty('--x', Math.round(p.x) + 'px');
       button.style.setProperty('--y', Math.round(p.y) + 'px');
     }
+    if (S.drawn) { const told = S.drawn; S.drawn = null; requestAnimationFrame(() => told()); }
     if (now < S.animateUntil) S.raf = requestAnimationFrame(draw);
   }
 
@@ -487,7 +664,39 @@
     const rect = K.canvas.getBoundingClientRect();
     K.ray.setFromCamera({ x: 2 * (event.clientX - rect.left) / rect.width - 1, y: 1 - 2 * (event.clientY - rect.top) / rect.height }, K.camera);
     const hit = K.ray.intersectObjects(K.surfaces, false)[0];
-    if (hit && S.onStrike) { event.preventDefault(); S.onStrike(hit.object.userData.key, event); }
+    // 手机横屏: a tap just off a key (between two, or on the case in front) still plays the nearest one
+    const id = hit ? hit.object.userData.key : seated() ? nearestKey(event.clientX - rect.left, event.clientY - rect.top) : null;
+    if (id && S.onStrike) { event.preventDefault(); S.onStrike(id, event); }
+  }
+
+  // The key whose top or front face is nearest to (x, y) on the canvas, within a fingertip; null if none is that close.
+  function nearestKey(x, y) {
+    let best = null, gap = 24;
+    const v = new K.THREE.Vector3(), half = KEY_W / 2, top = KEY_Y + KEY_H / 2, back = -0.37, front = back + KEY_L;
+    for (const k of K.keys) {
+      const cx = keyX(k.index);
+      // the outline of the key as seen from the seat: its top face and its front face
+      const poly = [[cx - half, top, back], [cx + half, top, back], [cx + half, top, front], [cx + half, KEY_Y - KEY_H / 2, front],
+        [cx - half, KEY_Y - KEY_H / 2, front], [cx - half, top, front]].map(([px, py, pz]) => {
+        v.set(px, py, pz).project(K.camera);
+        return [(v.x + 1) / 2 * S.width, (1 - v.y) / 2 * S.height];
+      });
+      const d = polygonGap(poly, x, y);
+      if (d < gap) { gap = d; best = k.id; }
+    }
+    return best;
+  }
+
+  // 0 inside the polygon, else the distance to its nearest edge.
+  function polygonGap(poly, x, y) {
+    let inside = false, d = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+      const [ax, ay] = poly[i], [bx, by] = poly[j];
+      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+      const dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      d = Math.min(d, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+    }
+    return inside ? 0 : d;
   }
 
   // opts.handoff: the keyboard is on screen in another root (the free page's stage, or the 琴键引导's) and moves here as
@@ -503,6 +712,8 @@
         from = Object.assign({}, currentBox(performance.now()));
         from.left += a.left - b.left;
         from.top += a.top - b.top;
+        // 手机横屏: the seat is not a box; the glide starts from the camera as it is
+        if (seated()) { from.shot = shotNow(); from.shot.cx += a.left - b.left; from.shot.cy += a.top - b.top; }
       }
     }
     const old = S.root, until = from ? S.animateUntil : 0;   // a press or the entrance in progress plays on
@@ -512,6 +723,10 @@
     clearTimeout(S.releaseTimer);
     S.root = root;
     S.onStrike = onStrike;
+    // opts.hold (手机横屏, a mode switch): up behind the stage's colour bars, the way in waits for reveal() and is the turn
+    // into the seat; opts.drawn() is told once the first frame is on screen
+    S.hold = S.turn = !!opts.hold && !from;
+    S.drawn = opts.drawn || null;
     S.buttons = [...root.querySelectorAll('button[data-pad]')];
     S.status = document.createElement('span');
     S.status.className = 'free-kit-status';
@@ -528,10 +743,12 @@
     if (!S.root) return;
     S.resize.disconnect();
     S.root.removeEventListener('pointerdown', strike);
-    S.root.classList.remove('has3d', 'handoff');
+    S.root.classList.remove('has3d', 'handoff', 'no3d');
     S.status.remove();
     if (K && K.canvas.parentElement === S.root) K.canvas.remove();
-    S.root = S.status = S.resize = S.onStrike = null;
+    S.root = S.status = S.resize = S.onStrike = S.drawn = null;
+    S.hold = S.turn = S.turning = false;
+    if (S.introAt === Infinity) S.introAt = -1e9;   // a way in still held: done, the keys stay up wherever they go next
     S.buttons = [];
     S.width = S.height = S.animateUntil = 0;
     S.box = S.boxFrom = null;
@@ -560,7 +777,7 @@
     }, 1500);
   }
 
-  window.BeatPianoKit = { mount, unmount: () => { unmount(); giveBack(); }, show, intro: () => { if (S.root && K && K.ready) intro(); },
+  window.BeatPianoKit = { mount, unmount: () => { unmount(); giveBack(); }, show, intro: () => { if (S.root && K && K.ready) intro(); }, reveal,
     // for the 琴键引导 (piano-guide.js): where the keys are on screen now, and a nudge to re-project them
     tick: () => kick(80),   // called every frame while the guide is open: draw every frame, the caps follow the keys
     // the root the keyboard is drawn in now (null when it is not mounted)
@@ -571,7 +788,10 @@
       if (JSON.stringify(box) === JSON.stringify(S.box)) return;   // already going there: let the glide go on
       const now = performance.now();
       const live = !!(S.root && K && K.ready && S.width);
+      const fromShot = !!(S.boxFrom && S.boxFrom.shot) && now < S.boxAt + S.boxMs;
       S.boxFrom = live ? currentBox(now) : null;
+      // 手机横屏: still gliding from the free page's seat: go on from the camera as it is
+      if (live && fromShot) S.boxFrom = Object.assign({}, S.boxFrom, { shot: shotNow() });
       S.box = box;
       S.boxAt = live ? now : -1e9;
       S.boxMs = 650;   // before the scene is up it simply starts there

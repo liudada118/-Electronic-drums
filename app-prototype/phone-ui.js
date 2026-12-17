@@ -5,7 +5,8 @@
 
    What is drawn here:
      the top bar      乐器开关 (曲库 / 闯关) · 搜索 (曲库) · 闯关进度 · 连接鼓 · 登录 / 头像
-     曲库             one row of tabs (原创跟练 | 免费整曲, categories, sort) over a two-column list of short rows
+     曲库             one row of tabs (原创跟练 | 免费整曲, categories, 我的收藏, sort) over a two-column list of short
+                      rows: the name with its 易 / 中 / 难 and its style, the tempo and length, a heart
      the song panel   cover and name, 难度 and 跟法 as two segmented rows, 先听示范 / 开始演奏; the words behind ⓘ
      闯关练习          a route map of the chapters and a 继续 card; a chapter opens its own page of levels
      我的             a profile row over a list of rows; each row opens its own page
@@ -30,9 +31,46 @@
   // The secondary pages: the open chapter of 闯关练习 (its index), the open list of 我的 ('works' | 'runs' | 'downloads')
   // and the 圈子 of 排行榜.
   const view = { chapter: null, my: null, circles: false };
+  // The pages drawn in their own files (phone-course.js: 闯关 and 我的; phone-board.js: 排行榜) register here.
+  const pages = {};
+  const P = (name) => pages[name] || {};
   const svg = (path) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const icon = (name) => (EXTRA[name] ? svg(EXTRA[name]) : A.icon(name));
   const esc = (value) => A.esc(value);
+  // The small marks of a song's row and panel (class gl: sized by their tag, not by .icon).
+  const GLYPHS = {
+    metronome: 'M8.5 3h7L19 21H5zM12 16l4.5-9M6.6 16h10.8',
+    clock: 'M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+    mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
+    synth: 'M2 12h3.5L8 6l4 12 4-9 2 3h4',
+    disc: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+    cup: 'M4 9h13v4a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h1a3 3 0 0 1 0 6h-1.5M8 2.5v3M12 2.5v3',
+    bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
+    star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+    note: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+    bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+    spark: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
+    keys: 'M3 6h18v12H3zM9 12v6M15 12v6M7.5 6v6h3V6M13.5 6v6h3V6',
+  };
+  const glyph = (name) => `<svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${GLYPHS[name]}"/></svg>`;
+  // A style's mark and colour (the tag after a song's name, like the 旋律 tag of the reference).
+  const GENRES = { 流行: ['mic', 'pink'], 电子: ['synth', 'cyan'], 放克: ['disc', 'amber'], 轻松: ['cup', 'mint'], 摇滚: ['bolt', 'coral'],
+    儿歌: ['star', 'amber'], 古典: ['note', 'violet'], 节日: ['bell', 'rose'], 轻快配乐: ['sun', 'mint'] };
+  // On a narrow row a tag keeps only its mark (phone-ui.css), its name stays in the title.
+  const pill = (mark, tint, label) => `<em class="ph-pill t-${tint}" title="${esc(label)}">${mark ? `<i>${glyph(mark)}</i>` : ''}<span>${esc(label)}</span></em>`;
+  const genrePill = (genre) => {
+    if (!genre) return '';
+    const [mark, tint] = GENRES[genre] || ['note', 'violet'];
+    return pill(mark, tint, genre);
+  };
+  // How hard: 易 / 中 / 难 in a small box (levels 1–3 of the song data).
+  const LEVELS = ['', '易', '中', '难'];
+  const levelHTML = (level) => {
+    const n = Math.max(0, Math.min(3, Number(level) || 0));
+    return n ? `<b class="ph-diff lv${n}" title="难度：${LEVELS[n]}">${LEVELS[n]}</b>` : '';
+  };
+  const tempoHTML = (bpm, seconds) => `<span class="ph-fact">${glyph('metronome')}${esc(Math.round(Number(bpm) || 0))} BPM</span>${seconds ? `<span class="ph-fact">${glyph('clock')}${A.formatTime(seconds)}</span>` : ''}`;
 
   // ---- ⓘ: a small button that shows a few lines over the page --------------------------------------------------
   // The words live in a <template> beside the button (valid anywhere, even inside a <p>); the popover shows a copy.
@@ -73,6 +111,8 @@
     button.setAttribute('aria-expanded', 'true');
     button.setAttribute('aria-controls', pop.id);
     const r = button.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    if (host !== document.body) { placeInDialog(r, host.getBoundingClientRect(), vw, vh); return; }
+    pop.style.maxHeight = '';
     const width = Math.min(320, vw - 24);
     pop.style.width = `${width}px`;
     const left = Math.max(12, Math.min(vw - width - 12, r.left + r.width / 2 - width / 2));
@@ -81,34 +121,43 @@
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(Math.max(8, top))}px`;
   }
+  // In a panel the words stay inside the panel's own box: under the ⓘ, over it, or else beside it (on the side with
+  // more room), never over the ⓘ itself.
+  function placeInDialog(r, d, vw, vh) {
+    const box = { left: Math.max(0, d.left) + 8, top: Math.max(0, d.top) + 8, right: Math.min(vw, d.right) - 8, bottom: Math.min(vh, d.bottom) - 8 };
+    const size = (width) => { pop.style.width = `${Math.round(width)}px`; pop.style.maxHeight = `${Math.floor(box.bottom - box.top)}px`; return pop.offsetHeight; };
+    let width = Math.min(360, box.right - box.left), height = size(width), left, top;
+    if (r.bottom + 6 + height <= box.bottom || r.top - 6 - height >= box.top) {
+      left = Math.max(box.left, Math.min(box.right - width, r.left + r.width / 2 - width / 2));
+      top = r.bottom + 6 + height <= box.bottom ? r.bottom + 6 : r.top - 6 - height;
+    } else {
+      const roomLeft = r.left - 6 - box.left, roomRight = box.right - r.right - 6, right = roomRight > roomLeft;
+      width = Math.min(360, Math.max(roomLeft, roomRight));
+      height = size(width);
+      left = right ? r.right + 6 : r.left - 6 - width;
+      top = Math.max(box.top, Math.min(box.bottom - height, r.top + r.height / 2 - height / 2));
+    }
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
 
   // ---- the top bar ---------------------------------------------------------------------------------------------
+  // The page draws again when the instrument changes: data-from tells the switch where its thumb slides in from.
+  let shownInstrument = null;
   function topbarHTML(page) {
     if (page === 'game' || page === 'result') return '';   // their own header is the bar
     const s = A.state;
-    const lead = page === 'library' || page === 'lessons' ? A.instrumentSwitch() : `<h1 class="ph-title">${esc(A.navNames[page] || '')}</h1>`;
+    const switcher = page === 'library' || page === 'lessons';
+    const from = switcher && shownInstrument && shownInstrument !== s.instrument ? ` data-from="${shownInstrument}"` : '';
+    if (switcher) shownInstrument = s.instrument;
+    const lead = switcher ? A.instrumentSwitch() : `<h1 class="ph-title">${esc(A.navNames[page] || '')}</h1>`;
     let middle = '';
     if (page === 'library' && !(s.instrument === 'drum' && s.librarySource === 'full')) {
       middle = `<label class="search ph-search">${icon('search')}<input id="song-search" type="search" aria-label="搜索曲名或风格" placeholder="搜索曲名或风格" value="${esc(s.query)}"></label>`;
-    } else if (page === 'lessons') middle = courseMeterHTML();
-    else if (page === 'leaderboard') {
-      // The rules are the page's own words (leaderboard.js), shown from the ⓘ; the week's countdown sits on the right.
-      // A guest's ⓘ also says what signing in brings (the words of the guest card, which shows only its title here).
-      middle = `<button type="button" class="ph-i" data-ph-tip data-ph-tip-from=".lb-head-note, .lb-guest-copy p" aria-expanded="false" aria-label="排行榜规则">${icon('info')}</button><span class="ph-reset" id="ph-reset">${resetText()}</span>`;
-      if (circlesOpen()) middle += `<button type="button" class="ph-tool${view.circles ? ' active' : ''}" data-phone-circles aria-pressed="${view.circles}">${icon('users')}<span>圈子</span></button>`;
-    }
-    return `<header class="topbar ph-top">${lead}${middle}<div class="top-actions">${A.topActionsHTML()}</div></header>`;
+    } else if (page === 'lessons') middle = P('course').meterHTML ? P('course').meterHTML() : '';
+    else if (page === 'leaderboard') middle = P('board').topbarHTML ? P('board').topbarHTML() : '';
+    return `<header class="topbar ph-top"${from}>${lead}${middle}<div class="top-actions">${A.topActionsHTML()}</div></header>`;
   }
-  // 本周榜 starts again on Monday 00:00, China time (as leaderboard.js counts it).
-  function resetText(now = Date.now()) {
-    const DAY = 864e5, CHINA = 8 * 36e5, local = new Date(now + CHINA);
-    const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
-    const next = midnight + (((8 - local.getUTCDay()) % 7) || 7) * DAY - CHINA;
-    const left = Math.max(0, Math.floor((next - now) / 60000)), two = (n) => String(n).padStart(2, '0');
-    return `本周榜 · <b>${Math.floor(left / 1440)} 天 ${two(Math.floor(left % 1440 / 60))}:${two(left % 60)}</b> 后结算`;
-  }
-  setInterval(() => { const el = document.getElementById('ph-reset'); if (el) el.innerHTML = resetText(); }, 20000);
-
   // ---- 曲库 -----------------------------------------------------------------------------------------------------
   function libraryHTML() {
     const s = A.state, piano = s.instrument === 'piano', full = !piano && s.librarySource === 'full';
@@ -120,9 +169,11 @@
     if (full) {
       tabs += `<span class="ph-tabs-note">完整歌曲 · 看着鼓点跟着打</span>${tipHTML(fullTracksInfoHTML(), '免费整曲说明')}`;
     } else {
-      const filters = piano ? ['全部', ...new Set(A.pianoSongs.map((x) => x.genre))] : ['全部', ...new Set(A.songs.map((x) => x.genre)), '已收藏'];
+      // 我的收藏 is the filter 已收藏 of app.js (filteredSongs, pianoFiltered), for this instrument's songs.
+      const filters = ['全部', ...new Set((piano ? A.pianoSongs : A.songs).map((x) => x.genre)), '已收藏'];
       tabs += `<div class="ph-chips" role="group" aria-label="${piano ? '钢琴曲目分类' : '曲库分类'}">${filters.map((f) =>
-        `<button type="button" class="chip ${s.filter === f ? 'active' : ''}" data-filter="${esc(f)}" aria-pressed="${s.filter === f}">${esc(f)}${f === '已收藏' ? ` <span id="wanted-count">${A.favoriteCount()}</span>` : ''}</button>`).join('')}</div>`;
+        `<button type="button" class="chip${s.filter === f ? ' active' : ''}${f === '已收藏' ? ' ph-fav-chip' : ''}" data-filter="${esc(f)}" aria-pressed="${s.filter === f}">${f === '已收藏'
+          ? `${icon('heart')}<span>我的收藏</span><span class="ph-chip-count" id="wanted-count">${favoriteCount()}</span>` : esc(f)}</button>`).join('')}</div>`;
       if (piano) {
         tabs += `<button type="button" class="ph-entry" data-action="piano-free">${icon('piano')}<span>自由弹奏</span></button>${tipHTML(pianoInfoHTML(), '钢琴说明')}`;
       } else {
@@ -131,50 +182,101 @@
           `<option value="${v}" ${s.sort === v ? 'selected' : ''}>${{ recommended: '推荐顺序', title: '按曲名', tempo: '速度由慢到快' }[v]}</option>`).join('')}</select></label>`;
       }
     }
+    shownFilter = s.filter;
+    fitLater();
     return `<div class="ph-lib instrument-view" data-instrument="${piano ? 'piano' : 'drum'}"><div class="ph-tabs">${tabs}</div><div class="ph-list" id="ph-list">${listHTML()}</div></div>`;
   }
-  // A row says how hard the song is where the data says so, and its style otherwise.
-  const genreChip = (genre) => (genre ? `<em class="ph-chip">${esc(genre)}</em>` : '');
-  const levelHTML = (level) => {
-    const n = Math.max(0, Math.min(3, Number(level) || 0));
-    return n ? `<span class="ph-level" title="难度 ${n} / 3" aria-label="难度 ${n} / 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>` : '';
+  // Saved songs of the instrument shown (app.js favoriteCount counts the drum songs only); the drum's include its
+  // saved full tracks.
+  const favoriteCount = () => {
+    const s = A.state;
+    if (s.instrument === 'piano') return A.pianoSongs.filter((x) => s.favorites.includes(x.id)).length;
+    return A.songs.filter((x) => s.favorites.includes(x.id)).length + savedFull('').length;
   };
-  function rowHTML({ open, cover, coverId, title, chips, meta, side }) {
-    return `<article class="ph-row"><button type="button" class="ph-row-main" ${open} aria-label="打开 ${esc(title)}"><span class="ph-cover cover-wrap"${coverId ? ` data-cover-id="${esc(coverId)}"` : ''}><img src="${cover}" alt="" width="40" height="40" loading="lazy">${coverId ? A.championHTML(coverId) : ''}</span>`
-      + `<span class="ph-row-text"><span class="ph-row-title"><strong>${esc(title)}</strong>${chips}</span><small>${meta}</small></span></button>${side || ''}</article>`;
+  // The chip row fades at an edge only where there is more to scroll to; a chip picked out of sight scrolls in.
+  let shownFilter = null;
+  function chipEdges(reveal) {
+    const row = document.querySelector('.ph-chips');
+    if (!row) return;
+    const active = reveal && row.querySelector('.chip.active');
+    if (active) {
+      const r = row.getBoundingClientRect(), a = active.getBoundingClientRect();
+      if (a.right > r.right - 20) row.scrollLeft += a.right - r.right + 20;
+      else if (a.left < r.left + 20) row.scrollLeft -= r.left + 20 - a.left;
+    }
+    const max = row.scrollWidth - row.clientWidth;
+    row.classList.toggle('more-r', max > 1 && row.scrollLeft < max - 1);
+    row.classList.toggle('more-l', max > 1 && row.scrollLeft > 1);
   }
+  // A row too narrow for all of it (the smallest phones): the second line drops the artist or the keys first, then
+  // a tag keeps only its mark (the style's tag for the name, 入门 for the second line). The name is never cut while
+  // they can make room.
+  function fitRows() {
+    const list = document.getElementById('ph-list');
+    if (!list) return;
+    const over = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
+    for (const row of list.querySelectorAll('.ph-row')) {
+      row.classList.remove('fit-meta', 'fit-title', 'fit-lead');
+      if (over(row.querySelector('.ph-wide'))) row.classList.add('fit-meta');
+      if (over(row.querySelector('.ph-row-title strong'))) row.classList.add('fit-title');
+      if (over(row.querySelector('.ph-meta'))) row.classList.add('fit-lead');
+    }
+  }
+  const fitLater = () => requestAnimationFrame(() => { chipEdges(true); fitRows(); });
+  // A row: the name with how hard it is and its style; under it the tempo and the length; a heart on the right.
+  let popId = null;   // the heart just tapped: it pops as the list draws again
+  const heartHTML = (id, title) => {
+    const saved = A.state.favorites.includes(id);
+    return `<button type="button" class="favorite ph-side ph-fav${saved ? ' saved' : ''}${popId === id ? ' pop' : ''}" data-favorite="${esc(id)}" aria-label="${saved ? '取消收藏' : '收藏'} ${esc(title)}" aria-pressed="${saved}">${icon('heart')}</button>`;
+  };
+  function rowHTML({ open, cover, coverId, title, tags, facts, side }) {
+    return `<article class="ph-row"><button type="button" class="ph-row-main" ${open} aria-label="打开 ${esc(title)}"><span class="ph-cover cover-wrap"${coverId ? ` data-cover-id="${esc(coverId)}"` : ''}><img src="${cover}" alt="" width="40" height="40" loading="lazy">${coverId ? A.championHTML(coverId) : ''}</span>`
+      + `<span class="ph-row-text"><span class="ph-row-title"><strong>${esc(title)}</strong>${tags}</span><span class="ph-meta">${facts}</span></span></button>${side || ''}</article>`;
+  }
+  // A full track (免费整曲, and the drum's 我的收藏): on the right 跟打 (play along freely, without the hints) and its
+  // heart. It is saved under app.js's item id of the track (full-<id>).
+  const fullId = (t) => `full-${t.id}`;
+  function fullRowHTML(t) {
+    const guided = !!A.fullItem(t.id);
+    return rowHTML({
+      open: guided ? `data-full-guided="${esc(t.id)}"` : `data-full-track="${esc(t.id)}"`, cover: A.cover(t.cover), coverId: t.internal ? '' : `full-${t.id}`,
+      title: t.title, tags: `${genrePill(t.genre || '完整音乐')}${t.internal ? pill('', 'warn', '内部演示') : ''}`,
+      facts: `${tempoHTML(t.bpm, t.duration)}<span class="ph-fact ph-wide">${esc(t.artist)}</span>`,   // the artist gives way first on a narrow row
+      side: `${guided ? `<button type="button" class="ph-go" data-full-track="${esc(t.id)}" aria-label="自由跟打：${esc(t.title)}" title="自由跟打（不看鼓点，不评分）">${icon('drums')}<span>跟打</span></button>` : ''}${heartHTML(fullId(t), t.title)}`,
+    });
+  }
+  const savedFull = (query) => {
+    const q = String(query || '').trim().toLowerCase();
+    return fullTracks().filter((t) => A.state.favorites.includes(fullId(t)) && `${t.title} ${t.artist} ${t.genre || ''}`.toLowerCase().includes(q));
+  };
+  // An empty list: a round mark, a line in bold and one under it (and a button), in the middle of the list's box.
+  const hintHTML = (mark, title, line = '', tone = '', extra = '') =>
+    `<div class="ph-hint${tone}"><span class="ph-hint-mark">${icon(mark)}</span><b>${title}</b>${line ? `<span class="ph-hint-line">${line}</span>` : ''}${extra}</div>`;
   function listHTML() {
     const s = A.state, piano = s.instrument === 'piano', full = !piano && s.librarySource === 'full';
     let rows = [];
     if (full) {
-      rows = fullTracks().map((t) => {
-        const guided = !!A.fullItem(t.id);
-        return rowHTML({
-          open: guided ? `data-full-guided="${esc(t.id)}"` : `data-full-track="${esc(t.id)}"`, cover: A.cover(t.cover), coverId: t.internal ? '' : `full-${t.id}`,
-          title: t.title, chips: `${genreChip(t.genre || '完整音乐')}${t.internal ? '<em class="ph-chip warn">内部演示</em>' : ''}`,
-          meta: `${esc(t.bpm)} BPM · ${A.formatTime(t.duration)} · ${esc(t.artist)}`,   // the artist gives way first on a narrow row
-          side: guided ? `<button type="button" class="ph-side" data-full-track="${esc(t.id)}" aria-label="自由跟打：${esc(t.title)}" title="自由跟打（不看鼓点）">${icon('drums')}</button>` : '',
-        });
-      });
+      rows = fullTracks().map(fullRowHTML);
     } else if (piano) {
       rows = A.pianoFiltered().map((x) => rowHTML({
-        open: `data-piano-song="${esc(x.id)}"`, cover: A.cover(x.id), title: x.title, chips: levelHTML(x.level) || genreChip(x.genre),
-        meta: `${x.bpm} BPM · ${A.formatTime(A.songDuration(x))}`,
+        open: `data-piano-song="${esc(x.id)}"`, cover: A.cover(x.id), title: x.title, tags: `${levelHTML(x.level)}${genrePill(x.genre)}`,
+        facts: `${tempoHTML(x.bpm, A.songDuration(x))}${(A.pianoKeyRange(x) && `<span class="ph-fact ph-wide">${glyph('keys')}${esc(A.pianoKeyRange(x))}</span>`) || ''}`,
+        side: heartHTML(x.id, x.title),
       }));
     } else {
-      rows = A.filteredSongs().map((x) => {
-        const saved = s.favorites.includes(x.id);
-        return rowHTML({
-          open: `data-song="${esc(x.id)}"`, cover: A.cover(x.cover), coverId: x.id, title: x.title,
-          chips: `${x.id === A.starterSong ? '<em class="ph-chip hot">入门</em>' : ''}${levelHTML(x.level) || genreChip(x.genre)}`,
-          meta: `${x.bpm} BPM · ${A.formatTime(A.songDuration(x))}`,
-          side: `<button type="button" class="favorite ph-side ${saved ? 'saved' : ''}" data-favorite="${esc(x.id)}" aria-label="${saved ? '取消收藏' : '收藏'} ${esc(x.title)}" aria-pressed="${saved}">${icon('heart')}</button>`,
-        });
-      });
+      rows = A.filteredSongs().map((x) => rowHTML({
+        open: `data-song="${esc(x.id)}"`, cover: A.cover(x.cover), coverId: x.id, title: x.title, tags: `${levelHTML(x.level)}${genrePill(x.genre)}`,
+        facts: `${tempoHTML(x.bpm, A.songDuration(x))}${x.id === A.starterSong ? pill('spark', 'hot', '入门') : ''}`,
+        side: heartHTML(x.id, x.title),
+      }));
+      if (s.filter === '已收藏') rows.push(...savedFull(s.query).map(fullRowHTML));   // after the songs
     }
+    popId = null;
     if (rows.length) return rows.join('');
-    if (full) return '<div class="ph-empty"><p>完整歌曲正在准备中。</p></div>';
-    return `<div class="ph-empty"><p>${s.filter === '已收藏' && !piano ? '没有符合条件的收藏' : '没有找到匹配的曲目'}</p><button type="button" class="btn secondary" data-action="reset-search">查看全部曲目</button></div>`;
+    if (full) return hintHTML('headphones', '完整歌曲正在准备中');
+    if (s.filter === '已收藏' && !s.query.trim()) return hintHTML('heart', '还没有收藏的歌', `点歌曲右边的 ${icon('heart')} 收藏，下次在这里直接找到`, ' fav');
+    return hintHTML('search', s.filter === '已收藏' ? '收藏里没有匹配的曲目' : '没有找到匹配的曲目', '换个曲名或风格试试', '',
+      '<button type="button" class="ph-link" data-action="reset-search">查看全部曲目</button>');
   }
   const fullTracks = () => (Array.isArray(window.BeatFullTrackCatalog) ? window.BeatFullTrackCatalog : [])
     .filter((t) => typeof t.id === 'string' && /^assets\/music\/[a-z0-9-]+\.mp3$/.test(t.src));
@@ -185,7 +287,7 @@
       const license = /^https:\/\//.test(t.licenseUrl) ? `<a href="${esc(t.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licensed under ${esc(t.licenseName || t.license)}</a>` : esc(t.licenseName || t.license || '');
       return `“${esc(t.title)}” ${esc(t.artist)}${t.creditSite ? ` (${esc(t.creditSite)})` : ''} · ${license}`;
     };
-    return `<p>无需账号，播放完整歌曲。鼓点方块落到判定线时敲对应的鼓；右边的鼓图标是不看提示、自由跟打。</p><p>鼓点提示由 JQTempo 按录音的拍子编配，用于练习，不是原曲的官方鼓谱。自由跟打不评分。</p>${items.map((t) => `<p class="ph-credit">${credit(t)}</p>`).join('')}`;
+    return `<p>无需账号，播放完整歌曲。鼓点方块落到判定线时敲对应的鼓；右边的「跟打」是不看提示、自由跟打。点 ♡ 收藏，在「原创跟练」的「我的收藏」里也能找到。</p><p>鼓点提示由 JQTempo 按录音的拍子编配，用于练习，不是原曲的官方鼓谱。自由跟打不评分。</p>${items.map((t) => `<p class="ph-credit">${credit(t)}</p>`).join('')}`;
   }
   const pianoInfoHTML = () => `<p>Do Re Mi Fa Sol La Si Do，八个键从左到右排开。键盘上按 ${esc(A.pianoKeyHint)}，或直接点琴键。</p><p>${A.pianoSongs.length} 首公版旋律，按八个键重新编配；鼓垫上标着 1 到 7 和 1↑，跟着数字弹即可。想按章节练，去「闯关」。</p>`;
   function refreshList() {
@@ -198,9 +300,12 @@
       el.setAttribute('aria-pressed', String(active));
     });
     const wanted = document.getElementById('wanted-count');
-    if (wanted) wanted.textContent = A.favoriteCount();
+    if (wanted) wanted.textContent = favoriteCount();
     const sort = document.querySelector('.ph-sort span');
     if (sort) sort.textContent = { recommended: '推荐', title: '曲名', tempo: '由慢到快' }[A.state.sort] || '推荐';
+    chipEdges(A.state.filter !== shownFilter);
+    shownFilter = A.state.filter;
+    fitRows();
   }
 
   // ---- the song panel -------------------------------------------------------------------------------------------
@@ -225,7 +330,8 @@
     const genre = full ? (track && track.genre) || '' : lesson ? '' : item.genre || '';
     const duration = full ? item.duration : A.songDuration(item);
     const place = lesson && item.chapterIndex != null ? A.lessonPlace(item) : '';
-    const meta = [place, `${Math.round(item.bpm)} BPM`, genre, duration ? A.formatTime(duration) : ''].filter(Boolean).map(esc).join(' · ');
+    // Under the name, as in the song's row: where it is (a lesson), 易 / 中 / 难, the style, the tempo and the length.
+    const meta = `${place ? `<span class="ph-fact">${esc(place)}</span>` : ''}${lesson || full ? '' : levelHTML(item.level)}${genrePill(genre)}${tempoHTML(item.bpm, duration)}`;
     // ⓘ beside the name: what the song is, how to play it, where it comes from, and the guide.
     const info = [];
     if (item.desc) info.push(`<p>${esc(item.desc)}</p>`);
@@ -249,7 +355,7 @@
     if (askDifficulty(item)) rows.push(`<div class="ph-opt"><span class="ph-opt-label">难度${tipHTML(diffTip, '难度说明')}</span>${segmentHTML('difficulty', diff.map(([v, name]) => [v, name]), options.difficulty)}</div>`);
     rows.push(`<div class="ph-opt"><span class="ph-opt-label">跟法${tipHTML(followTip, '跟法说明')}</span>${segmentHTML('follow', modes.map(([v, name]) => [v, name, v === 'hand' && !full ? '推荐' : '']), follow, (v) => full && v === 'hand')}</div>`);
     const board = piano ? '' : A.itemBoardHTML(item);
-    return `<div class="ph-panel${piano ? ' piano' : ''}"><div class="ph-panel-head"><img src="${A.cover(item.cover || item.id)}" alt="" width="60" height="60"><div class="ph-panel-title"><h2 id="dialog-title">${esc(item.title)}</h2><p>${meta}</p></div>${board}<div class="ph-panel-tools">${tipHTML(info.join(''), '这首曲子的说明')}<button type="button" class="icon-btn ph-x" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div></div>`
+    return `<div class="ph-panel${piano ? ' piano' : ''}"><div class="ph-panel-head"><img src="${A.cover(item.cover || item.id)}" alt="" width="60" height="60"><div class="ph-panel-title"><h2 id="dialog-title">${esc(item.title)}</h2><p class="ph-meta">${meta}</p></div>${board}<div class="ph-panel-tools">${tipHTML(info.join(''), '这首曲子的说明')}<button type="button" class="icon-btn ph-x" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div></div>`
       + `<div class="ph-opts">${rows.join('')}</div>${piano ? '' : A.dialogCircleHTML()}`
       + `<div class="dialog-footer ph-panel-foot">${full ? `<button type="button" class="btn secondary ph-free-play" data-full-track="${esc(item.fullTrack)}">${icon('drums')}自由跟打</button>` : ''}<button type="button" class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button type="button" class="btn" data-action="start-play">${icon('play')}开始演奏</button></div></div>`;
   }
@@ -290,122 +396,12 @@
     noticeTimer = setTimeout(hideNotice, 3000);
   }
 
-  // ---- 闯关练习: the route map and a chapter's page --------------------------------------------------------------
-  function courseNow() {
-    const s = A.state, piano = s.instrument === 'piano', c = piano && A.pianoCourse ? A.pianoCourse : A.course;
-    const done = A.lessonsDone();
-    return { piano, c, done, p: c.progress(done), next: c.nextLesson(done) };
-  }
-  function courseMeterHTML() {
-    const { piano, c, p } = courseNow();
-    const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
-    const intro = piano ? `${c.chapters.length} 章 ${p.total} 关，从第一个键走到完整的一首。` : `${c.chapters.length} 章 ${p.total} 关，从第一拍走到完整律动。`;
-    return `<div class="ph-meter"><span>已完成 <b>${p.done}</b> / ${p.total} 关</span><i aria-hidden="true"><b style="width:${pct}%"></b></i>${tipHTML(`<p>${intro}</p><p>每关 ${c.PASS} 分解锁下一关；一章全部通过，解锁下一章。</p><p class="ph-muted">这里的分数反映本次节奏命中情况，不代表真实姿势或发力测量。</p>`, '闯关说明')}</div>`;
-  }
-  const bestScores = () => {
-    const best = new Map();
-    for (const r of A.state.history) if (r && r.lesson) best.set(r.lesson, Math.max(best.get(r.lesson) ?? 0, Number(r.score) || 0));
-    return best;
-  };
-  // The road: five stops, up and down across the screen (percentages of the map).
-  const STOPS = [[9, 64], [29, 30], [50, 64], [71, 30], [91, 64]];
-  function lessonsHTML() {
-    const now = courseNow(), { c, done, p, next } = now;
-    if (view.chapter != null && c.chapters[view.chapter]) return chapterHTML(now, view.chapter);
-    view.chapter = null;
-    const stops = c.chapters.map((ch, i) => STOPS[Math.round(i * (STOPS.length - 1) / Math.max(1, c.chapters.length - 1))] || STOPS[i % STOPS.length]);
-    const here = next ? next.chapterIndex : -1;
-    const path = stops.map(([x, y], i) => {
-      if (!i) return `M${x} ${y}`;
-      const [px, py] = stops[i - 1], mx = (px + x) / 2;
-      return `C${mx} ${py} ${mx} ${y} ${x} ${y}`;
-    }).join(' ');
-    const reached = here < 0 ? stops.length - 1 : here;
-    const walked = stops.slice(0, reached + 1).map(([x, y], i, all) => {
-      if (!i) return `M${x} ${y}`;
-      const [px, py] = all[i - 1], mx = (px + x) / 2;
-      return `C${mx} ${py} ${mx} ${y} ${x} ${y}`;
-    }).join(' ');
-    const nodes = c.chapters.map((ch, ci) => {
-      const cp = p.chapters[ci], open = ci === 0 || c.isUnlocked(ch.lessons[0].id, done);
-      const kind = cp.complete ? 'done' : open ? 'open' : 'locked';
-      const [x, y] = stops[ci], pct = cp.total ? Math.round(100 * cp.done / cp.total) : 0;
-      const mark = cp.complete ? icon('check') : open ? `<b>${ci + 1}</b>` : icon('lock');
-      return `<button type="button" class="ph-node ${kind}${ci === here ? ' here' : ''}" data-phone-chapter="${ci}" style="--x:${x}%;--y:${y}%;--p:${pct}" aria-label="第 ${ci + 1} 章 ${esc(ch.title)}，已完成 ${cp.done} / ${cp.total}${kind === 'locked' ? '，未解锁' : ''}">`
-        + `${ci === here ? '<span class="ph-here">你在这里</span>' : ''}<span class="ph-node-ring">${mark}</span><span class="ph-node-name">${esc(ch.title)}</span><span class="ph-node-count">${kind === 'locked' ? '未解锁' : `${cp.done} / ${cp.total}`}</span></button>`;
-    }).join('');
-    const card = next
-      ? `<section class="ph-next"><span class="ph-next-icon">${icon('flag')}</span><div class="ph-next-copy"><small>继续 · 第 ${next.chapterIndex + 1} 章 · 第 ${next.indexInChapter + 1} 关</small><strong>${esc(next.title)}</strong><span>${next.bpm} BPM · ${esc(next.desc)}</span></div><button type="button" class="btn" data-lesson-next="${esc(next.id)}">${icon('play')}开始</button></section>`
-      : `<section class="ph-next all"><span class="ph-next-icon">${icon('trophy')}</span><div class="ph-next-copy"><small>全部 ${p.total} 关</small><strong>这一面全部通关了</strong><span>随时回到任意一关重练，或者用进阶谱面再走一遍。</span></div><button type="button" class="btn secondary" data-lesson-next="${esc(c.lessons[0].id)}">回到第 1 关</button></section>`;
-    return `<div class="ph-course instrument-view" data-instrument="${now.piano ? 'piano' : 'drum'}"><div class="ph-map"><svg class="ph-road" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="ph-road-all" d="${path}"/><path class="ph-road-done" d="${walked}"/></svg>${nodes}</div>${card}</div>`;
-  }
-  function chapterHTML({ piano, c, done, p }, ci) {
-    const ch = c.chapters[ci], cp = p.chapters[ci], best = bestScores();
-    const cols = ch.lessons.length <= 4 ? ch.lessons.length : 3;
-    const cards = ch.lessons.map((l, i) => {
-      const passed = done.has(l.id), unlocked = c.isUnlocked(l.id, done), kind = passed ? 'done' : unlocked ? 'now' : 'locked';
-      const score = best.get(l.id);
-      const foot = kind === 'done' ? `<span class="ph-lv-score">${icon('check')}${score != null ? `${score} 分` : '已通过'}</span>`
-        : kind === 'now' ? `<span class="ph-lv-go">${icon('play')}开始</span>`
-          : `<span class="ph-lv-lock">${icon('lock')}${i > 0 ? `先过第 ${i} 关` : `先过第 ${ci} 章`}</span>`;
-      const attr = unlocked ? `data-lesson="${esc(l.id)}"` : `data-lesson-locked="${esc(l.id)}" aria-disabled="true"`;
-      return `<li><button type="button" class="ph-lv ${kind}" ${attr}><span class="ph-lv-num">第 ${i + 1} 关</span><strong>${esc(l.title)}</strong><span class="ph-lv-meta">${l.bpm} BPM</span>${foot}</button></li>`;
-    }).join('');
-    return `<div class="ph-chapter instrument-view" data-instrument="${piano ? 'piano' : 'drum'}"><div class="ph-subhead"><button type="button" class="ph-back" data-phone-back aria-label="返回闯关地图">${icon('left')}</button><h1>第 ${ci + 1} 章 · ${esc(ch.title)}</h1><span class="ph-count">${cp.done} / ${cp.total}</span>${tipHTML(`<p>${esc(ch.desc)}</p><p class="ph-muted">每关 ${c.PASS} 分解锁下一关。</p>`, '这一章说明')}</div><ol class="ph-levels" style="--cols:${cols}">${cards}</ol></div>`;
-  }
-
-  // ---- 我的 -----------------------------------------------------------------------------------------------------
-  const MY = {
-    works: ['我的作品', 'headphones', (f) => `${f.works} 首`],
-    runs: ['练习记录', 'history', (f) => `${f.runs} 次`],
-    downloads: ['我的下载', 'download', () => ''],
-  };
-  function myHTML() {
-    if (view.my && MY[view.my]) return mySubHTML(view.my);
-    view.my = null;
-    const account = window.BeatAccount, user = account && account.user, f = A.myFacts();
-    const guide = A.state.instrument === 'piano' ? 'piano' : 'drum';
-    const button = account && account.configured ? `<button type="button" class="btn secondary ph-me-btn" data-action="account">${icon('person')}${user ? '编辑' : '登录'}</button>` : '';
-    const row = (attrs, ico, label, note) => `<button type="button" class="ph-me-row" ${attrs}><span class="ph-me-ico">${icon(ico)}</span><span class="ph-me-label">${label}</span><span class="ph-me-note">${note}</span>${icon('chevron')}</button>`;
-    const rows = Object.entries(MY).map(([id, [label, ico, count]]) => row(`data-phone-my="${id}"`, ico, label, count(f)))
-      .concat(row(`data-action="page-guide" data-guide="${guide}"`, 'info', '使用指导', guide === 'piano' ? '钢琴' : '架子鼓'));
-    return `<div class="ph-me"><section class="ph-profile"><span class="me-avatar ph-avatar" aria-hidden="true">${user ? esc(Array.from(String(user.nickname).trim())[0] || '我') : icon('person')}</span><div class="ph-profile-id"><h1>${user ? esc(user.nickname) : '本机游客'}</h1><p>${user ? `ID：${esc(String(user.id))}` : '记录只在这台设备上'}${tipHTML(`<p>作品和练习记录保存在这台设备上${user ? '，跟随当前账号' : '，不联网也能看'}。</p>`, '记录说明')}</p></div>`
-      + `<dl class="ph-facts"><div><dt>作品</dt><dd>${f.works}</dd></div><div><dt>练习</dt><dd>${f.runs}</dd></div><div><dt>活跃</dt><dd>${f.days}<small>天</small></dd></div></dl>${button}</section><nav class="ph-me-rows" aria-label="我的内容">${rows.join('')}</nav></div>`;
-  }
-  function mySubHTML(id) {
-    const [label, , count] = MY[id], f = A.myFacts();
-    const body = id === 'works' ? A.worksListHTML() : id === 'runs' ? A.runsHTML() : A.downloadsHTML();
-    const tip = id === 'works' ? tipHTML('<p>演奏完一段，在结算页选「存本地」，这里就会留下这一遍的每一击。点一张卡片，带着歌听这一遍的回放。</p>', '作品说明') : '';
-    return `<div class="ph-sub" data-my="${id}"><div class="ph-subhead"><button type="button" class="ph-back" data-phone-back aria-label="返回我的">${icon('left')}</button><h1>${label}</h1><span class="ph-count">${count(f)}</span>${tip}</div><div class="ph-scroll">${body}</div></div>`;
-  }
-
-  // ---- 排行榜 ---------------------------------------------------------------------------------------------------
-  // leaderboard.js draws the page into #leaderboard-page, as on a computer. Here its first screen is the board and the
-  // bar of my place; the circles (mine and the ones recommended) are their own page, opened from 圈子 in the top bar.
-  const circlesOpen = () => {
-    const account = window.BeatAccount;
-    return !!(account && account.configured && account.user && window.BeatLeaderboard);
-  };
-  function boardHTML() {
-    if (!circlesOpen()) view.circles = false;
-    return `<div class="ph-board${view.circles ? ' ph-circles' : ''}"><div class="ph-subhead ph-circles-head"><button type="button" class="ph-back" data-phone-back aria-label="返回排行榜">${icon('left')}</button><h1>圈子</h1></div><div id="leaderboard-page"></div></div>`;
-  }
-  // Between the board and 圈子 without drawing the page again: the leaderboard keeps what it has loaded.
-  function showCircles(open) {
-    view.circles = open;
-    const board = document.querySelector('.ph-board'), toggle = document.querySelector('[data-phone-circles]');
-    if (board) board.classList.toggle('ph-circles', open);
-    if (toggle) { toggle.classList.toggle('active', open); toggle.setAttribute('aria-pressed', String(open)); }
-    const list = board && board.querySelector('.lb-circles');
-    if (list) list.scrollTop = 0;
-  }
-
   // ---- what app.js asks ---------------------------------------------------------------------------------------
   function pageHTML(page) {
     if (page === 'library') return libraryHTML();
-    if (page === 'lessons') return lessonsHTML();
-    if (page === 'history') return myHTML();
-    if (page === 'leaderboard') return boardHTML();
+    if (page === 'lessons' && P('course').lessonsHTML) return P('course').lessonsHTML();
+    if (page === 'history' && P('course').myHTML) return P('course').myHTML();
+    if (page === 'leaderboard' && P('board').boardHTML) return P('board').boardHTML();
     return null;
   }
   // Called as a page is drawn: a popover belongs to the page it was opened on.
@@ -429,7 +425,7 @@
     const page = A.state.page;
     if (page === 'lessons' && view.chapter != null) { view.chapter = null; A.render(); return true; }
     if (page === 'history' && view.my) { view.my = null; A.render(); return true; }
-    if (page === 'leaderboard' && view.circles) { showCircles(false); return true; }
+    if (page === 'leaderboard' && view.circles && P('board').showCircles) { P('board').showCircles(false); return true; }
     if (page === 'work') { view.my = 'works'; A.navTo('history'); return true; }   // to the list it was opened from
     if (page === 'result') {
       const home = document.querySelector('.result-page .page-heading [data-nav]');
@@ -447,14 +443,16 @@
     if (!A || !on()) return;
     const button = target.closest('button');
     if (!button) return;
+    // A heart of the list: app.js saves it and draws the list again (refreshList), where this one pops.
+    if (button.dataset.favorite && button.closest('.ph-list')) popId = button.dataset.favorite;
     if (button.hasAttribute('data-phone-back')) { back(); return; }
     // 返回我的 on 听回放 goes back to the list of works it was opened from, as the back button does.
     if (A.state.page === 'work' && button.dataset.nav === 'history' && button.closest('.page-heading')) view.my = 'works';
     if (button.dataset.phoneChapter != null) { view.chapter = Number(button.dataset.phoneChapter); A.render(); window.scrollTo(0, 0); return; }
     if (button.dataset.phoneMy) { view.my = button.dataset.phoneMy; A.render(); window.scrollTo(0, 0); return; }
-    if (button.hasAttribute('data-phone-circles')) { showCircles(!view.circles); return; }
+    if (button.hasAttribute('data-phone-circles') && P('board').showCircles) { P('board').showCircles(!view.circles); return; }
     // A circle picked on 圈子 shows its board (leaderboard.js changes the board as on a computer).
-    if (view.circles && button.dataset.lbScope && button.closest('.lb-circles')) showCircles(false);
+    if (view.circles && button.dataset.lbScope && button.closest('.lb-circles') && P('board').showCircles) P('board').showCircles(false);
     // The rail goes to a page's own first screen; on the page already shown, back to it from a secondary page.
     if (button.closest('.sidebar') && button.dataset.nav) {
       const open = view.chapter != null || view.my != null || view.circles;
@@ -464,8 +462,9 @@
   }, true);
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && closeTip()) event.stopPropagation(); }, true);
   // A scroll of the page under it closes it (not one still settling from the tap that opened it, nor one inside it).
-  window.addEventListener('resize', closeTip);
+  window.addEventListener('resize', () => { closeTip(); if (on()) { chipEdges(false); fitRows(); } });
   document.addEventListener('scroll', (event) => {
+    if (event.target instanceof Element && event.target.classList.contains('ph-chips')) chipEdges(false);
     if (Date.now() - popAt > 400 && !(event.target instanceof Element && event.target.closest('.ph-pop'))) closeTip();
   }, true);
 
@@ -484,5 +483,9 @@
   }
 
   function attach(api) { A = api; }
-  window.BeatPhoneUI = { on, attach, settle, back, topbarHTML, pageHTML, refreshList, itemPanelHTML, difficulty, setDifficulty, guestNotice, tipHTML };
+  // A page module (phone-course.js, phone-board.js) is handed the shared pieces and gives back what it draws.
+  function register(name, make) {
+    pages[name] = make({ get A() { return A; }, view, on, icon, esc, svg, tipHTML, closeTip, EXTRA }) || {};
+  }
+  window.BeatPhoneUI = { on, attach, register, settle, back, topbarHTML, pageHTML, refreshList, itemPanelHTML, difficulty, setDifficulty, guestNotice, tipHTML };
 })();

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -21,6 +21,11 @@ const idle: HostState = {
  */
 function DrumWorkspace() {
   useKeepAwake();
+  // An Android phone plays full screen, held sideways: the status bar would take a tenth of the height. It comes
+  // back for a moment with a swipe from the top edge. A tablet keeps it, as does iOS (an iPhone held sideways
+  // hides it by itself).
+  const { width, height } = useWindowDimensions();
+  const fullScreen = Platform.OS === 'android' && Math.min(width, height) < 600;
   const webView = useRef<WebView>(null);
   const channel = useMemo(() => new WebChannel((script) => webView.current?.injectJavaScript(script)), []);
   const host = useRef<HostState>(idle);
@@ -213,7 +218,7 @@ function DrumWorkspace() {
   // that really loads again says so itself with web.ready; a message that reaches a page that is
   // still loading finds no BeatLabHost and does nothing.
   return <SafeAreaView style={styles.workspace} edges={['top', 'right', 'bottom', 'left']}>
-    <StatusBar style="light" />
+    <StatusBar style="light" hidden={fullScreen} />
     <WebView ref={webView} style={styles.web} source={{ uri: pageUrl }}
       javaScriptEnabled domStorageEnabled cacheEnabled
       mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback
@@ -235,7 +240,8 @@ function DrumWorkspace() {
 export default function App() { return <SafeAreaProvider><DrumWorkspace /></SafeAreaProvider>; }
 
 const styles = StyleSheet.create({
-  workspace: { flex: 1, backgroundColor: colors.background },
+  // The page's own background (stage-theme.css --bg), so the strip beside a camera cutout reads as part of it.
+  workspace: { flex: 1, backgroundColor: '#0b0a14' },
   web: { flex: 1, backgroundColor: colors.background },
   blank: { flex: 1, backgroundColor: colors.background },
   notice: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },

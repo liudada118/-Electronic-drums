@@ -34,7 +34,7 @@
     },
     "android": {
       "package": "com.beatlab.drum",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#ff825f"

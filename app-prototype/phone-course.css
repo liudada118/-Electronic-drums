@@ -1,0 +1,572 @@
+/* JQTempo 手机横屏版的闯关（路线图、一章的关卡）、我的、演奏、结算和听回放（phone-ui.js 画出的页面和 app.js 的演奏页）。
+   与 phone-ui.css 同一条媒体查询，加载在它之后；平板、电脑和手机竖屏不受影响。
+   尺寸和颜色用 phone-ui.css 里的 --ph-* 变量；这里只排布，不另造颜色。 */
+@media (max-height:500px) and (min-width:571px){
+  /* ================================================================== 闯关：路线图 + 继续 */
+  .ph-course{display:flex;flex-direction:column;gap:var(--ph-gap);min-height:0}
+  .ph-meter{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--ph-fs-meta);color:var(--muted);white-space:nowrap}
+  .ph-meter>span{display:inline-flex;align-items:baseline;gap:3px}
+  .ph-meter b{color:var(--text);font-size:13px;font-weight:750;font-variant-numeric:tabular-nums}
+  .ph-meter em{font-style:normal;opacity:.6}
+  .ph-meter-bar{flex:none;display:block;width:56px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
+  .ph-meter-bar b{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--ph-easy),#57c7ff)}
+  .ph-meter .ph-i{width:var(--ph-ctl-sm);height:var(--ph-ctl-sm);margin:0 0 0 -4px}
+  .ph-meter .ph-i .icon{width:15px;height:15px}
+
+  .ph-map{position:relative;flex:1 1 auto;min-height:118px;border-radius:16px;overflow:hidden;
+    background:radial-gradient(120% 90% at 12% 108%,#8b5cf617,transparent 62%),radial-gradient(80% 70% at 92% -6%,#ff5e9c10,transparent 64%),var(--ph-surface);
+    border:1px solid var(--ph-line)}
+  .ph-road{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .ph-road path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round}
+  .ph-road-all{stroke:#ffffff1f;stroke-width:2.5;stroke-dasharray:1 8}
+  .ph-road-done{stroke:var(--ph-easy);stroke-width:2.5;opacity:.8;filter:drop-shadow(0 0 5px #34e0a166)}
+  /* 每一站的圆心落在 --x/--y；圆环 44px，名字和进度在下面 */
+  .ph-node{position:absolute;left:var(--x);top:var(--y);width:124px;transform:translate(-50%,-22px);display:flex;flex-direction:column;align-items:center;gap:2px;
+    padding:0;background:none;border:0;color:var(--text);border-radius:12px;transition:transform .18s}
+  .ph-node:active{transform:translate(-50%,-22px) scale(.97)}
+  .ph-node-ring{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;margin-bottom:1px;
+    background:radial-gradient(closest-side,#16142a calc(100% - 4px),transparent calc(100% - 3px)),conic-gradient(var(--ph-easy) calc(var(--p) * 1%),#ffffff1f 0);
+    box-shadow:0 6px 16px #0007,inset 0 1px 0 #ffffff14}
+  .ph-node-ring b{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+  .ph-node-ring .icon{width:17px;height:17px}
+  .ph-node.done .ph-node-ring{background:radial-gradient(closest-side,#123a2d calc(100% - 4px),transparent calc(100% - 3px)),conic-gradient(var(--ph-easy) 100%,#0000 0);color:var(--ph-easy)}
+  .ph-node.locked .ph-node-ring{background:radial-gradient(closest-side,#15132a calc(100% - 2px),transparent calc(100% - 1px)),repeating-conic-gradient(#ffffff1c 0 8deg,#0000 8deg 16deg);color:var(--subtle);box-shadow:none}
+  .ph-node.here .ph-node-ring{box-shadow:0 0 0 3px #ff5e9c2e,0 0 18px #ff5e9c59,0 6px 16px #0007}
+  .ph-node.here .ph-node-ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid #ff5e9c73;pointer-events:none}
+  .ph-node-name{font-size:12.5px;font-weight:700;line-height:1.3;white-space:nowrap;letter-spacing:.2px}
+  .ph-node-count{font-size:var(--ph-fs-tag);color:var(--muted);line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ph-node.locked .ph-node-name{color:var(--muted);font-weight:650}
+  .ph-node.locked .ph-node-count{color:var(--subtle)}
+  .ph-here{position:absolute;bottom:calc(100% - 4px);left:50%;transform:translateX(-50%);padding:1px 8px;border-radius:var(--ph-r-ctl);background:var(--cta);color:#fff;font-size:10.5px;font-weight:750;white-space:nowrap;box-shadow:0 4px 12px #ff5e9c55}
+  .ph-here::after{content:"";position:absolute;left:50%;top:100%;margin-left:-3px;border:3px solid transparent;border-top-color:#ff6b57}
+
+  .ph-next{flex:none;display:flex;align-items:center;gap:10px;padding:7px 8px 7px 10px;border-radius:14px;
+    background:linear-gradient(100deg,#ff6b571a,#8b5cf614);border:1px solid #ff6b5736}
+  .ph-next-icon{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#ff6b5720;color:var(--accent)}
+  .ph-next-icon .icon{width:16px;height:16px}
+  .ph-next-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ph-next-copy small,.ph-next-copy strong,.ph-next-copy span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-next-copy small{font-size:var(--ph-fs-tag);color:var(--muted);letter-spacing:.2px}
+  .ph-next-copy strong{font-size:13.5px;line-height:1.3;font-weight:750}
+  .ph-next-copy span{font-size:var(--ph-fs-meta);color:var(--muted)}
+  .ph-next .btn{flex:none;height:30px;min-height:0;padding:0 13px;font-size:12.5px;border-radius:var(--ph-r-ctl);gap:5px;box-shadow:0 6px 16px -8px #ff5e9c}
+  .ph-next .btn .icon{width:14px;height:14px}
+  .ph-next .btn.secondary{box-shadow:none}
+
+  /* ================================================================== 一章的关卡 */
+  .ph-chapter{display:flex;flex-direction:column;min-height:0}
+  .ph-chapter>.ph-chhead{flex:none;display:flex;align-items:center;gap:8px;min-height:var(--ph-ctl);margin:0 0 6px}
+  .ph-ch-title{flex:0 1 auto;min-width:0;display:flex;align-items:baseline;gap:6px}
+  .ph-ch-title small{flex:none;font-size:var(--ph-fs-tag);font-weight:750;letter-spacing:.4px;color:var(--muted);
+    padding:1px 6px;border-radius:5px;background:#ffffff0a;border:1px solid var(--ph-line)}
+  .ph-ch-title h1{min-width:0;font-size:15px;line-height:1.3;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-ch-count{flex:none;display:inline-flex;align-items:baseline;gap:2px;margin-left:2px;font-size:var(--ph-fs-meta);color:var(--muted);font-variant-numeric:tabular-nums}
+  .ph-ch-count b{color:var(--text);font-size:13px;font-weight:750}
+  .ph-ch-count em{font-style:normal;opacity:.55}
+  .ph-chhead .ph-i{margin:0 0 0 -2px}
+  /* 这一章的进度：头里的一小条，不另占一行 */
+  .ph-chbar{flex:1 1 40px;min-width:28px;max-width:160px;height:3px;margin:0 2px 0 4px;border-radius:2px;background:#ffffff12;overflow:hidden}
+  .ph-chbar b{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--ph-easy),#57c7ff);transition:width .3s}
+  /* 关卡卡片：行高从内容起步（min-content），放得下就铺满，放不下就整张往下滚 —— 字永远不折半 */
+  .ph-levels{flex:1 1 auto;min-height:0;list-style:none;margin:0;padding:0 2px 2px 0;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+    grid-auto-rows:minmax(min-content,1fr);gap:var(--ph-gap);align-content:start;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+  .ph-levels::-webkit-scrollbar{display:none}
+  .ph-levels[data-rows="1"]{grid-auto-rows:minmax(min-content,150px);align-content:center}
+  .ph-levels li{display:flex;min-width:0;min-height:0}
+  .ph-lv{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px 10px 9px;
+    border-radius:var(--ph-r-card);text-align:left;background:var(--ph-surface);border:1px solid var(--ph-line);color:var(--text);
+    transition:background .18s,border-color .18s,transform .12s}
+  .ph-lv>*{flex:0 0 auto;max-width:100%}   /* 卡片里的每一行都按自己的高度排，不被压扁 */
+  .ph-lv:active{transform:scale(.99)}
+  .ph-lv-top{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%}
+  .ph-lv-num{font-size:var(--ph-fs-tag);font-weight:700;letter-spacing:.3px;color:var(--subtle);font-variant-numeric:tabular-nums}
+  .ph-lv-mark{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#ffffff0d;color:var(--subtle)}
+  .ph-lv-mark .icon{width:10px;height:10px}
+  .ph-lv-title{font-size:13.5px;font-weight:700;line-height:1.35;letter-spacing:.2px;overflow-wrap:anywhere}
+  .ph-lv-desc{display:none;font-size:11px;line-height:1.45;color:var(--muted)}
+  .ph-levels[data-rows="1"] .ph-lv-desc{display:block}
+  .ph-lv-meta{font-size:var(--ph-fs-tag);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ph-lv-meta b{color:var(--text);font-weight:700}
+  .ph-lv-foot{margin-top:auto;display:inline-flex;align-items:center;gap:4px;font-size:var(--ph-fs-meta);font-weight:650;line-height:1.4;white-space:nowrap}
+  .ph-lv-foot .icon{flex:none;width:12px;height:12px}
+  .ph-lv-foot b{font-weight:800;font-variant-numeric:tabular-nums}
+  .ph-lv-foot.done{color:var(--ph-easy)}
+  .ph-lv-foot.lock{color:var(--subtle);font-weight:600}
+  .ph-lv-foot.go{color:#fff;padding:2px 9px;border-radius:var(--ph-r-ctl);background:var(--cta);box-shadow:0 4px 12px -6px #ff5e9c}
+  .ph-lv-foot.go .icon{width:11px;height:11px}
+  .ph-lv.done{border-color:#34e0a12e;background:linear-gradient(180deg,#34e0a10a,#ffffff04)}
+  .ph-lv.done .ph-lv-mark{background:#34e0a11f;color:var(--ph-easy)}
+  .ph-lv.now{background:linear-gradient(150deg,#ff6b5724,#ff5e9c12),var(--ph-surface);border-color:#ff7f8a66;box-shadow:inset 0 0 0 1px #ff6b5726,0 10px 24px -16px #ff5e9c}
+  .ph-lv.now .ph-lv-mark{background:#ff6b5726;color:var(--accent)}
+  .ph-lv.locked{opacity:.62}
+  .ph-lv.locked .ph-lv-title{color:var(--muted)}
+  .ph-lv.locked .ph-lv-meta b{color:var(--muted)}
+  /* 钢琴的一章：紫到蓝 */
+  [data-instrument="piano"] .ph-lv.now{background:linear-gradient(150deg,#8b5cf624,#57c7ff12),var(--ph-surface);border-color:#a78bfa66;box-shadow:inset 0 0 0 1px #a78bfa26,0 10px 24px -16px #8b5cf6}
+  [data-instrument="piano"] .ph-lv.now .ph-lv-mark{background:#8b5cf626;color:#c4b5fd}
+  [data-instrument="piano"] .ph-chbar b{background:linear-gradient(90deg,#8b5cf6,#57c7ff)}
+  [data-instrument="piano"] .ph-here{background:linear-gradient(100deg,#8b5cf6,#57c7ff);box-shadow:0 4px 12px #8b5cf655}
+  [data-instrument="piano"] .ph-here::after{border-top-color:#7c83f8}
+  [data-instrument="piano"] .ph-node.here .ph-node-ring{box-shadow:0 0 0 3px #8b5cf62e,0 0 18px #8b5cf659,0 6px 16px #0007}
+  [data-instrument="piano"] .ph-node.here .ph-node-ring::after{border-color:#a78bfa8c}
+  [data-instrument="piano"] .ph-next{background:linear-gradient(100deg,#8b5cf61f,#57c7ff14);border-color:#a78bfa40}
+  [data-instrument="piano"] .ph-next-icon{background:#8b5cf626;color:#c4b5fd}
+  [data-instrument="piano"] .ph-road-done{stroke:#a78bfa;filter:drop-shadow(0 0 5px #8b5cf666)}
+  [data-instrument="piano"] .ph-node.done .ph-node-ring{background:radial-gradient(closest-side,#221a40 calc(100% - 4px),transparent calc(100% - 3px)),conic-gradient(#a78bfa 100%,#0000 0);color:#c4b5fd}
+  [data-instrument="piano"] .ph-lv-foot.go{background:var(--cta)}
+
+  /* ================================================================== 我的 */
+  .ph-me{display:flex;flex-direction:column;gap:var(--ph-gap);min-height:0}
+  .ph-profile{flex:none;display:flex;align-items:center;gap:12px;padding:7px 10px 7px 12px;border-radius:var(--ph-r-card);background:var(--ph-surface);border:1px solid var(--ph-line)}
+  .ph-avatar.me-avatar{position:relative;width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;font-size:16px;font-weight:800;
+    background:linear-gradient(140deg,#8b5cf6,#ff5e9c);color:#fff;box-shadow:0 4px 12px -4px #8b5cf680,inset 0 1px 0 #ffffff40}
+  .ph-avatar.me-avatar .icon{width:20px;height:20px}
+  .ph-profile-id{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ph-profile-id h1{font-size:14.5px;line-height:1.3;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-profile-id p{display:flex;align-items:center;font-size:var(--ph-fs-tag);color:var(--muted);line-height:1.4;white-space:nowrap}
+  .ph-profile-id .ph-i{width:24px;height:24px;margin:0 0 0 -3px}
+  .ph-profile-id .ph-i .icon{width:13px;height:13px}
+  .ph-facts{flex:none;display:flex;gap:16px;margin:0;padding:0 2px}
+  .ph-facts div{display:flex;flex-direction:column;align-items:center;gap:0}
+  .ph-facts dt{order:2;font-size:var(--ph-fs-tag);color:var(--muted);line-height:1.3}
+  .ph-facts dd{margin:0;font-size:16px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+  .ph-facts dd small{font-size:10px;font-weight:600;color:var(--muted)}
+  .ph-me-btn.btn{flex:none;height:30px;min-height:0;padding:0 12px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px}
+  .ph-me-btn .icon{width:14px;height:14px}
+  /* 四个入口：一张卡片里四行，行间一条细线（参考图的样子） */
+  .ph-me-rows{flex:0 1 auto;min-height:0;display:grid;grid-auto-rows:clamp(44px,12.5vh,54px);align-content:start;
+    border-radius:var(--ph-r-card);background:var(--ph-surface);border:1px solid var(--ph-line);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+  .ph-me-rows::-webkit-scrollbar{display:none}
+  .ph-me-row{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) auto 14px;align-items:center;gap:10px;width:100%;padding:0 12px;
+    background:none;border:0;color:var(--text);text-align:left;transition:background .16s}
+  .ph-me-row+.ph-me-row::before{content:"";position:absolute;left:12px;right:0;top:0;height:1px;background:var(--ph-line)}
+  .ph-me-row:active{background:#ffffff0a}
+  .ph-me-ico{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:#8b5cf61f;color:#c4b5fd}
+  .ph-me-ico .icon{width:15px;height:15px}
+  .ph-me-label{font-size:13.5px;font-weight:650;letter-spacing:.2px;white-space:nowrap}
+  .ph-me-note{font-size:var(--ph-fs-meta);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ph-me-row>.icon{width:14px;height:14px;color:var(--subtle);opacity:.8}
+  /* 二级页：头一行，内容在自己的框里滚 */
+  .ph-sub{display:flex;flex-direction:column;min-height:0;position:relative}
+  /* 二级页的列表也贴到屏幕下沿：滚到一半的那一行由列表自己裁，不会露出页面的下边距 */
+  .ph-shell .page:has(>.ph-sub){padding-bottom:0}
+  .ph-sub .ph-subhead{margin:0 0 var(--ph-gap)}
+  .ph-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:10px;scrollbar-width:none}
+  .ph-scroll::-webkit-scrollbar{display:none}
+  .ph-scroll>.empty,.ph-scroll .empty{padding:16px 20px}
+  /* 列表自己的标题和二级页的头重复，在 phone-course.js 里已经去掉；它的按钮（清空记录）放在头一行的右边 */
+  .ph-subhead>.btn{flex:none;margin-left:auto;height:var(--ph-ctl-sm);min-height:0;padding:0 11px;font-size:11.5px;border-radius:var(--ph-r-ctl);gap:5px}
+  .ph-subhead>.btn+.ph-i{margin-left:0}
+  /* 作品：封面 · 名字和时间 · 评级 · 播放。评级不压在封面上，单独一枚小方牌 */
+  .ph-scroll .works-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px var(--ph-gap)}
+  .ph-scroll .work-card{display:grid;grid-template-columns:34px minmax(0,1fr) auto 24px;align-items:center;gap:8px;padding:5px 7px 5px 6px;
+    border-radius:11px;background:var(--ph-surface);border:1px solid var(--ph-line);color:var(--text);text-align:left;transition:border-color .16s,background .16s}
+  .ph-scroll .work-card:active{background:var(--ph-surface-hi);border-color:var(--ph-line-hi)}
+  .ph-scroll .work-cover{display:contents;overflow:visible}
+  .ph-scroll .work-cover img{order:0;width:34px;height:34px;border-radius:8px;object-fit:cover;box-shadow:0 3px 8px #00000059}
+  .ph-scroll .work-copy{order:1}
+  .ph-scroll .work-play{order:3}
+  .ph-scroll .work-grade{order:2;position:static;display:inline-grid;place-items:center;min-width:24px;padding:1px 5px;border-radius:5px;text-align:center;
+    font-size:var(--ph-fs-tag);font-weight:800;line-height:1.4;background:#34e0a11c;border:1px solid #34e0a140;color:var(--ph-easy)}
+  .ph-scroll .work-grade.a{background:#a78bfa1c;border-color:#a78bfa40;color:#c4b5fd}
+  .ph-scroll .work-grade.b{background:#57c7ff1c;border-color:#57c7ff40;color:#8fd8ff}
+  .ph-scroll .work-grade.c{background:#ffffff0d;border-color:#ffffff1f;color:var(--muted)}
+  .ph-scroll .work-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .ph-scroll .work-copy strong{font-size:12.5px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-scroll .work-copy small{font-size:10.5px;color:var(--muted);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-scroll .work-play{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#8b5cf626;color:#c4b5fd}
+  .ph-scroll .work-play .icon{width:11px;height:11px}
+  /* 练习记录：两列，一行里面的信息从左到右收紧 */
+  .ph-scroll .history-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px var(--ph-gap)}
+  /* 窄一点的手机：记录只排一列，日期和时长能整行放下（两列时这一行只能截断） */
+  @media (max-width:760px){
+    .ph-scroll .history-list{grid-template-columns:minmax(0,1fr)}
+  }
+  .ph-scroll .history-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto 24px 24px;align-items:center;gap:6px;padding:4px 5px;
+    border-radius:11px;background:var(--ph-surface);border:1px solid var(--ph-line);min-width:0}
+  /* 两枚按钮各占固定的一格：再玩在最右，听回放在它左边（没有回放就空着），分数总落在同一条竖线上 */
+  .ph-scroll .history-row [data-history-take]{grid-area:1 / 4}
+  .ph-scroll .history-row [data-history-retry]{grid-area:1 / 5}
+  .ph-scroll .history-row img{width:30px;height:30px;border-radius:8px;box-shadow:0 3px 8px #00000059}
+  .ph-scroll .history-row>div{min-width:0}
+  .ph-scroll .history-row h3{font-size:12.5px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-scroll .history-row p{font-size:10.5px;color:var(--muted);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-scroll .history-row .score{font-size:13px;font-weight:800;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ph-scroll .history-row .score small{font-size:var(--ph-fs-tag);font-weight:600;color:var(--subtle)}
+  .ph-scroll .history-row .icon-btn{width:24px;height:24px;min-width:0;min-height:0;border-radius:50%;background:#ffffff0a;border:1px solid var(--ph-line);padding:0}
+  .ph-scroll .history-row .icon-btn .icon{width:12px;height:12px}
+  /* 空的列表：一张虚线卡片，字排在中间 */
+  .ph-scroll>.empty,.ph-scroll .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;
+    border:1px dashed #ffffff1f;border-radius:var(--ph-r-card);color:var(--muted);height:100%;min-height:0;margin:0}
+  .ph-scroll>.empty>.icon,.ph-scroll .empty>.icon{width:26px;height:26px;color:var(--subtle)}
+  .ph-scroll>.empty h3,.ph-scroll .empty h3{margin:2px 0 0;font-size:14.5px;color:var(--text)}
+  .ph-scroll>.empty p,.ph-scroll .empty p{margin:0;max-width:56ch;font-size:11.5px;line-height:1.6}
+  .ph-scroll>.empty .btn,.ph-scroll .empty .btn{height:30px;min-height:0;margin-top:6px;padding:0 14px;font-size:12px;border-radius:var(--ph-r-ctl)}
+
+  /* ================================================================== 听回放 */
+  .ph-shell .page:has(>.take-hero){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.34fr);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"head head" "hero chart" "prog chart" "teach chart" "teach acts";
+    gap:6px 10px;padding:6px 16px 8px;overflow:hidden}
+  .ph-shell .page:has(>.take-hero)>.page-heading{grid-area:head;flex:none;margin:0;min-height:var(--ph-ctl);display:flex;align-items:center;gap:10px}
+  .ph-shell .page:has(>.take-hero)>.page-heading>div{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px}
+  .ph-shell .page:has(>.take-hero)>.page-heading .eyebrow{display:none}
+  .ph-shell .page:has(>.take-hero)>.page-heading h1{flex:0 1 auto;min-width:0;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .page:has(>.take-hero)>.page-heading p{flex:1 1 auto;min-width:0;display:flex;align-items:center;margin:0;font-size:var(--ph-fs-meta);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .page:has(>.take-hero)>.page-heading p .ph-i{width:24px;height:24px;margin:0 0 0 -2px;flex:none}
+  .ph-shell .page:has(>.take-hero)>.page-heading p .ph-i .icon{width:13px;height:13px}
+  .ph-shell .page:has(>.take-hero)>.page-heading .btn{flex:none;height:30px;min-height:0;padding:0 12px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px}
+  .ph-shell .page:has(>.take-hero)>.page-heading .btn .icon{width:14px;height:14px}
+  .ph-shell .take-hero{grid-area:hero;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 8px;border-radius:14px;background:var(--ph-surface);border:1px solid var(--ph-line)}
+  .ph-shell .take-grade{flex:none;width:38px;height:38px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#8b5cf624;box-shadow:inset 0 0 0 1px #8b5cf64d}
+  .ph-shell .take-grade strong{font-size:16px;line-height:1;color:#c4b5fd}
+  .ph-shell .take-grade span{font-size:var(--ph-fs-tag);line-height:1.2;color:var(--muted);margin-top:2px}
+  .ph-shell .take-grade.s strong{color:var(--ph-easy)}
+  .ph-shell .take-grade.b strong{color:#8fd8ff}
+  .ph-shell .take-hero .take-song{flex:1 1 120px;min-width:0;gap:8px}
+  .ph-shell .take-song img{display:none}   /* 封面和名字在标题一行已经有了 */
+  .ph-shell .take-hero .take-song>div{min-width:0}
+  .ph-shell .take-hero .take-song h2{display:none}   /* 名字就是这一页的标题 */
+  /* 「29 次命中 · 3 次漏击 …」只在空格处换行、两行一样长：不会把「0」和「次错区」拆到两行 */
+  .ph-shell .take-song p{margin:0;font-size:var(--ph-fs-tag);line-height:1.45;color:var(--muted);word-break:keep-all;text-wrap:balance}
+  .ph-shell .take-hero .btn{flex:1 0 auto;height:30px;min-height:0;padding:0 12px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px;margin:0}
+  .ph-shell .take-hero .btn .icon{width:14px;height:14px}
+  .ph-shell .page:has(>.take-hero)>.take-progress{grid-area:prog;align-self:center;height:3px;margin:0 74px 0 0;border-radius:2px;background:#ffffff10;overflow:hidden}
+  .ph-shell .page:has(>.take-hero)>.take-time{grid-area:prog;justify-self:end;align-self:center;margin:0;font-size:var(--ph-fs-tag);color:var(--subtle);font-variant-numeric:tabular-nums}
+  /* 老师的话：卡片和右边一起落到底；字排在卡片正中（上下两个 auto 外边距，放不下时从顶上开始滚），卡片高时字大一档 */
+  .ph-shell .take-teacher{grid-area:teach;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;margin:0;padding:7px 12px;border-radius:14px;
+    background:linear-gradient(160deg,#8b5cf61a,#ffffff04);border:1px solid #8b5cf63d;scrollbar-width:none;container:ph-teach / size}
+  .ph-shell .take-teacher::-webkit-scrollbar{display:none}
+  .ph-shell .take-teacher .eyebrow{display:none}
+  .ph-shell .take-teacher h3{flex:none;margin:auto 0 3px;font-size:12.5px;line-height:1.35;font-weight:750}
+  .ph-shell .take-teacher ul{flex:none;gap:3px;padding-left:14px;margin:0 0 auto;font-size:11px;line-height:1.5;color:var(--muted)}
+  @container ph-teach (min-height:150px){
+    .ph-shell .take-teacher h3{font-size:13px;margin-bottom:6px}
+    .ph-shell .take-teacher ul{gap:6px;font-size:11.5px;line-height:1.6}
+  }
+  @container ph-teach (min-height:190px){
+    .ph-shell .take-teacher h3{font-size:13.5px;margin-bottom:8px}
+    .ph-shell .take-teacher ul{gap:8px;font-size:12px;line-height:1.65}
+  }
+  @container ph-teach (min-height:225px){
+    .ph-shell .take-teacher h3{font-size:14.5px;margin-bottom:10px}
+    .ph-shell .take-teacher ul{gap:10px;font-size:13px;line-height:1.75}
+  }
+  .ph-shell .take-chart{grid-area:chart;min-height:0;display:flex;flex-direction:column;margin:0;padding:6px 10px 7px;border-radius:14px;background:var(--ph-surface);border:1px solid var(--ph-line)}
+  .ph-shell .take-chart-head{flex:none;display:flex;flex-direction:row;align-items:center;margin:0 0 4px;gap:8px}
+  .ph-shell .take-chart-head h3{display:flex;align-items:center;gap:2px;font-size:12.5px;font-weight:700}
+  .ph-shell .take-chart-head .ph-i{width:24px;height:24px;margin:0}
+  .ph-shell .take-chart-head .ph-i .icon{width:13px;height:13px}
+  .ph-shell .take-chart-head .small-link{min-height:0;height:24px;margin-left:auto;font-size:11.5px;gap:4px}
+  .ph-shell #take-canvas{flex:1 1 0;min-height:0;height:0;width:100%;border-radius:10px}
+  .ph-shell .take-bars{flex:none;display:flex;flex-wrap:nowrap;gap:4px;margin-top:5px;overflow-x:auto;scrollbar-width:none}
+  .ph-shell .take-bars::-webkit-scrollbar{display:none}
+  .ph-shell .take-bar{flex:1 0 26px;height:26px;border-radius:7px;font-size:11px;border-bottom-width:2px}
+  .ph-shell .take-actions{grid-area:acts;display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+  .ph-shell .take-actions .btn{flex:1 1 auto;min-width:0;height:30px;min-height:0;padding:0 10px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px;white-space:nowrap}
+  .ph-shell .take-actions .btn .icon{width:14px;height:14px;flex:none}
+  .ph-shell .take-actions .btn.ghost{flex:0 1 auto;margin-left:0;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .page:has(>.take-hero)>.footer-hint{display:none}
+
+  /* ================================================================== 演奏：一屏，标题 · 数据 · 轨道 · 鼓区 */
+  .ph-shell .page.game-page{display:flex;flex-direction:column;gap:6px;padding:6px 12px 8px;overflow:hidden}
+  .ph-shell .game-page>*{flex:none;margin:0}
+  .ph-shell .game-header{display:flex;align-items:center;gap:10px;min-width:0}
+  .ph-shell .game-song{flex:1 1 auto;min-width:0;gap:8px}
+  .ph-shell .game-song .icon-btn{position:relative;width:30px;height:30px;min-width:0;min-height:0;border-radius:50%;background:#ffffff0a;border:1px solid var(--ph-line-hi)}
+  .ph-shell .game-song .icon-btn .icon{width:16px;height:16px}
+  .ph-shell .game-song img{width:30px;height:30px;border-radius:8px;box-shadow:0 3px 8px #00000059}
+  .ph-shell .game-song>div{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ph-shell .game-song h1{font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .game-song p{font-size:var(--ph-fs-tag);line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .game-actions{gap:5px;flex:none}
+  .ph-shell .game-actions .icon-btn{position:relative;width:30px;height:30px;min-width:0;min-height:0;border-radius:50%;background:#ffffff0a;border:1px solid var(--ph-line-hi)}
+  .ph-shell .game-actions .icon-btn .icon{width:15px;height:15px}
+  .ph-shell .game-actions .connection-pill{position:relative;height:30px;min-height:0;padding:0 10px;gap:5px;font-size:var(--ph-fs-tag);border-radius:var(--ph-r-ctl)}
+  .ph-shell .game-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:4px 12px 5px;border-radius:10px;background:#ffffff06;border:1px solid var(--ph-line)}
+  .ph-shell .stat-pair{flex-direction:column;align-items:flex-start;gap:0;line-height:1.25;min-width:0}
+  .ph-shell .stat-pair small{font-size:10px;color:var(--muted);white-space:nowrap}
+  .ph-shell .stat-pair strong{font-size:15px!important;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ph-shell .game-progress{height:3px;margin:0;border-radius:2px}
+  .ph-shell .game-page>.stage{flex:1 1 auto;height:auto;min-height:64px;border-radius:14px;border-color:var(--ph-line)}
+  .ph-shell .game-page .judgment{top:16px;font-size:22px}
+  .ph-shell .game-page .stage-message{gap:4px}
+  .ph-shell .game-page .stage-message.paused strong{font-size:20px;margin-bottom:2px}
+  .ph-shell .game-page .stage-message.paused span{font-size:11.5px}
+  .ph-shell .game-page .stage-message.paused .btn{height:30px;min-height:0;margin-top:8px!important;padding:0 16px;font-size:12.5px;border-radius:var(--ph-r-ctl);gap:5px}
+  .ph-shell .game-page .stage-message.paused .btn .icon{width:14px;height:14px}
+  /* 鼓区：一行八格，高度固定（提示条就贴着它的上沿） */
+  .ph-shell .game-pads{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;height:46px}
+  .ph-shell .game-pad{min-height:0;height:100%;padding:0 2px;border-radius:10px;font-size:11px;gap:0;justify-content:center}
+  .ph-shell .game-pad span{font-size:11px;line-height:1.2;white-space:nowrap}
+  .ph-shell .game-pads.piano-pads{height:76px;gap:4px}
+  .ph-shell .game-pads .piano-key{min-height:0;height:100%;padding:3px 1px 5px;border-bottom-width:5px;border-radius:5px 5px 11px 11px;gap:0}
+  .ph-shell .game-pads .piano-key b{font-size:18px;line-height:1.1}
+  .ph-shell .game-pads .piano-key span{font-size:9.5px;line-height:1.2}
+  .ph-shell .game-pads .piano-key kbd{display:none}
+  .ph-shell .game-bottom{margin:0;min-height:0;justify-content:center;align-items:center}
+  .ph-shell .game-bottom>span{display:none}
+  .ph-shell .game-bottom:not(:has(.game-music)){display:none}
+  .ph-shell .game-music{font-size:11px;height:24px;display:flex;align-items:center;gap:8px}
+  .ph-shell .game-music input[type="range"]{min-height:20px;height:20px}
+  .ph-shell .game-page .game-credit{display:none}
+  .ph-shell .game-page .strengths{display:flex;gap:6px;justify-content:center;margin:0!important;max-width:none!important}
+  .ph-shell .game-page .strengths button{height:26px;min-height:0;padding:0 14px;font-size:11.5px;border-radius:var(--ph-r-ctl)}
+
+  /* ================================================================== 结算 */
+  /* 左边：这一段的成绩（评级、分数）和本次表现；右边：怎么处理 · 下一步 · 排行榜。
+     每一块都在自己的一格里，不会在屏幕下沿被切掉半张卡片。 */
+  .ph-shell .page:has(>.result-page){display:flex;flex-direction:column;padding:6px 16px 8px;overflow:hidden}
+  .ph-shell .result-page{flex:1 1 auto;min-height:0;width:100%;margin:0;display:flex;flex-direction:column}
+  .ph-shell .result-page>.page-heading{flex:none;display:flex;align-items:center;gap:10px;margin:0 0 6px;min-height:30px}
+  .ph-shell .result-page>.page-heading>div{min-width:0}
+  .ph-shell .result-page>.page-heading .eyebrow{display:none}
+  .ph-shell .result-page>.page-heading h1{font-size:15.5px;line-height:1.3;letter-spacing:.2px}
+  .ph-shell .result-page>.page-heading p{margin:1px 0 0;font-size:var(--ph-fs-tag);line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .result-page>.page-heading .btn{flex:none;height:30px;min-height:0;padding:0 12px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px}
+  .ph-shell .result-page>.page-heading .btn .icon{width:14px;height:14px}
+  .ph-shell .result-page>.footer-hint{display:none}
+  /* 两列各排各的（竖向 flex 换列，不共用行高，右列不会因为左边的奖章高而空出一截）：
+     左列 评级和分数（撑满剩下的高）· 本次表现；右列 怎么处理 · 下一步 · 排行榜（撑满剩下的高，放得下几名显示几名）。
+     ::after 是一根 10px 宽、整列高的换列线：左列排完就换到右列。 */
+  .ph-shell .result-layout,.ph-shell .result-layout.solo{flex:1 1 auto;min-height:0;max-width:none;margin:0;display:flex;flex-direction:column;flex-wrap:wrap;
+    align-content:stretch;gap:6px 0;overflow:hidden}
+  .ph-shell .result-layout::after{content:"";order:3;flex:0 0 100%;width:10px}
+  .ph-shell .result-layout .result-main{display:contents}
+  .ph-shell .result-layout>.result-main>*,.ph-shell .result-layout>.result-board{width:calc(50% - 5px);margin:0}
+  .ph-shell .result-layout>.result-main>.result-hero{order:1;flex:1 1 0;min-height:0;container:ph-hero / size}
+  .ph-shell .result-layout>.result-main>.result-perf{order:2;flex:none}
+  .ph-shell .result-layout>.result-main>.result-choice{order:4;flex:none}
+  .ph-shell .result-layout>.result-main>.result-next{order:5;flex:none}
+  .ph-shell .result-layout>.result-board{order:6;flex:1 1 0;min-height:0}
+  /* 没有排行榜（关卡、示范）：右列的「下一步」撑满剩下的高，做成一张竖排的卡片 ——
+     上面一枚小图标和建议，按钮落在卡片底边，和左列的下沿对齐 */
+  .ph-shell .result-layout.solo>.result-main>.result-next{flex:1 1 auto;min-height:0;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:9px 10px 10px;overflow:hidden}
+  .ph-shell .result-layout.solo .result-next .next-icon{display:grid;flex:none;width:28px;height:28px;border-radius:9px}
+  .ph-shell .result-layout.solo .result-next .next-icon .icon{width:15px;height:15px}
+  .ph-shell .result-layout.solo .result-next .next-copy{flex:none;row-gap:3px}
+  .ph-shell .result-layout.solo .result-next .next-copy h3{font-size:14px;white-space:normal}
+  .ph-shell .result-layout.solo .result-next .next-copy p{font-size:11.5px;line-height:1.5;white-space:normal}
+  .ph-shell .result-layout.solo .result-next .next-copy .small-link{grid-row:3;grid-column:1 / -1;justify-self:start}
+  .ph-shell .result-layout.solo .result-next .result-buttons{flex:none;margin-top:auto}
+  /* 评级和分数：一枚奖章加一个分数环，下面一句鼓励 */
+  .ph-shell .result-hero{padding:6px 8px 7px;border-radius:16px;display:flex;flex-direction:column;justify-content:center;min-height:0}
+  .ph-shell .result-hero .hero-song{display:none}
+  .ph-shell .result-hero .hero-frame,.ph-shell .result-hero .hero-beams{opacity:.75}
+  .ph-shell .result-hero .hero-stage{display:flex;flex-direction:column;justify-content:center;min-height:0}
+  .ph-shell .result-hero .hero-core{gap:10px;margin:0;flex-wrap:nowrap;justify-content:center}
+  .ph-shell .result-hero .grade-emblem{width:82px;height:82px}
+  .ph-shell .result-hero .grade-rays{inset:-16px}
+  .ph-shell .result-hero .grade-disc{inset:7px;border-width:1.5px;box-shadow:0 0 0 4px color-mix(in srgb,var(--tone2) 13%,transparent),0 0 26px color-mix(in srgb,var(--tone2) 40%,transparent),inset 0 -8px 18px #0008}
+  .ph-shell .result-hero .grade-letter{font-size:41px;letter-spacing:-1.5px}
+  .ph-shell .result-hero .grade-caption{font-size:10px;line-height:1;letter-spacing:2px;margin-top:3px}
+  .ph-shell .result-hero .grade-sparks i{width:8px;height:8px}
+  /* 分数环：光晕跟着圆走（stage-theme.css 的光晕画在方盒上，会框出一个方块） */
+  .ph-shell .result-hero .score-orbit{width:88px;height:88px;border-radius:50%;box-shadow:0 0 22px #ff5e9c38,inset 0 0 16px #8b5cf640}
+  .ph-shell .result-hero .score-core strong{font-size:28px;letter-spacing:-.5px}
+  .ph-shell .result-hero .score-core span{--ph-cap:10px;font-size:var(--ph-cap);line-height:1.2;margin-top:1px;letter-spacing:0}
+  /* 「本次得分 / 100」10px 一整行比环里宽：只写「本次得分」，满分 100 由这一圈表示（示范的「示范完成」不动） */
+  .ph-shell .result-hero .score-core strong[data-score]+span{font-size:0}
+  .ph-shell .result-hero .score-core strong[data-score]+span::before{content:"本次得分";font-size:var(--ph-cap)}
+  .ph-shell .result-hero .hero-tag{font-size:12px;line-height:1.35;margin-top:4px;text-align:center;letter-spacing:.3px}
+  .ph-shell .result-hero .hero-chip{font-size:10px;margin-top:3px;padding:2px 8px;gap:4px}
+  .ph-shell .result-hero .hero-chip .icon{width:11px;height:11px}
+  /* 屏幕高、左列空得多时，奖章和分数环跟着大一档（按这张卡片自己的高度） */
+  @container ph-hero (min-height:150px){
+    .ph-shell .result-hero .grade-emblem{width:90px;height:90px}
+    .ph-shell .result-hero .grade-letter{font-size:46px}
+    .ph-shell .result-hero .score-orbit{width:94px;height:94px}
+    .ph-shell .result-hero .score-core strong{font-size:32px}
+    .ph-shell .result-hero .score-core span{--ph-cap:var(--ph-fs-tag);margin-top:2px}
+    .ph-shell .result-hero .hero-tag{font-size:12.5px;margin-top:6px}
+  }
+  @container ph-hero (min-height:172px){
+    .ph-shell .result-hero .grade-emblem{width:102px;height:102px}
+    .ph-shell .result-hero .grade-letter{font-size:52px}
+    .ph-shell .result-hero .score-orbit{width:108px;height:108px}
+    .ph-shell .result-hero .score-core strong{font-size:36px}
+    .ph-shell .result-hero .hero-tag{font-size:13px;margin-top:8px}
+  }
+  @container ph-hero (min-height:230px){
+    .ph-shell .result-hero .grade-emblem{width:122px;height:122px}
+    .ph-shell .result-hero .grade-letter{font-size:62px}
+    .ph-shell .result-hero .grade-caption{font-size:10.5px}
+    .ph-shell .result-hero .score-orbit{width:128px;height:128px}
+    .ph-shell .result-hero .score-core strong{font-size:44px}
+    .ph-shell .result-hero .hero-tag{font-size:14px;margin-top:10px}
+  }
+  /* 怎么处理：一行标题，一行按钮；定了以后是一张回执 */
+  .ph-shell .result-choice{display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:14px}
+  .ph-shell .choice-frame{border-radius:inherit;padding:1.5px}
+  .ph-shell .choice-head{display:flex;align-items:center;gap:6px;margin:0;min-width:0;flex-wrap:nowrap}
+  .ph-shell .choice-badge{flex:none;padding:1px 7px;font-size:10px;gap:4px}
+  .ph-shell .choice-badge i{width:5px;height:5px}
+  .ph-shell .choice-head h3{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .choice-tip{display:none}
+  .ph-shell .choice-actions.two,.ph-shell .choice-actions.three{display:flex;gap:5px}
+  .ph-shell .choice-actions .choice-card,.ph-shell .choice-actions .choice-card.hero,.ph-shell .choice-actions.two .choice-card.ghost{
+    flex:1 1 0;min-width:0;min-height:0;height:30px;padding:0 8px;gap:6px;border-radius:9px;grid-column:auto;grid-row:auto}
+  .ph-shell .choice-card .choice-icon{width:18px;height:18px;border-radius:6px}
+  .ph-shell .choice-card .choice-icon .icon{width:11px;height:11px}
+  .ph-shell .choice-card .choice-text strong{font-size:12px;white-space:nowrap}
+  .ph-shell .choice-card .choice-text>span,.ph-shell .choice-card .choice-go,.ph-shell .choice-card .choice-forecast{display:none}
+  .ph-shell .choice-card.hero{min-height:0;padding:0 8px;animation:none;box-shadow:none}
+  .ph-shell .choice-card.hero::after{display:none}
+  .ph-shell .choice-card.hero .choice-icon{width:18px;height:18px;border-radius:6px;background:#ffffff4d}
+  .ph-shell .choice-card.hero .choice-icon .icon{width:12px;height:12px}
+  .ph-shell .choice-card.hero .choice-text strong{font-size:12px;font-weight:750;letter-spacing:.2px}
+  .ph-shell .choice-note{display:none}
+  /* 登录后的三枚按钮（全网上榜 · 存本地 · 放弃）：和上面一样小；这一列太窄时去掉小图标，字不被切 */
+  .ph-shell .result-choice{container:ph-choice / inline-size}
+  .ph-shell .choice-actions.three .choice-card:not(.hero){padding:0 8px;gap:6px}
+  .ph-shell .choice-actions.three .choice-card:not(.hero) .choice-icon{width:18px;height:18px;border-radius:6px}
+  .ph-shell .choice-actions.three .choice-card:not(.hero) .choice-icon .icon{width:11px;height:11px}
+  .ph-shell .choice-actions.three .choice-card:not(.hero) .choice-text strong{font-size:12px}
+  @container ph-choice (max-width:284px){
+    .ph-shell .choice-actions.three .choice-card .choice-icon{display:none}
+    .ph-shell .choice-actions.three .choice-card{justify-content:center;padding:0 6px}
+  }
+  .ph-shell .result-choice.settled{display:flex;flex-direction:row;align-items:center;gap:8px;padding:6px 10px;min-height:44px;flex-wrap:nowrap}
+  .ph-shell .result-choice.settled .receipt-icon{width:26px;height:26px;box-shadow:none}
+  .ph-shell .result-choice.settled .receipt-icon .icon{width:15px;height:15px}
+  .ph-shell .result-choice.settled .receipt-copy{flex:1 1 auto;min-width:0;flex-basis:auto}
+  .ph-shell .result-choice.settled .receipt-copy strong{font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .result-choice.settled .receipt-copy p{font-size:10.5px;line-height:1.4;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .result-choice.settled .receipt-rank{flex:none;margin-left:auto;padding:3px 9px;font-size:10.5px;gap:3px}
+  /* 下一步 */
+  .ph-shell .result-next{display:flex;align-items:center;gap:6px 10px;padding:6px 8px;border-radius:14px;flex-wrap:wrap}
+  .ph-shell .result-next .next-icon{display:none}
+  /* 一句建议和「以更慢速度再练」同一行，下面一行说明 */
+  .ph-shell .next-copy{flex:1 1 100%;min-width:0;flex-basis:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px}
+  .ph-shell .next-copy .eyebrow{display:none}
+  .ph-shell .next-copy h3{grid-column:1;grid-row:1;font-size:12.5px;line-height:1.35;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .next-copy p{grid-column:1 / -1;grid-row:2;font-size:11px;line-height:1.4;margin:1px 0 0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .next-copy .small-link{grid-column:2;grid-row:1;height:20px;min-height:0;font-size:11px;gap:4px;color:var(--mint);white-space:nowrap}
+  .ph-shell .next-copy .small-link .icon{width:11px;height:11px}
+  .ph-shell .result-buttons{flex:1 1 100%;display:flex;gap:5px;flex-wrap:nowrap}
+  .ph-shell .result-buttons .btn{flex:1;height:30px;min-height:0;padding:0 8px;font-size:12px;border-radius:var(--ph-r-ctl);gap:5px;white-space:nowrap}
+  .ph-shell .result-buttons .btn .icon{width:13px;height:13px}
+  /* 本次表现：一行三个数字，下面四条判定 */
+  .ph-shell .result-perf{padding:6px 8px 7px;border-radius:14px;background:var(--ph-surface);border:1px solid var(--ph-line)}
+  .ph-shell .perf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 4px}
+  .ph-shell .perf-head .eyebrow{display:none}
+  .ph-shell .perf-head h3{font-size:12.5px;margin:0}
+  .ph-shell .perf-extra{font-size:10px;padding:1px 7px;border-radius:var(--ph-r-ctl);white-space:nowrap}
+  .ph-shell .perf-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:9px}
+  .ph-shell .perf-metric{padding:4px 7px 5px;min-width:0}
+  .ph-shell .perf-metric+.perf-metric::before{top:14%;bottom:14%}
+  .ph-shell .perf-label{font-size:10px;gap:4px;white-space:nowrap}
+  .ph-shell .perf-label::before{width:5px;height:5px}
+  .ph-shell .perf-metric strong{margin-top:1px;font-size:16px;letter-spacing:0;white-space:nowrap}
+  .ph-shell .perf-metric strong small{font-size:10px;margin-left:2px}
+  .ph-shell .perf-sub{display:none}
+  .ph-shell .perf-line{display:none}
+  .ph-shell .perf-judges{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 8px;margin:5px 0 0}
+  .ph-shell .perf-judges li{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px}
+  .ph-shell .perf-judges .j-name{flex-direction:row;align-items:baseline;gap:2px;font-size:10px;font-weight:600;white-space:nowrap}
+  .ph-shell .perf-judges .j-name em{display:none}
+  .ph-shell .perf-judges .j-bar{grid-column:1 / -1;grid-row:2;height:3px;margin-top:2px}
+  .ph-shell .perf-judges b{font-size:12px;grid-row:1;grid-column:2}
+  /* 排行榜：不在小框里滚。头一行（右边是「查看完整排行榜」）、这一遍的名次，下面放得下几名就显示几名，
+     放不下的整行不显示（按名单框自己的高度，见下面的 @container），不会有被切掉半行的名字。 */
+  .ph-shell .result-board{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:6px 8px 7px;border-radius:14px;border-color:#4d4128}
+  .ph-shell .result-board>.rb-head,.ph-shell .result-board>.rb-place{flex:none}
+  .ph-shell .rb-head{gap:7px;padding:0 96px 4px 0;margin:0 0 4px;border-bottom-color:#f8c84a26}
+  .ph-shell .result-board.guest .rb-head{padding-right:0}
+  .ph-shell .rb-head>div{display:flex;align-items:baseline;gap:6px;min-width:0}
+  .ph-shell .rb-icon{width:22px;height:22px;border-radius:7px}
+  .ph-shell .rb-icon .icon{width:13px;height:13px}
+  .ph-shell .rb-head h2{flex:none;font-size:12.5px;line-height:1.3}
+  .ph-shell .rb-head p{min-width:0;font-size:9.5px;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-shell .rb-top10{display:none}
+  .ph-shell .result-board>.rb-foot{position:absolute;top:6px;right:8px;height:22px;margin:0;padding:0;border:0;display:flex;align-items:center}
+  .ph-shell .result-board>.rb-foot>span{display:none}
+  .ph-shell .rb-foot .small-link{position:relative;min-height:0;height:22px;font-size:10.5px;gap:3px;white-space:nowrap}
+  .ph-shell .rb-foot .small-link::after{content:"";position:absolute;inset:-7px -4px}
+  .ph-shell .rb-foot .small-link .icon{width:11px;height:11px}
+  .ph-shell .rb-place{margin-bottom:4px;min-height:0}
+  .ph-shell .rb-banner{padding:4px 8px;border-radius:9px;gap:8px}
+  .ph-shell .rb-banner-copy small{font-size:9.5px}
+  .ph-shell .rb-banner-copy strong{font-size:11.5px}
+  .ph-shell .rb-banner-copy strong b{font-size:16px;margin:0 3px}
+  .ph-shell .rb-banner-week{font-size:9.5px;padding:1px 7px}
+  .ph-shell .rb-banner-crown{width:22px;height:22px}
+  .ph-shell .rb-banner-crown .icon{width:13px;height:13px}
+  .ph-shell .rb-hint,.ph-shell .rb-note{padding:3px 8px;border-radius:9px;font-size:10.5px;line-height:1.4;gap:5px}
+  .ph-shell .rb-hint .icon,.ph-shell .rb-note .icon{width:12px;height:12px;margin-top:1px}
+  .ph-shell .rb-hint.strong b{font-size:11.5px}
+  .ph-shell .rb-hint-skeleton{height:22px}
+  .ph-shell .rb-body{position:relative;flex:1 1 0;min-height:0;display:flex;flex-direction:column;container:ph-rb / size}
+  .ph-shell .rb-list{flex:none;gap:3px}
+  .ph-shell .rb-row{flex:none;min-height:0;height:24px;grid-template-columns:16px 18px minmax(0,1fr) 34px 22px;gap:5px;padding:0 6px;border-radius:7px}
+  /* 一行 24px、行距 3px：框高不到 27n−3 就只显示前 n−1 行 */
+  @container ph-rb (max-height:23.9px){.ph-shell .rb-list{visibility:hidden}}
+  @container ph-rb (max-height:50.9px){.ph-shell .rb-row:nth-child(n+2){display:none}}
+  @container ph-rb (max-height:77.9px){.ph-shell .rb-row:nth-child(n+3){display:none}}
+  @container ph-rb (max-height:104.9px){.ph-shell .rb-row:nth-child(n+4){display:none}}
+  @container ph-rb (max-height:131.9px){.ph-shell .rb-row:nth-child(n+5){display:none}}
+  @container ph-rb (max-height:158.9px){.ph-shell .rb-row:nth-child(n+6){display:none}}
+  @container ph-rb (max-height:185.9px){.ph-shell .rb-row:nth-child(n+7){display:none}}
+  @container ph-rb (max-height:212.9px){.ph-shell .rb-row:nth-child(n+8){display:none}}
+  @container ph-rb (max-height:239.9px){.ph-shell .rb-row:nth-child(n+9){display:none}}
+  @container ph-rb (max-height:266.9px){.ph-shell .rb-row:nth-child(n+10){display:none}}
+  .ph-shell .rb-rank{font-size:10px}
+  .ph-shell .rb-avatar{width:18px;height:18px;font-size:9px}
+  .ph-shell .rb-name{font-size:10.5px}
+  .ph-shell .rb-name em{font-size:8px;padding:0 4px;margin-left:3px}
+  .ph-shell .rb-meter{height:3px}
+  .ph-shell .rb-score{font-size:11px}
+  .ph-shell .rb-1 .rb-rank,.ph-shell .rb-2 .rb-rank,.ph-shell .rb-3 .rb-rank{width:16px;height:16px;font-size:9px}
+  .ph-shell .rb-1 .rb-avatar,.ph-shell .rb-2 .rb-avatar,.ph-shell .rb-3 .rb-avatar{width:18px;height:18px}
+  .ph-shell .rb-row.vacant .rb-name{letter-spacing:1px}
+  .ph-shell .rb-tag{font-size:8px;padding:0 4px;margin-left:3px}
+  /* 没加载出来：一行说明加一个按钮 */
+  .ph-shell .rb-empty{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:center;padding:2px 4px;gap:4px 8px;font-size:10.5px;line-height:1.4}
+  .ph-shell .rb-empty .icon{width:14px;height:14px}
+  .ph-shell .rb-empty .btn{height:24px;min-height:0;font-size:11px;padding:0 10px;border-radius:var(--ph-r-ctl);gap:4px}
+  .ph-shell .rb-empty .btn .icon{width:12px;height:12px}
+  /* 游客：一行「登录后查看排行榜」加一个按钮，卡片再矮也放得下 */
+  .ph-shell .rb-guest-card{left:5%;right:5%;flex-direction:row;align-items:center;justify-content:center;gap:10px;padding:5px 8px;border-radius:10px}
+  .ph-shell .rb-guest-icon{display:none}
+  .ph-shell .rb-guest-card strong{font-size:11.5px}
+  .ph-shell .rb-guest-card p{display:none}
+  .ph-shell .rb-guest-card .btn{flex:none;height:26px;min-height:0;width:auto;padding:0 10px;font-size:11.5px;margin:0}
+  /* 跟手（不计分）的结算：左边三格数字和一句话，右边说明（和关卡结算的「下一步」同一种竖排卡片） */
+  .ph-shell .hand-result{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:6px 10px}
+  .ph-shell .hand-result>.page-heading{grid-column:1 / -1;margin:0}
+  .ph-shell .hand-result>.result-hero,.ph-shell .hand-result>.result-next{min-height:0;align-self:stretch;margin:0;border-radius:16px}
+  .ph-shell .hand-result .hand-hero{padding:8px 10px}
+  .ph-shell .hand-result .hand-hero .hero-stage{padding:0}
+  .ph-shell .hand-result .hero-core{flex-direction:column;align-items:stretch;gap:10px;width:100%}
+  .ph-shell .hand-result .hand-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;max-width:none;margin:0}
+  .ph-shell .hand-result .hand-figure{flex-direction:column;align-items:center;gap:1px;padding:7px 4px 6px;border-radius:11px;border-color:var(--ph-line)}
+  .ph-shell .hand-result .hand-figure strong{font-size:20px;line-height:1.15;white-space:nowrap}
+  .ph-shell .hand-result .hand-figure strong small{font-size:10.5px}
+  .ph-shell .hand-result .hand-figure span{font-size:var(--ph-fs-tag);color:var(--muted);white-space:nowrap}
+  .ph-shell .hand-result .hand-figure>small{display:none}
+  .ph-shell .hand-result .hero-tag{margin:0;font-size:12.5px;text-align:center}
+  .ph-shell .hand-result>.result-next{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;padding:9px 10px 10px;gap:6px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+  .ph-shell .hand-result>.result-next::-webkit-scrollbar{display:none}
+  .ph-shell .hand-result .result-next .next-icon{display:grid;flex:none;width:28px;height:28px;border-radius:9px}
+  .ph-shell .hand-result .result-next .next-icon .icon{width:15px;height:15px}
+  .ph-shell .hand-result .result-next .next-copy{flex:0 0 auto;flex-basis:auto;row-gap:3px}
+  .ph-shell .hand-result .result-next .next-copy h3{font-size:14px;white-space:normal}
+  .ph-shell .hand-result .result-next .next-copy p{white-space:normal;font-size:11.5px;line-height:1.5}
+  .ph-shell .hand-result .result-next .next-copy .small-link{grid-row:3;grid-column:1 / -1;justify-self:start}
+  .ph-shell .hand-result .result-next .result-buttons{flex:0 0 auto;flex-basis:auto;margin-top:auto}
+
+  /* ================================================================== 提示条：演奏时盖在轨道中间的空处，不压数据行和鼓区 */
+  body:has(.ph-shell .game-page) .toast{top:54%;bottom:auto;max-width:min(560px,calc(100% - 96px));padding:9px 18px;font-size:12.5px;line-height:1.35;border-radius:var(--ph-r-ctl)}
+  /* 暂停时那块「稍停一拍」占着轨道正中：提示条让开 */
+  body:has(.ph-shell .game-page .stage-message.paused) .toast{visibility:hidden}
+
+  .ph-map .ph-node{animation:ph-node-in .32s cubic-bezier(.2,.9,.3,1.2) both;animation-delay:calc(60ms + var(--i,0) * 50ms)}
+  .ph-road-done{stroke-dasharray:240;stroke-dashoffset:0;animation:ph-road-in .7s cubic-bezier(.3,.7,.2,1) .1s both}
+  .ph-levels>li{animation:ph-card-in .26s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 35ms)}
+  @keyframes ph-node-in{from{opacity:0;transform:translate(-50%,-22px) scale(.86)}}
+  @keyframes ph-road-in{from{stroke-dashoffset:240}}
+  @keyframes ph-card-in{from{opacity:0;transform:translateY(6px)}}
+  @media (prefers-reduced-motion:reduce){
+    .ph-map .ph-node,.ph-road-done,.ph-levels>li{animation:none}
+    .ph-node,.ph-node-ring,.ph-lv,.ph-chbar b,.ph-me-row,.ph-next .btn,.ph-meter-bar b{transition:none;animation:none}
+  }
+}
