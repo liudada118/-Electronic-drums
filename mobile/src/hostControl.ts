@@ -13,7 +13,7 @@ const LINE_SEPARATORS = new RegExp(`[${String.fromCharCode(0x2028)}${String.from
 
 type CommandHeader = { type: 'host.command'; version: 1; requestId: string };
 export type HostCommand = CommandHeader & (
-  { action: 'refresh' | 'disconnect' | 'test' | 'exit' } |
+  { action: 'refresh' | 'search' | 'disconnect' | 'test' | 'exit' } |
   { action: 'connect'; deviceId?: string; baudRate: number; transport?: 'usb' | 'bluetooth' } |
   { action: 'configure'; settings: DrumSettings }
 );
@@ -105,6 +105,7 @@ export function parseHostCommand(raw: string): HostCommand {
   const header: CommandHeader = { type: 'host.command', version: 1, requestId: message.requestId };
   switch (message.action) {
     case 'refresh':
+    case 'search':
     case 'disconnect':
     case 'test':
     case 'exit':

@@ -28,9 +28,9 @@
     flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   };
   let A = null;   // what app.js hands over (attach)
-  // The secondary pages: the open chapter of 闯关练习 (its index), the open list of 我的 ('works' | 'runs' | 'downloads')
-  // and the 圈子 of 排行榜.
-  const view = { chapter: null, my: null, circles: false };
+  // The secondary pages: the open list of 我的 ('works' | 'runs' | 'downloads') and the 圈子 of 排行榜. The chapter of
+  // 闯关练习 unfolded on its road, for each instrument on its own (the drums' and the piano's courses are separate).
+  const view = { open: { drum: null, piano: null }, my: null, circles: false };
   // The pages drawn in their own files (phone-course.js: 闯关 and 我的; phone-board.js: 排行榜) register here.
   const pages = {};
   const P = (name) => pages[name] || {};
@@ -423,7 +423,7 @@
       return true;
     }
     const page = A.state.page;
-    if (page === 'lessons' && view.chapter != null) { view.chapter = null; A.render(); return true; }
+    if (page === 'lessons' && P('course').closeChapter && P('course').closeChapter()) return true;
     if (page === 'history' && view.my) { view.my = null; A.render(); return true; }
     if (page === 'leaderboard' && view.circles && P('board').showCircles) { P('board').showCircles(false); return true; }
     if (page === 'work') { view.my = 'works'; A.navTo('history'); return true; }   // to the list it was opened from
@@ -448,15 +448,15 @@
     if (button.hasAttribute('data-phone-back')) { back(); return; }
     // 返回我的 on 听回放 goes back to the list of works it was opened from, as the back button does.
     if (A.state.page === 'work' && button.dataset.nav === 'history' && button.closest('.page-heading')) view.my = 'works';
-    if (button.dataset.phoneChapter != null) { view.chapter = Number(button.dataset.phoneChapter); A.render(); window.scrollTo(0, 0); return; }
+    if (button.dataset.phoneChapter != null && P('course').toggleChapter) { P('course').toggleChapter(Number(button.dataset.phoneChapter)); return; }
     if (button.dataset.phoneMy) { view.my = button.dataset.phoneMy; A.render(); window.scrollTo(0, 0); return; }
     if (button.hasAttribute('data-phone-circles') && P('board').showCircles) { P('board').showCircles(!view.circles); return; }
     // A circle picked on 圈子 shows its board (leaderboard.js changes the board as on a computer).
     if (view.circles && button.dataset.lbScope && button.closest('.lb-circles') && P('board').showCircles) P('board').showCircles(false);
     // The rail goes to a page's own first screen; on the page already shown, back to it from a secondary page.
     if (button.closest('.sidebar') && button.dataset.nav) {
-      const open = view.chapter != null || view.my != null || view.circles;
-      view.chapter = null; view.my = null; view.circles = false;
+      const open = view.my != null || view.circles;
+      view.my = null; view.circles = false;
       if (open && button.dataset.nav === A.state.page) A.render();
     }
   }, true);

@@ -5,8 +5,9 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Detection settings. `threshold` and `fullScale` are in the unit of a zone's energy: the sum, over
- * the zone's cells, of how far each reading is above `noiseFloor`.
+ * Detection settings. The drums are read by HITLAB (HitlabAlgorithm): `steps` and `retriggerNanos` are its
+ * quantizationSteps and minRetriggerMs. `threshold` and `fullScale` belong to the keys, in the unit of a key's
+ * weight: the sum, over its cells, of how far each reading is above `noiseFloor`.
  */
 data class DetectorConfig(
   /** Pad played by each of the eight zones (an index into DrumVoices.PAD_NAMES), or OFF. */
@@ -15,9 +16,10 @@ data class DetectorConfig(
   val fullScale: Int = thresholdFor(DEFAULT_SENSITIVITY) * FULL_SCALE_RATIO,
   /** Taken off every reading (0 – 255) before anything else is done with it; what is left below zero counts as zero. */
   val noiseFloor: Int = DEFAULT_NOISE_FLOOR,
-  val retriggerNanos: Long = 55_000_000L,
-  /** A zone that rises less than this share of the strongest zone is treated as spill-over. */
-  val crosstalk: Float = 0.3f,
+  /** The drums: how far one point has to rise in one frame for a strike to begin (HITLAB's quantizationSteps). */
+  val steps: Int = stepsFor(DEFAULT_SENSITIVITY),
+  /** The drums: the shortest time between two strikes on one spot (HITLAB's minRetriggerMs). */
+  val retriggerNanos: Long = DEFAULT_RETRIGGER_NANOS,
   /**
    * Read the piano side of the mat (the eight keys of SensorMap.KEY_RAW) instead of the drum zones.
    * The page says which side is up: one press alone cannot tell.
@@ -26,7 +28,7 @@ data class DetectorConfig(
 ) {
   fun withSensitivity(sensitivity: Double): DetectorConfig {
     val threshold = thresholdFor(sensitivity)
-    return copy(threshold = threshold, fullScale = threshold * FULL_SCALE_RATIO)
+    return copy(threshold = threshold, fullScale = threshold * FULL_SCALE_RATIO, steps = stepsFor(sensitivity))
   }
 
   fun withNoiseFloor(noiseFloor: Int): DetectorConfig = copy(noiseFloor = noiseFloor.coerceIn(0, 255))
@@ -34,6 +36,7 @@ data class DetectorConfig(
   companion object {
     const val DEFAULT_SENSITIVITY = 0.6
     const val DEFAULT_NOISE_FLOOR = 8
+    const val DEFAULT_RETRIGGER_NANOS = 30_000_000L
     const val FULL_SCALE_RATIO = 12
     /** A zone that is switched off: it reports no hits and takes no part in the spill-over test. */
     const val OFF = -1
@@ -48,25 +51,33 @@ data class DetectorConfig(
       DrumVoices.TOM_LO, DrumVoices.KICK, DrumVoices.SNARE
     )
 
-    /** 0 = least sensitive (needs a rise of 500), 1 = most sensitive (60). Not calibrated on a drum yet. */
+    /** The keys: 0 = least sensitive (needs a rise of 500), 1 = most sensitive (60). */
     fun thresholdFor(sensitivity: Double): Int =
       (60 + (1 - sensitivity.coerceIn(0.0, 1.0)) * 440).roundToInt()
+
+    /** The drums: HITLAB's quantizationSteps, 5 (least sensitive) to 1; 0.6 gives HITLAB's own 2. stepsFor of drum-sensor.js. */
+    fun stepsFor(sensitivity: Double): Int =
+      maxOf(1, HitlabAlgorithm.jsRound((1 - sensitivity.coerceIn(0.0, 1.0)) * 5).toInt())
   }
 }
 
 fun interface HitSink {
-  fun onHit(zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long)
+  /**
+   * `timeNanos` is when the frame that reported the hit was read; `onsetNanos` when the frame on which it began was
+   * (the same for a key; for a drum strike about 30 ms earlier: HITLAB reports it once it has found its peak).
+   */
+  fun onHit(zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, onsetNanos: Long)
 }
 
 /**
  * Turns complete pressure frames into drum hits on the eight zones of SensorMap.
  *
- * A hit is a zone whose energy jumps by at least `threshold` against the lower of its two previous
- * frames. It is reported on the frame where the jump is first seen, so the sound does not wait for
- * the pressure peak; the strength is therefore taken from that first frame. A zone then stays quiet
- * for `retriggerNanos`, and a weaker jump in another zone at the same moment counts as spill-over.
- * A load that is simply resting on the pad never jumps, so it does not trigger. Pressure outside
- * the zones is not looked at.
+ * The drums are read by HITLAB (HitlabAlgorithm, the same as hitlab-algorithm.js of the pages): a point that rises
+ * fast starts a strike, which is reported once its peak has been looked for, about 30 ms later, with HITLAB's
+ * velocity. A load at rest and a slow press do not start one; a strike more than four points away from every zone
+ * plays nothing. The frames are timed as createDetector() of drum-sensor.js times them (FrameClock), so that a burst
+ * of frames that arrive together does not look like a gap or a jump. The levels are each zone's energy (the sum of
+ * its readings above `noiseFloor`), for the panel's meters.
  *
  * With `DetectorConfig.piano` the other side of the mat is read: eight keys that are pressed, not
  * struck, with the rules of the pages' drum-sensor.js (see processKeys). A key is reported with the
@@ -80,8 +91,16 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
   private val rise = IntArray(ZONES)
   private val hasHit = BooleanArray(ZONES)
   private val lastHit = LongArray(ZONES)
-  private val hitBase = IntArray(ZONES)
   private var seen = 0L
+  // The drums: HITLAB with the settings it was given last, the frame clock, this frame's readings, and for the last
+  // frames their time on that clock and when they were read (a ring of RECENT).
+  private val hitlab = HitlabAlgorithm(ZONE_CELLS, hitlabConfig(config))
+  private var hitlabSettings = hitlabConfig(config)
+  private val clock = FrameClock()
+  private val cells = IntArray(SensorMap.POINTS)
+  private val recentAt = DoubleArray(RECENT)
+  private val recentNanos = LongArray(RECENT)
+  private var recentCount = 0L
   // The side of the mat read last: true for the keys.
   private var piano = config.piano
   // Keys only: the key's weight and the weight on its core in this frame, what it gained this frame,
@@ -111,6 +130,9 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
 
   /** Forget the previous frames, for a new connection. */
   fun reset() {
+    hitlab.reset()
+    clock.reset()
+    recentCount = 0
     seen = 0
     for (zone in 0 until ZONES) {
       energy[zone] = 0
@@ -156,51 +178,47 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
     if (piano) return processKeys(frame, offset, timeNanos, config, sink)
     val pads = config.zonePads
     val floor = config.noiseFloor
+    val raw = SensorMap.RAW_INDEX
+    for (cell in 0 until SensorMap.POINTS) {
+      val value = (frame[offset + raw[cell]].toInt() and 0xff) - floor
+      cells[cell] = if (value > 0) value else 0
+    }
     for (zone in 0 until ZONES) {
       var sum = 0
-      for (raw in SensorMap.ZONE_RAW[zone]) {
-        val value = frame[offset + raw].toInt() and 0xff
-        if (value > floor) sum += value - floor
-      }
+      for (cell in ZONE_CELLS[zone]) sum += cells[cell]
       energy[zone] = sum
     }
-
+    val settings = hitlabConfig(config)
+    if (settings != hitlabSettings) { hitlab.configure(settings); hitlabSettings = settings }
+    val at = clock.at(timeNanos / 1e6)
+    val found = hitlab.process(cells, at)
+    // This frame's time on the clock and when it was read, for the frame a strike began on.
+    val slot = (recentCount % RECENT).toInt()
+    recentAt[slot] = at
+    recentNanos[slot] = timeNanos
+    recentCount++
     var hits = 0
-    if (seen >= WARM_UP) {
-      var strongest = 0
-      // What a zone that was just hit has risen to by now: spill-over is judged against that, not
-      // against the first, possibly partial, frame of the hit.
-      var reference = 0
-      for (zone in 0 until ZONES) {
-        if (pads[zone] < 0) {
-          rise[zone] = 0
-          continue
-        }
-        val sinceHit = if (hasHit[zone]) timeNanos - lastHit[zone] else Long.MAX_VALUE
-        val jump = energy[zone] - minOf(previous[zone], earlier[zone])
-        rise[zone] = if (jump >= config.threshold && sinceHit >= config.retriggerNanos) jump else 0
-        if (rise[zone] > strongest) strongest = rise[zone]
-        if (sinceHit <= SPILL_WINDOW_NANOS) reference = maxOf(reference, energy[zone] - hitBase[zone])
-      }
-      if (strongest > 0) {
-        val minimum = maxOf(reference, strongest) * config.crosstalk
-        for (zone in 0 until ZONES) {
-          val jump = rise[zone]
-          if (jump == 0 || jump < minimum) continue
-          hasHit[zone] = true
-          lastHit[zone] = timeNanos
-          hitBase[zone] = energy[zone] - jump
-          sink.onHit(zone, pads[zone], velocityOf(jump, config.fullScale), jump, timeNanos)
-          hits++
-        }
-      }
-    }
-    for (zone in 0 until ZONES) {
-      earlier[zone] = previous[zone]
-      previous[zone] = energy[zone]
+    for (hit in found) {
+      val zone = hit.zone
+      if (zone < 0 || zone >= ZONES || pads[zone] < 0) continue
+      val velocity = (hit.velocity / 127f).coerceIn(0.05f, 1f)
+      val rise = HitlabAlgorithm.jsRound(HitlabAlgorithm.jsRound(hit.increment * 10) / 10).toInt()
+      sink.onHit(zone, pads[zone], velocity, rise, timeNanos, onsetOf(hit, timeNanos))
+      hits++
     }
     seen++
     return hits
+  }
+
+  /** When the frame a strike began on was read: the earliest kept frame at or after its onset on the clock. */
+  private fun onsetOf(hit: HitlabAlgorithm.Hit, timeNanos: Long): Long {
+    var found = -1L
+    val kept = minOf(recentCount, RECENT.toLong()).toInt()
+    for (back in 0 until kept) {
+      val slot = ((recentCount - 1 - back) % RECENT).toInt()
+      if (recentAt[slot] >= hit.onsetMs - 0.5) found = recentNanos[slot] else break
+    }
+    return if (found >= 0) found else timeNanos - (hit.latencyMs * 1e6).toLong()
   }
 
   /**
@@ -251,7 +269,7 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
         val carried = peak[key] - base[key]
         if (weight < valley[key]) valley[key] = weight
         if (peak[key] - valley[key] >= maxOf(threshold.toDouble(), carried * KEY_REPRESS)) fell[key] = true
-        if (fell[key] && weight - valley[key] >= maxOf(threshold.toDouble(), carried * KEY_AGAIN) && quietAt(key, timeNanos, config)) {
+        if (fell[key] && weight - valley[key] >= maxOf(threshold.toDouble(), carried * KEY_AGAIN) && quietAt(key, timeNanos)) {
           rise[key] = weight - valley[key]
         } else if (weight - base[key] <= carried * KEY_RELEASE) {
           down[key] = false
@@ -268,7 +286,7 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
         else if (weight - base[key] < threshold / 2.0) base[key] += (weight - base[key]) * KEY_CREEP
         if (core[key] < coreBase[key]) coreBase[key] = maxOf(core[key].toDouble(), coreBase[key] * KEY_FALL)
         else if (core[key] - coreBase[key] < threshold / 4.0) coreBase[key] += (core[key] - coreBase[key]) * KEY_CREEP
-        if (own[key] >= threshold && quietAt(key, timeNanos, config) && onCore(key)) rise[key] = own[key].roundToInt()
+        if (own[key] >= threshold && quietAt(key, timeNanos) && onCore(key)) rise[key] = own[key].roundToInt()
       }
       energy[key] = own[key].roundToInt()
     }
@@ -283,7 +301,7 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
         valley[key] = total[key]
         hasHit[key] = true
         lastHit[key] = timeNanos
-        sink.onHit(key, KEY_PAD + key, velocityOf(speed, KEY_FULL), rise[key], timeNanos)
+        sink.onHit(key, KEY_PAD + key, velocityOf(speed, KEY_FULL), rise[key], timeNanos, timeNanos)
         hits++
       }
     }
@@ -304,8 +322,8 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
     return sum
   }
 
-  private fun quietAt(key: Int, timeNanos: Long, config: DetectorConfig): Boolean =
-    !hasHit[key] || timeNanos - lastHit[key] >= config.retriggerNanos
+  private fun quietAt(key: Int, timeNanos: Long): Boolean =
+    !hasHit[key] || timeNanos - lastHit[key] >= KEY_QUIET_NANOS
 
   /** Whether a key may be pressed for its core and its pace: always, unless a neighbour carries more. */
   private fun onCore(key: Int): Boolean {
@@ -341,9 +359,22 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
 
   companion object {
     const val ZONES = SensorMap.ZONES
-    /** Frames needed before a jump can be told from a load that was already there. */
+    /** Keys: frames needed before a press can be told from a load that was already there. */
     const val WARM_UP = 2L
-    const val SPILL_WINDOW_NANOS = 25_000_000L
+    /** Keys: the quiet time after a press (55 ms, as before HITLAB; the drums' 连击间隔 does not apply to them). */
+    const val KEY_QUIET_NANOS = 55_000_000L
+    /** Where the drums' meters end: the pressure a strike of full strength adds (HITLAB's fullScaleIncrement). */
+    const val HITLAB_FULL = 450
+    /** Frames kept to find the one a strike began on (a strike is reported at most 60 ms after it began). */
+    private const val RECENT = 10
+
+    /** The cells of each drum zone, in cell order (row * 32 + column), as ZONE_CELLS of drum-sensor.js. */
+    val ZONE_CELLS: Array<IntArray> = Array(ZONES) { zone -> (0 until SensorMap.POINTS).filter { SensorMap.ZONE_OF_CELL[it] == zone }.toIntArray() }
+
+    fun hitlabConfig(config: DetectorConfig) = HitlabAlgorithm.Config(
+      quantizationSteps = config.steps.toDouble(),
+      minRetriggerMs = config.retriggerNanos / 1e6
+    )
 
     /** A key's hit is reported with the pad KEY_PAD + key, above every drum pad. */
     const val KEY_PAD = 100
@@ -378,5 +409,43 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
       val share = (rise.toFloat() / maxOf(1, fullScale)).coerceIn(0f, 1f)
       return share.pow(0.6f).coerceIn(0.05f, 1f)
     }
+  }
+}
+
+/**
+ * The time each frame is given for HITLAB: when it arrived, but no sooner than nine tenths of a frame after the one
+ * before, the length of a frame being followed as the average time between arrivals. Frames come in bursts (one USB
+ * read or one Bluetooth notification can finish several), while the drum takes them at a steady pace, and HITLAB
+ * measures how fast each point rises per millisecond and starts again after a gap of 0 or less or more than 80 ms.
+ * createFrameClock of drum-sensor.js, the same arithmetic. Times in milliseconds.
+ */
+class FrameClock {
+  private var last = Double.NaN
+  private var arrived = 0.0
+  private var period = FRAME_MS
+
+  fun reset() {
+    last = Double.NaN
+    arrived = 0.0
+    period = FRAME_MS
+  }
+
+  fun at(time: Double): Double {
+    if (last.isNaN()) {
+      last = time
+      arrived = time
+      return time
+    }
+    period += (minOf(maxOf(time - arrived, 0.0), GAP_MAX) - period) * FOLLOW
+    arrived = time
+    last = maxOf(time, last + period * SPACING)
+    return last
+  }
+
+  companion object {
+    private const val FRAME_MS = 10.3
+    private const val FOLLOW = 0.05
+    private const val GAP_MAX = 80.0
+    private const val SPACING = 0.9
   }
 }

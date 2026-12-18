@@ -5,7 +5,7 @@ import XCTest
 /// Android apps hear the same hits.
 final class HitDetectorTests: XCTestCase {
   private struct Hit {
-    let zone: Int, pad: Int, velocity: Float, rise: Int, time: UInt64
+    let zone: Int, pad: Int, velocity: Float, rise: Int, time: UInt64, onset: UInt64
   }
 
   private let frameNanos: UInt64 = 10_000_000
@@ -28,99 +28,117 @@ final class HitDetectorTests: XCTestCase {
   }
 
   private func blank() -> [UInt8] { [UInt8](repeating: 0, count: 1024) }
+  private func quiet(_ count: Int) -> [[UInt8]] { (0..<count).map { _ in blank() } }
+
+  /// A strike held for two frames on `zone` after four quiet frames, then quiet again (HITLAB reports it 30 ms in).
+  private func strikeOn(_ zone: Int, _ value: Int = 200) -> [[UInt8]] {
+    quiet(4) + [pressZone(blank(), zone, value), pressZone(blank(), zone, value)] + quiet(6)
+  }
 
   private func run(_ detector: HitDetector, _ frames: [[UInt8]], start: UInt64 = 0) -> [Hit] {
     var hits: [Hit] = []
     for (index, frame) in frames.enumerated() {
-      detector.process(frame[...], timeNanos: start + UInt64(index) * frameNanos) { zone, pad, velocity, rise, time in
-        hits.append(Hit(zone: zone, pad: pad, velocity: velocity, rise: rise, time: time))
+      detector.process(frame[...], timeNanos: start + UInt64(index) * frameNanos) { zone, pad, velocity, rise, time, onset in
+        hits.append(Hit(zone: zone, pad: pad, velocity: velocity, rise: rise, time: time, onset: onset))
       }
     }
     return hits
   }
 
-  func testEachZoneReportsItsOwnPad() {
+  func testEachZoneReportsItsOwnPadOnceWithTheTimeItBegan() {
     XCTAssertEqual(HitDetector.zones, 8)
     for zone in 0..<8 {
-      let hits = run(HitDetector(), [blank(), blank(), pressZone(blank(), zone, 200)])
+      let hits = run(HitDetector(), strikeOn(zone))
       XCTAssertEqual(hits.count, 1)
       XCTAssertEqual(hits[0].zone, zone)
       XCTAssertEqual(hits[0].pad, DetectorConfig.defaultZonePads[zone])
       XCTAssertEqual(hits[0].rise, 9 * (200 - 8))
+      XCTAssertEqual(hits[0].onset, 4 * frameNanos)
+      XCTAssertEqual(hits[0].time, 7 * frameNanos)
+      XCTAssertEqual(hits[0].velocity, 1)
     }
     XCTAssertEqual(DetectorConfig.defaultZonePads, [2, 0, 5, 4, 1, 7, 6, 3])
   }
 
-  func testOneStrikeIsOneHitOnTheFrameItAppears() {
-    let strike = pressZone(blank(), 0, 180)
-    let louder = pressZone(blank(), 0, 240)
-    let hits = run(HitDetector(), [blank(), blank(), blank(), strike, louder, strike, blank(), blank()])
-    XCTAssertEqual(hits.count, 1)
-    XCTAssertEqual(hits[0].zone, 0)
-    XCTAssertEqual(hits[0].time, 3 * frameNanos)
-    XCTAssertEqual(hits[0].rise, 9 * (180 - 8))
-  }
-
   func testHarderStrikeIsLouder() {
-    let soft = run(HitDetector(), [blank(), blank(), pressZone(blank(), 4, 60)])
-    let hard = run(HitDetector(), [blank(), blank(), pressZone(blank(), 4, 250)])
+    let soft = run(HitDetector(), strikeOn(4, 30))
+    let hard = run(HitDetector(), strikeOn(4, 250))
     XCTAssertEqual(soft.count, 1)
     XCTAssertEqual(hard.count, 1)
     XCTAssertGreaterThan(hard[0].velocity, soft[0].velocity)
     XCTAssertTrue(soft[0].velocity >= 0.05 && hard[0].velocity <= 1)
+    XCTAssertEqual(soft[0].velocity, Float((1 + 126 * pow(9.0 * 22 / 450, 0.7)).rounded()) / 127, accuracy: 1e-6)
   }
 
   func testRestingOrCreepingLoadDoesNotTrigger() {
-    let resting = (0..<6).map { _ in press(blank(), 2, 2, 200, rows: 3, columns: 8) }
+    let resting = (0..<20).map { _ in press(blank(), 2, 2, 200, rows: 3, columns: 8) }
     XCTAssertEqual(run(HitDetector(), resting).count, 0)
-    let creeping = (1...40).map { pressZone(blank(), 5, $0 * 5) }
+    let creeping = quiet(4) + (1...60).map { pressZone(blank(), 5, $0 + 8) }
     XCTAssertEqual(run(HitDetector(), creeping).count, 0)
   }
 
   func testStrikeOnTopOfRestingLoadTriggers() {
     let resting = press(blank(), 2, 2, 120, rows: 3, columns: 8)
     let struck = pressZone(resting, 3, 220)
-    let hits = run(HitDetector(), [resting, resting, resting, struck])
+    let hits = run(HitDetector(), Array(repeating: resting, count: 5) + [struck, struck] + Array(repeating: resting, count: 4))
     XCTAssertEqual(hits.count, 1)
     XCTAssertEqual(hits[0].zone, 3)
-    XCTAssertEqual(hits[0].rise, 9 * (220 - 8))
+    XCTAssertEqual(hits[0].onset, 5 * frameNanos)
   }
 
   func testSecondStrikeCountsOnlyAfterTheQuietTime() {
-    let strike = pressZone(blank(), 1, 200)
-    let frames = [blank(), blank(), strike, blank(), strike, blank(), blank(), blank(), blank(), blank(), strike]
-    let hits = run(HitDetector(), frames)
-    XCTAssertEqual(hits.map(\.time), [2 * frameNanos, 10 * frameNanos])
-    XCTAssertTrue(hits.allSatisfy { $0.zone == 1 })
+    let held = pressZone(blank(), 1, 120)
+    let again = pressZone(blank(), 1, 230)
+    let frames = quiet(4) + Array(repeating: held, count: 5) + [again, again] + quiet(8)
+    XCTAssertEqual(run(HitDetector(), frames).map(\.onset), [4 * frameNanos, 9 * frameNanos])
+    var slow = DetectorConfig()
+    slow.retriggerNanos = 60_000_000
+    XCTAssertEqual(run(HitDetector(config: slow), frames).map(\.onset), [4 * frameNanos])
+    XCTAssertEqual(DetectorConfig().retriggerNanos, 30_000_000)
   }
 
   func testTwoZonesStruckTogetherBothCount() {
     let both = pressZone(pressZone(blank(), 0, 200), 7, 170)
-    XCTAssertEqual(Set(run(HitDetector(), [blank(), blank(), both]).map(\.zone)), [0, 7])
+    XCTAssertEqual(Set(run(HitDetector(), quiet(4) + [both, both] + quiet(6)).map(\.zone)), [0, 7])
   }
 
   func testNoiseFloorIsClampedAndApplied() {
     XCTAssertEqual(DetectorConfig().noiseFloor, 8)
     XCTAssertEqual(DetectorConfig().withNoiseFloor(-5).noiseFloor, 0)
     XCTAssertEqual(DetectorConfig().withNoiseFloor(300).noiseFloor, 255)
-    let quiet = DetectorConfig().withNoiseFloor(30)
-    let high = [UInt8](repeating: 30, count: 1024)
-    let hits = run(HitDetector(config: quiet), [high, high, pressZone(high, 3, 200)])
-    XCTAssertEqual(hits.count, 1)
-    XCTAssertEqual(hits[0].rise, 9 * (200 - 30))
+    let flicker = (0..<40).map { $0 > 4 && $0 % 6 == 0 ? press(blank(), 3, 24, 6, rows: 1, columns: 2) : blank() }
+    XCTAssertGreaterThan(run(HitDetector(config: DetectorConfig().withNoiseFloor(0)), flicker).count, 0)
+    XCTAssertEqual(run(HitDetector(), flicker).count, 0)
   }
 
-  func testSensitivityThresholds() {
-    XCTAssertEqual(DetectorConfig.thresholdFor(0), 500)
-    XCTAssertEqual(DetectorConfig.thresholdFor(1), 60)
+  func testSensitivitySetsHowFarOnePointMustRise() {
+    XCTAssertEqual([0, 0.2, 0.4, 0.6, 0.8, 1].map(DetectorConfig.stepsFor), [5, 4, 3, 2, 1, 1])
+    XCTAssertEqual(DetectorConfig().steps, 2)
+    func light(_ rise: Int) -> [[UInt8]] { quiet(4) + [pressZone(blank(), 6, 8 + rise), pressZone(blank(), 6, 8 + rise)] + quiet(6) }
+    for (sensitivity, steps) in [(0.0, 5), (0.4, 3), (0.6, 2), (1.0, 1)] {
+      let config = DetectorConfig().withSensitivity(sensitivity)
+      XCTAssertEqual(run(HitDetector(config: config), light(steps)).count, 1)
+      if steps > 1 { XCTAssertEqual(run(HitDetector(config: config), light(steps - 1)).count, 0) }
+    }
+    // the keys keep their threshold
     XCTAssertEqual(DetectorConfig.thresholdFor(0.6), 236)
-    XCTAssertEqual(DetectorConfig().fullScale, 236 * 12)
   }
 
   func testZoneSwitchedOffReportsNothing() {
     var off = DetectorConfig()
     off.zonePads[1] = DetectorConfig.off
-    XCTAssertEqual(run(HitDetector(config: off), [blank(), blank(), pressZone(blank(), 1, 250)]).count, 0)
+    XCTAssertEqual(run(HitDetector(config: off), strikeOn(1, 250)).count, 0)
+  }
+
+  func testFramesThatArriveTogetherAreNotAGap() {
+    let detector = HitDetector()
+    let frames = quiet(4) + [pressZone(blank(), 0, 200), pressZone(blank(), 0, 200)] + quiet(8)
+    var onsets: [UInt64] = []
+    for (index, frame) in frames.enumerated() {
+      let time: UInt64 = index <= 4 ? UInt64(index) * frameNanos : 110_000_000 + UInt64(index) * 10_000
+      detector.process(frame[...], timeNanos: time) { _, _, _, _, _, onset in onsets.append(onset) }
+    }
+    XCTAssertEqual(onsets, [4 * frameNanos])
   }
 
   // MARK: SensorMap
@@ -150,7 +168,7 @@ final class HitDetectorTests: XCTestCase {
 
   private final class Recorder: DrumSessionListener {
     var hits: [(zone: Int, pad: Int)] = []
-    func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, sequence: Int) {
+    func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, onsetNanos: UInt64, sequence: Int) {
       hits.append((zone, pad))
     }
     func session(_ session: DrumSession, monitorFrame frame: String, levels: [Int]) {}
@@ -176,11 +194,11 @@ final class HitDetectorTests: XCTestCase {
     }
     let recorder = Recorder()
     let session = DrumSession(config: DetectorConfig(), connectionId: "c1", deviceId: "d1", listener: recorder)
-    let frames = [blank(), blank(), pressZone(blank(), 6, 220)]
+    let frames = strikeOn(6, 220)
     for (index, frame) in frames.enumerated() {
       session.accept(Data(record(frame, seq: UInt32(index))), timeNanos: UInt64(index) * frameNanos)
     }
-    XCTAssertEqual(session.frames, 3)
+    XCTAssertEqual(session.frames, frames.count)
     XCTAssertEqual(session.rejected, 0)
     XCTAssertEqual(recorder.hits.count, 1)
     XCTAssertEqual(recorder.hits.first?.zone, 6)

@@ -6,7 +6,7 @@
 
 本工程把 BEATLAB 浏览器原型（`F:\电子鼓\app-prototype`）装进安卓应用，并接入 USB 串口的传感器鼓。结构借鉴 shroom 的 iPad 应用（`C:\code\shroom1.0\mobile`）：React Native 管理连接与生命周期，离线 WebView 显示界面，原生模块读串口。与 shroom 不同的是，这里的数据不能丢、不能等：敲击声由原生层直接发出，JavaScript 和网页只在事后收到同一次击打，用于画面和判定。
 
-鼓的协议、传感器点位、八个鼓区和鼓声以传感器鼓工作台的源码为准（`织物电子鼓_完整源码_4a04fbb\fabricdrum-source`，提交 `4a04fbbb0f1ac929c9aaaf1cf906d3e6d65a8b63`，一个 React / Web Serial 的浏览器工作台）。它放在本工程目录里作只读参照，不参与构建。击打识别是例外：按产品决定保留本工程原有的算法，没有采用工作台的算法。
+鼓的协议、传感器点位、八个鼓区和鼓声以传感器鼓工作台的源码为准（`织物电子鼓_完整源码_4a04fbb\fabricdrum-source`，提交 `4a04fbbb0f1ac929c9aaaf1cf906d3e6d65a8b63`，一个 React / Web Serial 的浏览器工作台）。它放在本工程目录里作只读参照，不参与构建。击打识别是例外：没有采用工作台的算法，2026-12-17 起鼓用 HITLAB 的算法（原型 `app-prototype/hitlab-algorithm.js`，2026-12-08 敏感优先版），原生层是它的逐行移植。
 
 逻辑有自动测试，安装包可以构建；真机和真鼓上的表现尚未验证，见第 9 节。
 
@@ -64,7 +64,8 @@ beatlab-mobile/
 │           │   ├── usb/Ch340Baud.kt          波特率寄存器
 │           │   ├── protocol/PressureFrameParser.kt   定长分帧：前置 / 后置 / 自动
 │           │   ├── detect/SensorMap.kt       22×32 点位、帧内位置、八个鼓区
-│           │   ├── detect/HitDetector.kt     八个鼓区上的击打识别
+│           │   ├── detect/HitDetector.kt     八个鼓区上的击打识别（鼓交给 HITLAB，琴键用原规则）
+│           │   ├── detect/HitlabAlgorithm.kt HITLAB 鼓击打算法的移植（敏感优先版）
 │           │   ├── audio/DrumSounds.kt       十五种合成鼓声的参数与渲染
 │           │   ├── audio/DrumVoices.kt       八个鼓、两套鼓组：采样或合成
 │           │   ├── audio/WavReader.kt        读 16 位 PCM 的 WAV
@@ -113,9 +114,9 @@ flowchart LR
 2. **分帧**：`PressureFrameParser` 是工作台 `protocol.ts` 中 `FrameParser` 的移植。一帧固定为 1024 个压力字节加 4 字节分隔符 `AA 55 03 99`，不在数据里搜索分隔符，所以数据中恰好出现同样的四个字节不会切错帧。三种方式：帧头在前（分隔符后的 1024 字节一到齐就交出）、帧尾在后（1024 字节后必须跟着分隔符）、自动（第一个分隔符之前已有 1024 字节以上按帧尾，否则按帧头）。边界不在应有位置时记一次坏帧并重新找分隔符，丢掉的字节另行计数。连续数据流里两种方式切出的是同样的 1024 字节。
 3. **点位**：`SensorMap` 按工作台的 `mapping.ts` 取出有效点。第 r 行（上起 0–21）第 c 列（左起 0–31，传感器正面）在帧里的位置是 `c×32+21−r`，即硬件通道号 `c×32+22−r` 减一；四角为 CH22、CH1014、CH1、CH993。每 32 个字节里位置 22–31 的那 10 个（共 320 个）没有交叉点，不读。
 4. **鼓区**：八个区的轮廓取自工作台 `layout.ts` 的 `SHAPES`，一个点的中心落在轮廓内就属于该区（与工作台的 `shapeCells` 同一算法，逐点比对一致）。各区点数为 24、24、24、88、88、26、29、26，共 329 个；其余 375 个点不属于任何区。
-5. **识别**：`HitDetector` 对每帧计算八个区的能量（区内各点读数减去底噪后大于 0 的部分之和；底噪即 `DetectorConfig.noiseFloor`，默认 8，由面板的“底噪扣除”设定）。某区能量比前两帧中较低的一帧高出阈值，且已过连击间隔，即为一次击打；力度取这次升高量相对满量程的比例，经 0.6 次幂压缩到 0.05–1。同一时刻其他区的升高若不足最强一区的 30%，按串扰丢弃；刚击中的区在 25 毫秒内继续升高，串扰按升高后的值比较。连接后的前两帧只建立基线。设为"关闭"的区不产生击打，也不参与串扰比较。这是本工程第一版的算法，不是工作台 `engine.ts` 的算法（后者阈值为 1、无连击间隔、按回落再升判定、力度取峰值 ÷ 255）。
+5. **识别**：`HitDetector` 先把每个点的读数减去底噪（`DetectorConfig.noiseFloor`，默认 8，由面板的“底噪扣除”设定），鼓交给 `HitlabAlgorithm`——原型 `hitlab-algorithm.js`（HITLAB 2026-12-08 敏感优先版）的逐行移植，八个区的点取自 `SensorMap`，所以它报出的区号就是本工程的鼓区号。它逐点看压力的快速上升，在 30 毫秒内找峰，单点也能触发；一直压着的东西算背景，不触发。所以一次击打在起点之后约 30 毫秒才发声。力度为 HITLAB 的 1–127 除以 127（不低于 0.05）。灵敏度换算成量化步长（`stepsFor`：0→5、0.2→4、0.4→3、0.6→2、0.8 以上→1），连击间隔即 `minRetriggerMs`（默认 30 毫秒）。读线程一次交来好几帧时，帧的时刻先经 `FrameClock` 按平均帧间隔排开。与原型逐位一致：`Math.hypot`、`Math.exp`、`Math.round` 都按 JavaScript 的算法实现，`HitlabParityTest` 用三段随机数据（482 次击打）与原型 JS 的输出逐项比对。设为“关闭”的区不产生击打。琴键仍用原来的规则（压力和相对前两帧突然升高超过门槛），同一个键 55 毫秒内不重复。
 6. **发声**：读线程直接把击打放进 `DrumMixer` 的队列。输出线程（紧急音频优先级）每个音频块（不超过 5 毫秒）取一次队列，从该块的第一个采样开始混入。八个鼓的声音在模块创建时按设备采样率准备好，击打时只做混音。
-7. **通知页面**：同一线程发出 `onHit` 事件，带 `System.nanoTime()` 时间戳。`App.tsx` 丢弃不属于当前连接的事件，其余通过 `injectJavaScript` 交给 `BeatLabHost.receive`。页面未就绪时事件直接丢弃，不排队、不补发。
+7. **通知页面**：同一线程发出 `onHit` 事件，`time` 是这次击打起点那一帧的 `System.nanoTime()`（毫秒），`reportedAt` 是识别出来、交给发声的时刻。`App.tsx` 丢弃不属于当前连接的事件，其余通过 `injectJavaScript` 交给 `BeatLabHost.receive`。页面未就绪时事件直接丢弃，不排队、不补发。
 8. **判定**：`mobile-host.js` 把原生时间戳换算成页面的 `performance.now()` 时刻，调用 `BeatLab.receiveHit({ pad, velocity, at, silent })`。原生已发声时 `silent` 为真，页面只闪动鼓面并判定。
 
 ### 4.3 八个鼓
@@ -153,10 +154,11 @@ flowchart LR
 `mobile-host.js` 在页面里搭出「鼓设备」面板：
 
 - **鼓面图**：`describeSurface()` 给出每个点属于哪个区、在帧里的位置；面板按玩家看到的方向（左右镜像，走线带在左）画出八个区的轮廓，并把监视数据里的 1024 个原始字节按位置填成实时压力。收到的描述不是 22×32 时忽略。
-- **鼓区格子**：八个格子按鼓面的位置排成三排，每格选择该区敲出的鼓或"关闭"，显示该区的能量和触发门槛；可一键恢复默认对应。
+- **鼓区格子**：八个格子按鼓面的位置排成三排，每格选择该区敲出的鼓或"关闭"，显示该区的能量（鼓没有固定门槛，不画门槛线）；可一键恢复默认对应。
 - **底噪扣除**：滑动条 0–100，默认 8。数值经 `configure({ noiseFloor })` 成为原生的 `DetectorConfig.noiseFloor`：每个点的读数先减去它，不足 0 按 0，再求各区能量。面板的压力图用同一个数值减过再画（减完大于 0 的点才亮），滑动条下方显示当前帧 704 个点里未扣除的最大读数。监视数据里的原始字节不变，所以改滑动条时图立即重画，不用等下一帧。
 - 连接、波特率、分帧方式、灵敏度、连击间隔、自动连接、试听鼓声、实测数据。状态行区分“没有发现鼓”（并提示打开手机的 OTG 开关）和“已发现但未授权”。
-- 设置存在页面的 `localStorage`（键 `beatlab-host`）。四块版本留下的"布局"设置不再使用，灵敏度、连击间隔、波特率和自动连接照常读取；没有存过底噪扣除时取默认值 8。
+- **蓝牙鼓由玩家自己选**：点“蓝牙”弹出「选择蓝牙鼓」，列出附近听到的鼓（名字、信号强弱、上次用的那台），点哪台连哪台，不再自动挑最近的。打开时发一次 `search`（第一次会请求蓝牙权限），之后每 2 秒 `refresh` 一次，列表随之更新；没有权限、蓝牙关着、要开定位时在列表上方说明，安卓另有“允许并搜索”按钮。选中的鼓记在 `beatlab-host` 的 `lastBluetooth`：自动连接只连插着的鼓和这台鼓，别的蓝牙鼓都要在列表里选。高级设置里的“设备”只列插着的鼓（iOS 没有这一组）。连接中的胶囊只显示“已连接”。
+- 设置存在页面的 `localStorage`（键 `beatlab-host`）。四块版本留下的"布局"设置不再使用，灵敏度、波特率和自动连接照常读取；没有存过底噪扣除时取默认值 8。连击间隔只读带 `retriggerVersion: 2` 的存档（默认 30 毫秒，滑动条 20–150），旧算法时存下的 55 毫秒等数值不再沿用。
 
 ### 4.7 连接与生命周期
 
@@ -182,22 +184,23 @@ flowchart LR
 | :--- | :--- |
 | `startWebServer(): Promise<string>` | 启动本机页面服务，返回页面地址 |
 | `describeSurface(): Promise<DrumSurface>` | `{ rows: 22, cols: 32, pads, zonePads, zoneOfCell, rawIndex }`：八个鼓的标识、默认对应、704 个点各属哪个区（−1 为不属于任何区）、各点在帧里的位置。点的编号为 `行×32+列`，传感器正面视角 |
-| `listDevices(): Promise<DrumDevice[]>` | 已插入的 CH340 设备及是否已授权 |
-| `connect({ deviceId?, baudRate, connectionId })` | 授权、打开、初始化、开始读取并启动音频；`deviceId` 找不到而只插着一台鼓时连这一台；返回 `{ connectionId, deviceId, baudRate, nativeSound }` |
+| `listDevices(): Promise<DrumDevice[]>` | 已插入的 CH340 设备及是否已授权；附近的蓝牙鼓带 `rssi`（平滑后的信号，dBm，iOS 收到第一次读数之后才有） |
+| `searchBluetooth()`（iOS） | 立即开始找蓝牙鼓；第一次调用时系统弹出蓝牙授权 |
+| `connect({ deviceId?, baudRate, connectionId })` | 授权、打开、初始化、开始读取并启动音频；`deviceId` 找不到而只插着一台鼓时连这一台；返回 `{ connectionId, deviceId, baudRate, nativeSound }`。蓝牙带了 `deviceId`（玩家选的那台）时只连这一台，它不是鼓或不出数据就失败并说明原因，不再换连别的 |
 | `disconnect()` | 关闭鼓和音频输出 |
 | `configure({ kit?, volume?, zonePads?, sensitivity?, retriggerMs?, noiseFloor?, frameMode?, monitor? })` | 音色、音量、八个区各敲出哪个鼓（鼓的标识或 `"off"`，必须正好八项）、灵敏度、连击间隔、底噪扣除（0–255 的整数，从每个点的读数里减去）、分帧方式（`auto` / `prefix` / `suffix`）、是否发送监视数据；可在连接中修改 |
 | `testSound()` | 依次播放八个鼓的原生声音（间隔 240 毫秒）并发出 `source: 'test'` 的击打事件 |
 
 | 事件 | 内容 |
 | :--- | :--- |
-| `onHit` | `{ source, connectionId, pad, zone, velocity, rise, time, sequence }`；`zone` 为 0–7，试听时为 −1 |
+| `onHit` | `{ source, connectionId, pad, zone, velocity, rise, time, reportedAt, sequence }`；`zone` 为 0–7，试听时为 −1；`time` 为击打起点，`reportedAt` 为识别出来的时刻 |
 | `onState` | `{ status: 'disconnected' \| 'error' \| 'devices', connectionId, deviceId, message }` |
 | `onStats` | 每 0.5 秒：`nativeNow`、帧率、字节率、帧数、坏帧数 `rejected`、丢弃字节数 `droppedBytes`、实际分帧方式 `frameMode`（自动尚未判定时为 null）、击打数，以及音频的采样率、块与缓冲帧数、是否低延迟、断流次数、输出延迟估计、击打交给系统的耗时、在用采样的鼓数 `samplePads` |
-| `onMonitor` | 面板打开时每 80 毫秒：一帧压力数据（1024 个原始字节的 base64，顺序与线上相同）、八个区的能量、阈值、满量程 |
+| `onMonitor` | 面板打开时每 80 毫秒：一帧压力数据（1024 个原始字节的 base64，顺序与线上相同）、八个区的能量、阈值、满量程（鼓的阈值为 0，即不画门槛线，满量程 450；钢琴照旧） |
 
 ### 5.2 页面与宿主的消息
 
-页面 → 宿主（`ReactNativeWebView.postMessage`，JSON，长度不超过 2048）：`{ type: 'web.ready', version: 1 }`，以及 `{ type: 'host.command', version: 1, requestId, action }`，`action` 为 `refresh`、`connect`（带 `deviceId?`、`baudRate`）、`disconnect`、`configure`（带 `settings`）、`test`、`exit`。`parseHostCommand` 逐项校验类型和取值范围，未知字段丢弃（包括四块版本的 `layout`），其余一律拒绝。
+页面 → 宿主（`ReactNativeWebView.postMessage`，JSON，长度不超过 2048）：`{ type: 'web.ready', version: 1 }`，以及 `{ type: 'host.command', version: 1, requestId, action }`，`action` 为 `refresh`、`search`（开始找蓝牙鼓：安卓先用 `PermissionsAndroid` 请求“附近的设备”，Android 11 及以下为定位；iOS 调 `searchBluetooth()`，第一次即弹出蓝牙授权；之后同 `refresh`）、`connect`（带 `deviceId?`、`baudRate`）、`disconnect`、`configure`（带 `settings`）、`test`、`exit`。`parseHostCommand` 逐项校验类型和取值范围，未知字段丢弃（包括四块版本的 `layout`），其余一律拒绝。
 
 宿主 → 页面（`window.BeatLabHost.receive(message)`）：`host.state`（是否可用、状态、提示、设备列表、当前设备与连接、波特率、原生是否发声）、`host.surface`（`describeSurface()` 的结果，页面就绪时发送）、`drum.hit`、`host.stats`、`drum.monitor`、`host.back`。消息以 JSON 数据形式拼入脚本，`<` 和两个 Unicode 行分隔符被转义。
 
@@ -296,10 +299,10 @@ flowchart LR
 - 2026-11-16 傍晚的修改里，页面改地址后的消息转发已在真机上确认；后台 5 秒宽限和回到前台后的重连也已在真机上确认；鼓从 USB 上掉线后换名回来的自动重连没有等到掉线，只有页面一侧的自动测试，`App.tsx` 和原生模块里对应的逻辑只通过了类型检查和编译；底噪扣除滑动条只有自动测试。
 - 鼓的击打在跟练里的判定：判定本身只在浏览器里用模拟的宿主消息验证过；真机上确认到的是击打到达页面的 `receiveHit`，没有用真鼓打过一首并核对分数。
 - 帧缺字节的解决办法。两台安卓设备上都有：每秒约 97 帧里 16 帧以上缺字节，收到的字节数只比满速少 1–3%，所以是每次丢一小段。2026-11-17 把同一面鼓接到电脑上抓数据，582 帧没有一帧缺字节，所以字节是在安卓读 USB 这一侧丢的，不是鼓或线的问题；最可能的原因是 CH340 的缓冲很小、同步的 `bulkTransfer` 两次调用之间来不及取走数据，这一点没有做实验证实。“帧头在前”方式下缺字节的帧照样交给识别（分帧器的说明里写明了这一点），这是不存在的击打和压力图闪动的来源；“帧尾在后”在连续两帧都损坏时同样会交出错位的帧，实测没有改善。可行的做法有两个，安卓端都还没有做：一是只接受前后两个分隔符之间正好 1024 字节的帧——这条规则已经先在原型的 `drum-sensor.js` 里实现，并用真鼓的数据验证过（人为删掉字节后 0 次假击打），确认后移植到 `PressureFrameParser`；二是改用排队的异步 USB 请求读取，从源头上减少丢字节。
-- 击打识别在读取卡顿时会把一次击打算成两次。原型在浏览器里测出了这个问题并已修正（连击间隔同时按帧数计算）；安卓端的 `HitDetector` 仍然只按时钟计算，读线程不容易卡那么久，没有在真机上见到，但移植原型的处理时应一并带过去。
+- 击打识别在读取卡顿时会把一次击打算成两次：2026-12-17 换成 HITLAB 后不再按“前两帧”比较，帧的时刻也经 `FrameClock` 排开，单元测试里成批到达的帧只算一次；真机上没有专门复现过卡顿。
 - 鼓反复掉线的原因。应用只能在它回来后重新连接；线、转接头、供电哪一个有问题没有查。
 - 点位与方向。通道表、八个区的位置和"鼓面是传感器背面"都取自工作台源码，工作台自己也注明没有接实物验收。接上鼓后要在面板里敲每个区核对。
-- 击打识别的效果。阈值、满量程和串扰比例是估计值，底噪扣除的默认值 8 也是，实际底噪多大要在面板里看；自动测试用的是合成帧。同一个阈值用在大小相差三倍多的区上（88 点与 24–29 点），没有按区标定；敲在区与区之间不出声。
+- 击打识别的效果。HITLAB 的参数（量化步长、30 毫秒找峰、满量程 450、力度曲线 0.7）是它自己的工程初值，底噪扣除的默认值 8 是本工程的估计，都没有在真鼓上标定；自动测试用的是合成帧和随机帧。约 30 毫秒的识别等待会加在击打到声音的延迟上。敲在区与区之间不出声。
 - 延迟。面板显示的是手机内部的估计；PRD 7.8 要求的"击打到声音" P95 需要外部设备测量。压力帧率决定识别的最小等待：1 Mbaud 下整帧约 10 毫秒一帧。
 - 页面在安卓 WebView 中的音画同步。原型的同步常数是在桌面 Edge 上量的。
 - 原生鼓声与页面鼓声的听感一致性。两者用同一批采样和同样的参数，原生侧用固定增益加软限幅近似页面的压缩器；合成方波的幅度系数（1/1.179）凭记忆取自 Chromium 的归一化，未与浏览器实测比对。
@@ -325,3 +328,5 @@ flowchart LR
 | 2026-11-16 | 文档更新 | README 与本文档补充连接恢复、底噪扣除、真机上看到的掉线与丢帧；修改前的文件备份在 `backup\beatlab-mobile-before-2026-11-16-usb-fixes` |
 | 2026-11-17 | 文档更新 | 记录电脑端抓到的数据流完整（缺字节发生在安卓读 USB 一侧）；数据处理的调整改为先在原型里做（`架子鼓\app-prototype` 的 `drum-sensor.js`），定下来之后再移植到本工程。本工程的代码没有改动 |
 | 2026-11-27 | 配置变更 | 工程从 `D:\pm-skill\beatlab-mobile` 迁到 `F:\beatlab-mobile`，原型迁到 `F:\电子鼓\app-prototype`；`scripts/build-web.mjs` 的默认页面目录改为 `..\电子鼓\app-prototype`，README 与本文档的路径同步。在新位置验证：`npm test` 17 项、`tsc`、原生单元测试 78 项、`assembleDebug`（离线，缓存用随工程迁来的 `android\gradle-home`，并设置 `BEATLAB_CENTRAL_MIRROR`）均通过 |
+| 2026-12-17 | 功能调整 | 鼓的击打识别换成 HITLAB 的算法：新增 `HitlabAlgorithm.kt` / `HitlabAlgorithm.swift`（原型 `hitlab-algorithm.js` 的移植）和 `FrameClock`；`HitDetector` 的鼓改由它识别（`DetectorConfig.steps`，连击间隔默认 30 毫秒，去掉串扰），琴键保留原规则；`onHit` 的 `time` 改为起点并新增 `reportedAt`，`onMonitor` 鼓的阈值为 0、满量程 450。新增 `HitlabParityTest` / `HitlabParityTests` 与金样本 `hitlab-golden.txt`，`HitDetectorTest` 改写。`scripts/build-web.mjs` 把 `.woff2` 字体也打进应用 |
+| 2026-12-18 | 功能调整 | 蓝牙鼓改为玩家在「选择蓝牙鼓」列表里自己选（`mobile-host.js/css`），自动连接只连上次选的那台；新增页面命令 `search`（`App.tsx` 安卓请求权限、iOS `searchBluetooth()`）；iOS 设备列表带 `rssi`；指定了鼓时安卓和 iOS 都只连这一台。连接胶囊连上后只显示“已连接” |

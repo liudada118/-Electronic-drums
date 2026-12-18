@@ -198,7 +198,7 @@
       ['wave', '先数拍', full ? '整首歌先放前奏，倒数 3、2、1 后鼓点落下。' : '先响四下预备拍，数完音符就来。'],
       ['target', '看判定', pianoMode() ? 'PERFECT 最准，稍早、稍晚也算命中，弹错琴键不算。音符上写着要弹的数字。' : 'PERFECT 最准，稍早、稍晚也算命中，敲错鼓区不算。'],
       ['pause', '随时停', `Space 或 <span class="pg-ico">${ico('pause')}</span> 暂停，<span class="pg-ico">${ico('reset')}</span> 重来，<span class="pg-ico">${ico('info')}</span> 再看指导。`],
-      ['headphones', '跟不上', '选「慢一点 · 0.75×」，或先听一遍示范。'],
+      ['headphones', '跟不上', '先听一遍示范，再跟着来。'],
     ];
     return tips.map(([i, t, d]) => `<li><span class="pg-tip-icon">${ico(i)}</span><b>${t}</b><p>${d}</p></li>`).join('');
   }

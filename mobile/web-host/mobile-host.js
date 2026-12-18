@@ -28,10 +28,11 @@
   // guesses (Bluetooth whenever no cable is in).
   const svg = (body, cls = 'dh-glyph') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
   const CHOICES = {
-    bluetooth: { name: '蓝牙', tag: '', note: '不用线，第一次要允许蓝牙', icon: svg('<path d="M7 7l10 10-5 5V2l5 5L7 17"/>') },
+    bluetooth: { name: '蓝牙', tag: '', note: '不用线，点开后选要连的鼓', icon: svg('<path d="M7 7l10 10-5 5V2l5 5L7 17"/>') },
     usb: { name: '直连', tag: 'USB 线', note: '用 OTG 转接头插到手机上', icon: svg('<path d="M12 21V4M9.5 6.5 12 4l2.5 2.5M12 16.5 7.5 13.5V11M12 13.5l4.5-3V8"/><circle cx="12" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="7.5" cy="10" r="1.5" fill="currentColor" stroke="none"/><path d="M15.4 6.6h2.2v2.2h-2.2z" fill="currentColor" stroke="none"/>') },
   };
   const ICON_CLOSE = svg('<path d="M6 6l12 12M18 6 6 18"/>', 'dh-icon');
+  const ICON_BLUETOOTH = svg('<path d="M7 7l10 10-5 5V2l5 5L7 17"/>', 'dh-glyph');
   const ICON_SOUND = svg('<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>', 'dh-icon');
   const ICON_CHEVRON = svg('<path d="M7 10l5 5 5-5"/>', 'dh-chevron');
   const FACE_HINT = '敲到哪里，哪里就亮。走线带在左手边。';
@@ -47,11 +48,14 @@
   const defaults = {
     zonePads: ZONE_PADS.slice(),
     sensitivity: 0.6,
-    retriggerMs: 55,
+    // The shortest time between two strikes on one spot: HITLAB's own minRetriggerMs.
+    retriggerMs: 30,
     noiseFloor: 8,
     frameMode: 'auto',
     baudRate: 1000000,
     autoConnect: true,
+    // The Bluetooth drum picked last: the only one connected without being picked again. A new one is picked from the list.
+    lastBluetooth: '',
     // 高级设置 left open or closed, remembered like the rest.
     advancedOpen: false,
   };
@@ -79,17 +83,20 @@
       if (!old) settings.zonePads = saved.zonePads.slice();
     }
     if (Number.isFinite(saved.sensitivity)) settings.sensitivity = clamp(saved.sensitivity, 0, 1);
-    if (Number.isFinite(saved.retriggerMs)) settings.retriggerMs = clamp(saved.retriggerMs, 30, 150);
+    // 连击间隔 saved before the drums were read by HITLAB (30 - 150, default 55) belonged to the old detection: HITLAB's
+    // own 30 ms is used instead. One saved since (retriggerVersion 2) is kept.
+    if (Number.isFinite(saved.retriggerMs) && saved.retriggerVersion === 2) settings.retriggerMs = clamp(saved.retriggerMs, 20, 150);
     if (Number.isFinite(saved.noiseFloor)) settings.noiseFloor = clamp(Math.round(saved.noiseFloor), 0, NOISE_MAX);
     if (FRAME_MODES.some(([id]) => id === saved.frameMode)) settings.frameMode = saved.frameMode;
     if (BAUD_RATES.includes(saved.baudRate)) settings.baudRate = saved.baudRate;
     if (typeof saved.autoConnect === 'boolean') settings.autoConnect = saved.autoConnect;
+    if (typeof saved.lastBluetooth === 'string' && saved.lastBluetooth.length <= 256) settings.lastBluetooth = saved.lastBluetooth;
     if (typeof saved.advancedOpen === 'boolean') settings.advancedOpen = saved.advancedOpen;
     return settings;
   }
 
   const settings = loadSettings();
-  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (_) { /* storage full or blocked */ } };
+  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign({}, settings, { retriggerVersion: 2 }))); } catch (_) { /* storage full or blocked */ } };
   const sound = { kit: 'studio', volume: 0.68 };
   // The side of the mat the pages play, so the native module reads the drum zones or the piano keys.
   // Not saved: the pages say it again when they load.
@@ -106,10 +113,18 @@
   let autoTried = '';          // the drum the last automatic connection was for: one that fails is not tried in a loop
   let autoTimer = null;
   const AUTO_SETTLE_MS = 800;
+  // While the list of Bluetooth drums is open it is asked for again this often, so drums that come and go and
+  // their signal show.
+  const PICK_REFRESH_MS = 2000;
   // The phone holds the panel sideways: the drum face and the advanced settings share the right-hand pane.
   const phoneLayout = window.matchMedia ? window.matchMedia('(max-height:500px) and (min-width:571px)') : null;
   const isPhoneLayout = () => !!(phoneLayout && phoneLayout.matches);
   let chosenDevice = null;
+  // The list of Bluetooth drums, open after a tap on 蓝牙: the player picks the drum, nothing is chosen for them.
+  let picking = false;
+  let pickTimer = null;
+  let picker = null;
+  let pickerHtml = '';
   let dialog = null;
   let bypassPill = false;
   let lastLevels = null;
@@ -254,7 +269,7 @@
     const best = host.devices[0];
     if (best) {
       if (!host.devices.some((device) => device.hasPermission)) return '已发现插着的鼓，还没有授权。点“直连”，在弹窗里选“确定”。';
-      return transportOf(best) === 'bluetooth' ? '已发现蓝牙鼓，点“蓝牙”开始。' : '已发现插着的鼓，点“直连”开始。';
+      return transportOf(best) === 'bluetooth' ? '已发现蓝牙鼓，点“蓝牙”选择要连的鼓。' : '已发现插着的鼓，点“直连”开始。';
     }
     if (host.adapter === 'unauthorized') return '点“蓝牙”搜索蓝牙鼓，第一次会请你允许“附近的设备”。也可以插上线点“直连”。';
     if (host.adapter === 'poweredOff') return '手机蓝牙已关闭。打开蓝牙后点“蓝牙”，或者插上线点“直连”。';
@@ -271,7 +286,7 @@
     if (host.adapter === 'unsupported') return '这台设备不支持蓝牙低功耗，只能用触控演奏。';
     if (!host.devices.length) return '正在搜索蓝牙鼓…请打开鼓的电源并靠近手机。不需要在系统设置里配对。';
     if (!host.devices.some((device) => device.hasPermission)) return '点“蓝牙”开始搜索。第一次会请你允许使用蓝牙。';
-    return '已发现鼓，点“蓝牙”开始。';
+    return '已发现鼓，点“蓝牙”选择要连的鼓。';
   }
 
   function build() {
@@ -312,14 +327,15 @@
           <section class="dh-group" data-group="face"><h4>鼓面</h4>
             <div class="dh-face-slot" id="dh-mat-slot"></div>
             <div class="dh-field"><div class="dh-label"><label for="dh-noise">底噪扣除</label><output id="dh-noise-label"></output></div><input type="range" id="dh-noise" min="0" max="${NOISE_MAX}" step="1"></div>
-            <p class="hint">鼓面每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。不敲鼓时，调到图里没有亮点为止。现在鼓面最大读数（未扣除）：<span id="dh-noise-peak">—</span></p>
+            <p class="hint">鼓面每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。不敲鼓时图里有点在闪、或者没敲也响，就往上调，调到图里没有亮点为止。现在鼓面最大读数（未扣除）：<span id="dh-noise-peak">—</span></p>
             <div class="dh-zones" id="dh-zones">${ZONE_ROWS.map((row) => row.map((zone) => zoneCard(zone, row.length === 2)).join('')).join('')}</div>
-            <p class="hint">八个格子的位置和鼓面一一对应，默认已经配好。横条是这个区的压力，竖线是触发门槛。不想用的区可以选“关闭”。</p>
+            <p class="hint">八个格子的位置和鼓面一一对应，默认已经配好。横条是这个区的压力。不想用的区可以选“关闭”。</p>
             <div class="dh-reset"><button type="button" class="btn ghost dh-small" data-host="reset-zones">恢复默认对应</button></div>
           </section>
           <section class="dh-group" data-group="hits"><h4>击打</h4>
             <div class="dh-field"><div class="dh-label"><label for="dh-sensitivity">灵敏度</label><output id="dh-sensitivity-label"></output></div><input type="range" id="dh-sensitivity" min="0" max="100" step="1"></div>
-            <div class="dh-field"><div class="dh-label"><label for="dh-retrigger">连击间隔</label><output id="dh-retrigger-label"></output></div><input type="range" id="dh-retrigger" min="30" max="150" step="5"></div>
+            <div class="dh-field"><div class="dh-label"><label for="dh-retrigger">连击间隔</label><output id="dh-retrigger-label"></output></div><input type="range" id="dh-retrigger" min="20" max="150" step="5"></div>
+            <p class="hint">轻轻敲没反应，就把灵敏度调高；没敲也响，就调低，或者把“底噪扣除”调高。连击间隔是同一个位置两下之间最短隔多久，快速连打时漏了就调小。</p>
           </section>
           <section class="dh-group" data-group="connect"><h4>连接</h4>
             <div class="dh-row"><label for="dh-device">设备</label><select id="dh-device"></select><button type="button" class="btn secondary dh-small" data-host="refresh">刷新</button></div>
@@ -429,9 +445,13 @@
     }
     if (host.status === 'connected') {
       if (current === transport) { manualOff = true; send('disconnect'); return; }
-      // Close this drum first, so it does not go on sounding natively if the other way finds nothing.
+      // Close this drum first, so it does not go on sounding natively if the other way finds nothing. Not
+      // reconnected by itself either, if the list below is closed without a choice.
+      manualOff = true;
       send('disconnect');
     }
+    // 蓝牙 lists the drums nearby and the player picks one: the nearest is not simply taken.
+    if (transport === 'bluetooth') { openPicker(); return; }
     const chosen = host.devices.find((item) => item.id === chosenDevice);
     connect(transport, chosen && transportOf(chosen) === transport ? chosen : null);
   }
@@ -478,6 +498,7 @@
   }
 
   function closePanel() {
+    closePicker();
     if (dialog && dialog.open) dialog.close();
     configure({ monitor: false });
   }
@@ -561,28 +582,27 @@
     renderChoices();
     renderAdvanced();
     const devices = $('#dh-device', dialog);
-    // The drum picked here stays shown (and is the one its button connects) while it is listed; the
-    // list is published again on every scan, with the drum connected last still in host.deviceId.
+    // The drums on the cable: a Bluetooth drum is picked from the list 蓝牙 opens. The drum picked here stays
+    // shown (and is the one 直连 connects) while it is listed; the list is published again on every scan, with
+    // the drum connected last still in host.deviceId.
+    const cables = host.devices.filter((device) => transportOf(device) === 'usb');
     const picked = listed(chosenDevice) ? chosenDevice : null;
-    const current = (host.status === 'connected' && host.deviceId) || picked || host.deviceId || (host.devices[0] && host.devices[0].id) || '';
+    const current = (host.status === 'connected' && host.deviceId) || picked || host.deviceId || (cables[0] && cables[0].id) || '';
     const bluetooth = isBluetooth();
-    devices.innerHTML = host.devices.length
-      // Over Bluetooth the entry without permission is the "search" entry, which names itself.
-      ? host.devices.map((device) => `<option value="${escapeHtml(device.id)}">${escapeHtml(plain(device.name))}${usbPossible() && transportOf(device) === 'bluetooth' ? '（蓝牙）' : ''}${device.hasPermission || transportOf(device) === 'bluetooth' ? '' : '（未授权）'}</option>`).join('')
-      : `<option value="">${bluetooth ? '正在搜索…' : '未发现'}</option>`;
-    devices.value = host.devices.some((device) => device.id === current) ? current : (host.devices[0] ? host.devices[0].id : '');
+    devices.innerHTML = cables.length
+      ? cables.map((device) => `<option value="${escapeHtml(device.id)}">${escapeHtml(plain(device.name))}${device.hasPermission ? '' : '（未授权）'}</option>`).join('')
+      : '<option value="">未发现插着的鼓</option>';
+    devices.value = cables.some((device) => device.id === current) ? current : (cables[0] ? cables[0].id : '');
     const busy = host.status === 'connected' || host.status === 'connecting';
-    devices.disabled = busy || !host.devices.length;
+    devices.disabled = busy || !cables.length;
     const baud = $('#dh-baud', dialog);
     baud.value = String(settings.baudRate);
     baud.disabled = busy;
     $('#dh-frame', dialog).value = settings.frameMode;
-    // Baud rate and framing belong to the cable: iOS, which has only Bluetooth, has neither.
+    // The device, baud rate and framing belong to the cable: iOS, which has only Bluetooth, has none of them.
     const usb = usbPossible();
-    baud.closest('.dh-row').hidden = !usb;
-    $('#dh-frame', dialog).closest('.dh-row').hidden = !usb;
-    $('#dh-baud-note', dialog).hidden = !usb;
-    $('#dh-usb-note', dialog).textContent = usb ? `选中蓝牙鼓就点“蓝牙”，选中插着的鼓就点“直连”。${OTG_NOTE}` : '选中的鼓会在点“蓝牙”时连接。';
+    $('[data-group="connect"]', dialog).hidden = !usb;
+    $('#dh-usb-note', dialog).textContent = `插着的鼓在这里选，再点“直连”。蓝牙鼓点“蓝牙”后在列表里选。${OTG_NOTE}`;
     $('#dh-latency-note', dialog).textContent = bluetooth
       ? '延迟只算手机内部：从收到这一帧数据到声音交给扬声器。传感器扫描、蓝牙传输和扬声器本身不在内，整条链路要用外部设备测。'
       : '延迟只算手机内部：从读到这一帧数据到声音交给扬声器。传感器扫描、USB 传输和扬声器本身不在内，整条链路要用外部设备测。';
@@ -600,6 +620,95 @@
     renderStats();
     renderLevels();
     drawMap();
+    renderPicker();
+  }
+
+  // ---- 蓝牙: the drums heard nearby, one row each, for the player to pick from ----
+  const nearbyDrums = () => host.devices.filter((device) => transportOf(device) === 'bluetooth' && device.hasPermission);
+  // Bars from the smoothed signal (dBm). iOS lists no signal before the first reading.
+  const signalOf = (rssi) => (!Number.isFinite(rssi) ? 0 : rssi >= -62 ? 3 : rssi >= -76 ? 2 : 1);
+  const SIGNAL_WORDS = ['', '信号弱', '信号中等', '信号强'];
+
+  function buildPicker() {
+    picker = document.createElement('dialog');
+    picker.id = 'dh-picker';
+    picker.setAttribute('aria-labelledby', 'dh-picker-title');
+    picker.innerHTML = `<div class="dp-top"><h2 id="dh-picker-title">选择蓝牙鼓</h2><button type="button" class="dp-close" data-pick="close" aria-label="关闭">${ICON_CLOSE}</button></div>
+      <p class="dp-status" id="dp-status" role="status"></p>
+      <ul class="dp-list" id="dp-list" aria-labelledby="dh-picker-title"></ul>
+      <div class="dp-foot"><p class="dp-hint">鼓开机后几秒内会出现在这里，不需要在系统设置里配对。</p><button type="button" class="dp-allow" data-pick="search" hidden>允许并搜索</button></div>`;
+    document.body.appendChild(picker);
+    picker.addEventListener('click', (event) => {
+      if (event.target === picker) { closePicker(); return; }
+      const button = event.target.closest('[data-pick]');
+      if (!button) return;
+      if (button.dataset.pick === 'close') closePicker();
+      else if (button.dataset.pick === 'search') send('search');
+      else if (button.dataset.pick === 'drum') pick(button.dataset.id);
+    });
+    picker.addEventListener('cancel', (event) => { event.preventDefault(); closePicker(); });
+  }
+
+  function openPicker() {
+    if (!picker) buildPicker();
+    picking = true;
+    // Nothing connects by itself while the player is choosing.
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    pickerHtml = '';
+    renderPicker();
+    if (!picker.open) picker.showModal();
+    // The first time, this is what asks for Bluetooth; the list then fills as drums are heard.
+    send('search');
+    clearInterval(pickTimer);
+    pickTimer = setInterval(() => send('refresh'), PICK_REFRESH_MS);
+  }
+
+  function closePicker() {
+    picking = false;
+    clearInterval(pickTimer);
+    pickTimer = null;
+    if (picker && picker.open) picker.close();
+  }
+
+  function pick(id) {
+    const device = nearbyDrums().find((item) => item.id === id);
+    if (!device) return;
+    closePicker();
+    connect('bluetooth', device);
+  }
+
+  // What the list says above the drums: why it cannot search, that it is searching, or how many it found.
+  function pickerLine(count) {
+    if (host.adapter === 'unsupported') return [usbPossible() ? '这台手机不支持蓝牙低功耗，请用“直连”。' : '这台设备不支持蓝牙低功耗，只能用触控演奏。', 'error'];
+    if (host.adapter === 'poweredOff') return ['手机蓝牙已关闭。打开蓝牙后，这里会自动开始搜索。', 'error'];
+    if (host.adapter === 'location') return ['这台手机搜索蓝牙需要打开“定位服务”。打开后，这里会自动开始搜索。', 'error'];
+    if (host.adapter === 'unauthorized') {
+      return [usbPossible() ? '还没有允许使用“附近的设备”。点“允许并搜索”；没有弹窗时，请到 设置 → 应用 → BEATLAB → 权限 里打开。' : '没有蓝牙权限。请到 设置 → BEATLAB 打开“蓝牙”。', 'error'];
+    }
+    if (!count) return ['正在搜索附近的鼓…请打开鼓的电源并靠近手机。', 'searching'];
+    return [`找到 ${count} 个鼓，点要连的那一个。`, 'found'];
+  }
+
+  function renderPicker() {
+    if (!picker || !picking) return;
+    const drums = nearbyDrums();
+    const [line, state] = pickerLine(drums.length);
+    const status = $('#dp-status', picker);
+    status.textContent = line;
+    status.dataset.state = state;
+    $('[data-pick="search"]', picker).hidden = !(usbPossible() && host.adapter === 'unauthorized');
+    // Drawn again only when something shown changed, so a row is not replaced under a finger.
+    const html = drums.map((device) => {
+      const bars = signalOf(Number(device.rssi));
+      const last = !!settings.lastBluetooth && device.id === settings.lastBluetooth;
+      const words = [last ? '上次用的鼓' : '', SIGNAL_WORDS[bars]].filter(Boolean).join(' · ') || '附近的鼓';
+      return `<li><button type="button" class="dp-drum${last ? ' last' : ''}" data-pick="drum" data-id="${escapeHtml(device.id)}">`
+        + `<span class="dp-icon">${ICON_BLUETOOTH}</span>`
+        + `<span class="dp-name"><strong>${escapeHtml(device.name || '蓝牙鼓')}</strong><small>${words}</small></span>`
+        + `<span class="dp-signal" data-level="${bars}" aria-hidden="true"><i></i><i></i><i></i></span>`
+        + '<span class="dp-go">连接</span></button></li>';
+    }).join('');
+    if (html !== pickerHtml) { pickerHtml = html; $('#dp-list', picker).innerHTML = html; }
   }
 
   function renderLevels() {
@@ -609,7 +718,10 @@
     dialog.querySelectorAll('.dh-zone').forEach((card) => {
       const level = Array.isArray(levels) ? levels[Number(card.dataset.zone)] : 0;
       card.querySelector('.dh-meter i').style.width = `${clamp((level || 0) / scale, 0, 1) * 100}%`;
-      card.querySelector('.dh-meter b').style.left = `${clamp(threshold / scale, 0, 1) * 100}%`;
+      // The drums have no line to cross (HITLAB looks for a fast rise, not a level): the module sends threshold 0.
+      const mark = card.querySelector('.dh-meter b');
+      mark.hidden = !(threshold > 0);
+      mark.style.left = `${clamp(threshold / scale, 0, 1) * 100}%`;
     });
   }
 
@@ -738,23 +850,29 @@
     } else if (before.status !== 'connected' && host.status === 'connected') {
       toast('鼓已连接，敲一下试试');
       pushSettings();
+      // The Bluetooth drum in use is the one connected again by itself next time; no other is.
+      if (host.deviceId && activeTransport() === 'bluetooth' && settings.lastBluetooth !== host.deviceId) {
+        settings.lastBluetooth = host.deviceId;
+        saveSettings();
+      }
     } else if (host.status === 'error' && host.message && host.message !== before.message) {
       toast(messageLine(host.message));
     }
+    if (picking && host.status === 'connected') closePicker();
     render();
     // A drum that is plugged in and allowed is connected without being asked, and again every time
     // it comes back: one that dropped off the bus returns under a new id. The id that was connected
     // or tried last is left alone until it has gone, so a drum that fails is not tried in a loop.
-    // Several drums may be listed; the native side puts the best first (the one used last, then
-    // drums used before, then the nearest) and skips sensors that turn out not to be drums.
+    // Over Bluetooth only the drum the player picked last is: any other is picked from the list.
     const best = autoBest();
     if (host.status === 'connected' && host.deviceId) autoTried = host.deviceId;
     else if (!best) autoTried = '';
     else if (autoWanted(best)) scheduleAuto();
   }
 
-  const autoBest = () => (host.devices[0] && host.devices[0].hasPermission ? host.devices[0] : null);
-  const autoWanted = (best) => !!best && settings.autoConnect && !manualOff && (host.status === 'idle' || host.status === 'error') && autoTried !== best.id;
+  const autoBest = () => host.devices.find((device) => device.hasPermission
+    && (transportOf(device) === 'usb' || (!!settings.lastBluetooth && device.id === settings.lastBluetooth))) || null;
+  const autoWanted = (best) => !!best && settings.autoConnect && !manualOff && !picking && (host.status === 'idle' || host.status === 'error') && autoTried !== best.id;
 
   // A short wait before connecting by itself: a better drum that advertises a moment later (the one
   // used last) can still take the first place on the list.
@@ -779,7 +897,9 @@
     // On the piano side the native module reports keys; it has not played them.
     const key = PIANO_KEYS.includes(message.pad);
     if (!key && !PADS.includes(message.pad)) return;
-    noteTrip(message.time);
+    // A drum strike's `time` is when it began (about 30 ms before the module reported it, see reportedAt): its clock
+    // is read from when the report arrived.
+    noteTrip(Number.isFinite(message.reportedAt) ? message.reportedAt : message.time);
     // The zone cards of the panel are drum zones, not keys.
     if (!key && message.zone >= 0) flashZone(message.zone);
     if (!window.BeatLab) return;
@@ -789,6 +909,7 @@
   }
 
   function onBack() {
+    if (picker && picker.open) { closePicker(); return; }
     if (dialog && dialog.open) { closePanel(); return; }
     const pageDialog = $('#dialog');
     if (pageDialog && pageDialog.open) {
@@ -804,6 +925,17 @@
       if (state.session && !state.session.paused && window.BeatLab.pause) { window.BeatLab.pause(); return; }
       const exit = $('[data-action="exit-game"]');
       if (exit) { exit.click(); return; }
+    }
+    // Free play (phone UI off: a tablet, or the phone held upright): what lies over it closes first, as its ✕ does
+    // (鼓位引导, 琴键引导, 演奏设置); then its ← in the corner, which goes to 曲库. After a switch to the piano that ← reads
+    // 返回钢琴 and leads to page 'piano', which has no page of its own any more, so it is pointed at 曲库 first.
+    if (state && state.page === 'free') {
+      if (window.BeatGuide && window.BeatGuide.isOpen) { window.BeatGuide.close('close'); return; }
+      if (window.BeatPianoGuide && window.BeatPianoGuide.isOpen) { window.BeatPianoGuide.close('close'); return; }
+      const shut = $('#free-stage-panel:not([hidden]) [data-action="close-free-controls"]');
+      if (shut) { shut.click(); return; }
+      const leave = $('.free-stage-bar .free-back');
+      if (leave) { leave.dataset.nav = 'library'; leave.click(); return; }
     }
     if (state && state.page !== 'library') {
       const library = $('[data-nav="library"]');

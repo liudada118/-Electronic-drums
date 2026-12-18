@@ -31,8 +31,13 @@ export type DrumHit = {
   zone: number;
   velocity: number;
   rise: number;
-  /** Milliseconds on the phone's monotonic clock when the frame that showed the hit was read. */
+  /**
+   * Milliseconds on the phone's monotonic clock when the frame the hit began on was read. A drum hit is recognised
+   * about 30 ms later (HITLAB looks for the peak first); a key, and the sound test, on the frame itself.
+   */
   time: number;
+  /** Milliseconds on the same clock when the hit was recognised and handed to the sound. */
+  reportedAt?: number;
   sequence: number;
 };
 
@@ -125,6 +130,8 @@ type DrumModule = {
   bluetoothState?(): Promise<string>;
   /** Android: starts looking for Bluetooth drums when allowed; answers with the same state. */
   startBluetoothScan?(): Promise<string>;
+  /** iOS: starts looking for Bluetooth drums now. The first time, this is what asks for Bluetooth. */
+  searchBluetooth?(): Promise<void>;
   stopBluetoothScan?(): Promise<void>;
   connect(options: { deviceId?: string; baudRate: number; connectionId: string; transport?: 'usb' | 'bluetooth' }): Promise<DrumConnection>;
   disconnect(): Promise<void>;

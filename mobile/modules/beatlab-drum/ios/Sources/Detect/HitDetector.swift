@@ -1,10 +1,12 @@
 import Foundation
 
-/// Detection settings. `threshold` and `fullScale` are in the unit of a zone's energy: the sum,
-/// over the zone's cells, of how far each reading is above `noiseFloor`. A port of `DetectorConfig`.
+/// Detection settings. The drums are read by HITLAB (HitlabAlgorithm): `steps` and `retriggerNanos` are its
+/// quantizationSteps and minRetriggerMs. `threshold` and `fullScale` belong to the keys, in the unit of a key's
+/// weight: the sum, over its cells, of how far each reading is above `noiseFloor`. A port of `DetectorConfig`.
 struct DetectorConfig {
   static let defaultSensitivity = 0.6
   static let defaultNoiseFloor = 8
+  static let defaultRetriggerNanos: UInt64 = 30_000_000
   static let fullScaleRatio = 12
   /// A zone that is switched off: it reports no hits and takes no part in the spill-over test.
   static let off = -1
@@ -20,9 +22,10 @@ struct DetectorConfig {
   var fullScale: Int = DetectorConfig.thresholdFor(DetectorConfig.defaultSensitivity) * DetectorConfig.fullScaleRatio
   /// Taken off every reading (0 – 255) before anything else; what is left below zero counts as zero.
   var noiseFloor: Int = DetectorConfig.defaultNoiseFloor
-  var retriggerNanos: UInt64 = 55_000_000
-  /// A zone that rises less than this share of the strongest zone is treated as spill-over.
-  var crosstalk: Float = 0.3
+  /// The drums: how far one point has to rise in one frame for a strike to begin (HITLAB's quantizationSteps).
+  var steps: Int = DetectorConfig.stepsFor(DetectorConfig.defaultSensitivity)
+  /// The drums: the shortest time between two strikes on one spot (HITLAB's minRetriggerMs).
+  var retriggerNanos: UInt64 = DetectorConfig.defaultRetriggerNanos
   /// Read the piano side of the mat (the eight keys of SensorMap.keyRaw) instead of the drum zones.
   /// The page says which side is up: one press alone cannot tell.
   var piano = false
@@ -32,6 +35,7 @@ struct DetectorConfig {
     let threshold = DetectorConfig.thresholdFor(sensitivity)
     copy.threshold = threshold
     copy.fullScale = threshold * DetectorConfig.fullScaleRatio
+    copy.steps = DetectorConfig.stepsFor(sensitivity)
     return copy
   }
 
@@ -41,21 +45,35 @@ struct DetectorConfig {
     return copy
   }
 
-  /// 0 = least sensitive (needs a rise of 500), 1 = most sensitive (60). Not calibrated on a drum yet.
+  /// The keys: 0 = least sensitive (needs a rise of 500), 1 = most sensitive (60).
   static func thresholdFor(_ sensitivity: Double) -> Int {
     let clamped = min(1.0, max(0.0, sensitivity))
     return Int((60 + (1 - clamped) * 440).rounded())
+  }
+
+  /// The drums: HITLAB's quantizationSteps, 5 (least sensitive) to 1; 0.6 gives HITLAB's own 2. stepsFor of
+  /// drum-sensor.js.
+  static func stepsFor(_ sensitivity: Double) -> Int {
+    let clamped = min(1.0, max(0.0, sensitivity))
+    return max(1, Int(HitlabAlgorithm.jsRound((1 - clamped) * 5)))
+  }
+
+  var hitlab: HitlabAlgorithm.Config {
+    var config = HitlabAlgorithm.Config()
+    config.quantizationSteps = Double(steps)
+    config.minRetriggerMs = Double(retriggerNanos) / 1e6
+    return config
   }
 }
 
 /// Turns complete pressure frames into drum hits on the eight zones of SensorMap. A port of
 /// `HitDetector.kt`, arithmetic for arithmetic, so the two apps hear the same hits.
 ///
-/// A hit is a zone whose energy jumps by at least `threshold` against the lower of its two previous
-/// frames. It is reported on the frame where the jump is first seen, so the sound does not wait for
-/// the pressure peak; the strength is therefore taken from that first frame. A zone then stays
-/// quiet for `retriggerNanos`, and a weaker jump in another zone at the same moment counts as
-/// spill-over. A load simply resting on the pad never jumps, so it does not trigger.
+/// The drums are read by HITLAB (HitlabAlgorithm, the same as hitlab-algorithm.js of the pages): a point that
+/// rises fast starts a strike, which is reported once its peak has been looked for, about 30 ms later, with
+/// HITLAB's velocity. A load at rest and a slow press do not start one; a strike more than four points away from
+/// every zone plays nothing. The frames are timed by FrameClock, as in the pages. The levels are each zone's energy
+/// (the sum of its readings above `noiseFloor`), for the panel's meters.
 ///
 /// With `config.piano` the other side of the mat is read: eight keys (SensorMap.keyRaw) that are
 /// pressed, not struck, with the key rules of the pages' drum-sensor.js (presses, onCore,
@@ -65,12 +83,21 @@ struct DetectorConfig {
 /// Not thread-safe: `process` and `reset` belong to the thread that reads the drum. `configure`
 /// may be called from any thread.
 final class HitDetector {
-  typealias Sink = (_ zone: Int, _ pad: Int, _ velocity: Float, _ rise: Int, _ timeNanos: UInt64) -> Void
+  /// `timeNanos` is when the frame that reported the hit arrived; `onsetNanos` when the frame it began on did (the
+  /// same for a key; for a drum strike about 30 ms earlier: HITLAB reports it once it has found its peak).
+  typealias Sink = (_ zone: Int, _ pad: Int, _ velocity: Float, _ rise: Int, _ timeNanos: UInt64, _ onsetNanos: UInt64) -> Void
 
   static let zones = SensorMap.zones
-  /// Frames needed before a jump can be told from a load that was already there.
+  /// Keys: frames needed before a press can be told from a load that was already there.
   static let warmUp = 2
-  static let spillWindowNanos: UInt64 = 25_000_000
+  /// Keys: the quiet time after a press (55 ms, as before HITLAB; the drums' 连击间隔 does not apply to them).
+  static let keyQuietNanos: UInt64 = 55_000_000
+  /// Where the drums' meters end: the pressure a strike of full strength adds (HITLAB's fullScaleIncrement).
+  static let hitlabFull = 450
+  /// Frames kept to find the one a strike began on (a strike is reported at most 60 ms after it began).
+  private static let recentFrames = 10
+  /// The cells of each drum zone, in cell order (row * 32 + column), as ZONE_CELLS of drum-sensor.js.
+  static let zoneCells: [[Int]] = (0..<SensorMap.zones).map { zone in (0..<SensorMap.points).filter { SensorMap.zoneOfCell[$0] == zone } }
   /// Pad of key 0; key k is reported as `keyPad + k`, named `keyNames[k]`.
   static let keyPad = 100
   static let keyNames = ["do", "re", "mi", "fa", "sol", "la", "si", "doHi"]
@@ -93,8 +120,14 @@ final class HitDetector {
   private var rise = [Int](repeating: 0, count: HitDetector.zones)
   private var hasHit = [Bool](repeating: false, count: HitDetector.zones)
   private var lastHit = [UInt64](repeating: 0, count: HitDetector.zones)
-  private var hitBase = [Int](repeating: 0, count: HitDetector.zones)
   private var seen = 0
+  // The drums: HITLAB with the settings it was given last, the frame clock, this frame's readings, and for the
+  // last frames their time on that clock and when they arrived.
+  private let algorithm: HitlabAlgorithm
+  private var algorithmConfig: HitlabAlgorithm.Config
+  private let clock = FrameClock()
+  private var cells = [Int](repeating: 0, count: SensorMap.points)
+  private var recent: [(at: Double, nanos: UInt64)] = []
   /// The side of the mat the frames were read as last time.
   private var readingPiano = false
   // Keys only: the key's weight, the level it rests at, its own weight above that, what it gained
@@ -116,6 +149,8 @@ final class HitDetector {
 
   init(config: DetectorConfig = DetectorConfig()) {
     current = config
+    algorithmConfig = config.hitlab
+    algorithm = HitlabAlgorithm(zoneCells: HitDetector.zoneCells, config: config.hitlab)
   }
 
   var config: DetectorConfig {
@@ -130,6 +165,9 @@ final class HitDetector {
 
   /// Forget the previous frames, for a new connection or the other side of the mat.
   func reset() {
+    algorithm.reset()
+    clock.reset()
+    recent = []
     seen = 0
     for zone in 0..<HitDetector.zones {
       energy[zone] = 0
@@ -171,53 +209,43 @@ final class HitDetector {
     let pads = config.zonePads
     let floor = config.noiseFloor
     let base = frame.startIndex
+    for cell in 0..<SensorMap.points {
+      let value = Int(frame[base + SensorMap.rawIndexOfCell[cell]]) - floor
+      cells[cell] = value > 0 ? value : 0
+    }
     for zone in 0..<HitDetector.zones {
       var sum = 0
-      for raw in SensorMap.zoneRaw[zone] {
-        let value = Int(frame[base + raw])
-        if value > floor { sum += value - floor }
-      }
+      for cell in HitDetector.zoneCells[zone] { sum += cells[cell] }
       energy[zone] = sum
     }
-
+    let settings = config.hitlab
+    if settings != algorithmConfig { algorithm.configure(settings); algorithmConfig = settings }
+    let at = clock.at(Double(timeNanos) / 1e6)
+    let found = algorithm.process(cells, time: at)
+    recent.append((at: at, nanos: timeNanos))
+    if recent.count > HitDetector.recentFrames { recent.removeFirst() }
     var hits = 0
-    if seen >= HitDetector.warmUp {
-      var strongest = 0
-      // What a zone that was just hit has risen to by now: spill-over is judged against that, not
-      // against the first, possibly partial, frame of the hit.
-      var reference = 0
-      for zone in 0..<HitDetector.zones {
-        if pads[zone] < 0 {
-          rise[zone] = 0
-          continue
-        }
-        // Kotlin's signed difference would go negative if time ran backwards, which reads as "just
-        // hit" (no retrigger, inside the spill window); 0 keeps that meaning on an unsigned clock.
-        let sinceHit: UInt64 = hasHit[zone] ? (timeNanos >= lastHit[zone] ? timeNanos - lastHit[zone] : 0) : UInt64.max
-        let jump = energy[zone] - min(previous[zone], earlier[zone])
-        rise[zone] = jump >= config.threshold && sinceHit >= config.retriggerNanos ? jump : 0
-        if rise[zone] > strongest { strongest = rise[zone] }
-        if sinceHit <= HitDetector.spillWindowNanos { reference = max(reference, energy[zone] - hitBase[zone]) }
-      }
-      if strongest > 0 {
-        let minimum = Float(max(reference, strongest)) * config.crosstalk
-        for zone in 0..<HitDetector.zones {
-          let jump = rise[zone]
-          if jump == 0 || Float(jump) < minimum { continue }
-          hasHit[zone] = true
-          lastHit[zone] = timeNanos
-          hitBase[zone] = energy[zone] - jump
-          sink(zone, pads[zone], HitDetector.velocityOf(rise: jump, fullScale: config.fullScale), jump, timeNanos)
-          hits += 1
-        }
-      }
-    }
-    for zone in 0..<HitDetector.zones {
-      earlier[zone] = previous[zone]
-      previous[zone] = energy[zone]
+    for hit in found {
+      let zone = hit.zone
+      if zone < 0 || zone >= HitDetector.zones || pads[zone] < 0 { continue }
+      let velocity = min(1, max(0.05, Float(hit.velocity) / 127))
+      let rise = Int(HitlabAlgorithm.jsRound(HitlabAlgorithm.jsRound(hit.increment * 10) / 10))
+      sink(zone, pads[zone], velocity, rise, timeNanos, onset(of: hit, timeNanos))
+      hits += 1
     }
     seen += 1
     return hits
+  }
+
+  /// When the frame a strike began on arrived: the earliest kept frame at or after its onset on the clock.
+  private func onset(of hit: HitlabAlgorithm.Hit, _ timeNanos: UInt64) -> UInt64 {
+    var found: UInt64?
+    for frame in recent.reversed() {
+      if frame.at >= hit.onsetMs - 0.5 { found = frame.nanos } else { break }
+    }
+    if let found { return found }
+    let waited = UInt64(max(0, hit.latencyMs) * 1e6)
+    return timeNanos >= waited ? timeNanos - waited : 0
   }
 
   // MARK: the keys
@@ -323,7 +351,7 @@ final class HitDetector {
       valley[zone] = total[zone]
       hasHit[zone] = true
       lastHit[zone] = time
-      sink(zone, HitDetector.keyPad + zone, HitDetector.velocityOf(rise: speed, fullScale: HitDetector.keyFull), rise[zone], time)
+      sink(zone, HitDetector.keyPad + zone, HitDetector.velocityOf(rise: speed, fullScale: HitDetector.keyFull), rise[zone], time, time)
       hits += 1
     }
     return hits
@@ -331,9 +359,9 @@ final class HitDetector {
 
   /// Whether the key's quiet time since it last played is over (on the clock only: frameMs is 0 here).
   private func quietAt(_ zone: Int, _ time: UInt64, _ config: DetectorConfig) -> Bool {
-    // Time running backwards reads as "just played", as for the drums.
+    // Time running backwards reads as "just played".
     let sinceHit: UInt64 = hasHit[zone] ? (time >= lastHit[zone] ? time - lastHit[zone] : 0) : UInt64.max
-    return sinceHit >= config.retriggerNanos
+    return sinceHit >= HitDetector.keyQuietNanos
   }
 
   /// Whether a key may be pressed for its core and its pace (keyCore, keyPace): always, unless a

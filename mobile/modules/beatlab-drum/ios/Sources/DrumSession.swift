@@ -9,8 +9,9 @@ enum FrameMode: String {
 }
 
 protocol DrumSessionListener: AnyObject {
-  /// `timeNanos` is the uptime clock when the notification that completed the frame arrived.
-  func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, sequence: Int)
+  /// `timeNanos` is the uptime clock when the notification that completed the frame reporting the hit arrived;
+  /// `onsetNanos` the same for the frame the hit began on (HitDetector.Sink).
+  func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, onsetNanos: UInt64, sequence: Int)
   /// `frame` is the 1024 bytes in wire order, base64; `levels` is the energy of the eight zones.
   func session(_ session: DrumSession, monitorFrame frame: String, levels: [Int])
 }
@@ -69,9 +70,9 @@ final class DrumSession {
     // The decoded UART frame is AA 55 03 99 followed by the 1024 pressure bytes.
     let pressure = record.uartFrame[M2P2Parser.uartHeader.count..<M2P2Parser.wire]
     frames += 1
-    detector.process(pressure, timeNanos: receivedAt) { [unowned self] zone, pad, velocity, rise, time in
+    detector.process(pressure, timeNanos: receivedAt) { [unowned self] zone, pad, velocity, rise, time, onset in
       self.hits += 1
-      self.listener?.session(self, hitZone: zone, pad: pad, velocity: velocity, rise: rise, timeNanos: time, sequence: self.hits)
+      self.listener?.session(self, hitZone: zone, pad: pad, velocity: velocity, rise: rise, timeNanos: time, onsetNanos: onset, sequence: self.hits)
     }
     if monitor && receivedAt &- lastMonitor >= DrumSession.monitorIntervalNanos {
       lastMonitor = receivedAt

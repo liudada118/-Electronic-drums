@@ -126,7 +126,9 @@
     if (typeof saved.strict === 'boolean') settings.strict = saved.strict;
     if (Number.isFinite(saved.noiseFloor)) settings.noiseFloor = clamp(Math.round(saved.noiseFloor), 0, 255);
     if (Number.isFinite(saved.sensitivity)) settings.sensitivity = clamp(saved.sensitivity, 0, 1);
-    if (Number.isFinite(saved.retriggerMs)) settings.retriggerMs = clamp(saved.retriggerMs, 30, 150);
+    // 连击间隔 saved before HITLAB (30 - 150, default 55) belonged to the old detection: HITLAB's own 30 ms is used
+    // instead. One saved since (retriggerVersion 2) is kept.
+    if (Number.isFinite(saved.retriggerMs) && saved.retriggerVersion === 2) settings.retriggerMs = clamp(saved.retriggerMs, 20, 150);
     if (BAUD_RATES.includes(saved.baudRate)) settings.baudRate = saved.baudRate;
     if (typeof saved.autoConnect === 'boolean') settings.autoConnect = saved.autoConnect;
     // A serial way this browser does not have becomes the other one (a page without Web Serial on this
@@ -151,7 +153,7 @@
   const kindOf = (transport) => (transport === 'bluetooth' ? 'bluetooth' : 'usb');
   const kindName = (kind) => (kind === 'bluetooth' ? '蓝牙' : '直连');
   let localPorts = [], selectedPath = '', portsMessage = '', portsLoading = false, portsGeneration = 0, portOptions = '';
-  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (_) { /* storage full or blocked */ } };
+  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign({}, settings, { retriggerVersion: 2 }))); } catch (_) { /* storage full or blocked */ } };
   const msPerByte = () => 10000 / settings.baudRate;       // ten bits on the wire for every byte
 
   let status = 'idle';         // idle | connecting | connected | closing | error
@@ -203,19 +205,22 @@
     toastTimer = setTimeout(() => element.classList.remove('visible'), 3200);
   }
 
-  // A strike is first seen on the frame where its zone jumps, which may be before the pressure is
-  // at its highest. The record starts with that frame and is moved on to the strongest of the next
-  // few frames, so what is shown is the strike at its fullest.
+  // A strike on the drums comes from HITLAB once it has found the strike's peak; it brings that frame
+  // (hit.peak, hit.raw), so what is shown is the strike at its fullest straight away. A key is first
+  // seen on the frame where it plays: the record starts with that frame and is moved on to the
+  // strongest of the next few.
   function onHit(hit) {
     const now = performance.now();
     const previous = strikes[strikes.length - 1];
     zoneHitAt[hit.zone] = now;
+    const drum = !!hit.peak;
     strikes.push({
       id: ++strikeCount, zone: hit.zone, pad: hit.pad, layout: hit.layout, velocity: hit.velocity, rise: hit.rise, time: hit.time,
+      latency: Number.isFinite(hit.latency) ? hit.latency : null,
       clock: new Date(), gap: previous ? hit.time - previous.time : null, markedAt: now,
       baseline: hit.baseline, position: hit.position,
-      raw: Uint8Array.from(pipeline.raw), cells: Uint8Array.from(pipeline.cells), energy: pipeline.levels[hit.zone],
-      frames: 0, open: true,
+      raw: Uint8Array.from(drum && hit.raw ? hit.raw : pipeline.raw), cells: Uint8Array.from(drum ? hit.peak : pipeline.cells), energy: pipeline.levels[hit.zone],
+      frames: 0, open: !drum,
     });
     if (strikes.length > STRIKES_KEPT) strikes.shift();
     infoStale = true;
@@ -762,14 +767,15 @@
                 <div id="sp-side-choice">${choice('side', '从哪一面看', [['drum', '鼓面视角'], ['front', '传感器正面']])}</div>
               </div>
               ${field('sp-noise', '底噪扣除', 0, 255, 1)}
-              <p class="hint">每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。不敲鼓时，调到图里没有亮点为止。</p>
+              <p class="hint">每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。不敲鼓时图里有点在闪、或者没敲也响，就往上调，调到图里没有亮点为止。</p>
               <p class="hint" id="sp-side-note"></p>
             </section>
             <section class="sp-group"><h3>击打</h3>
               <div class="sp-zones" id="sp-zones">${zoneCardsHTML()}</div>
               <p class="hint" id="sp-zones-note"></p>
               ${field('sp-sensitivity', '灵敏度', 0, 100, 1)}
-              ${field('sp-retrigger', '连击间隔', 30, 150, 5)}
+              ${field('sp-retrigger', '连击间隔', 20, 150, 5)}
+              <p class="hint" id="sp-hits-note">轻轻敲没反应，就把灵敏度调高；没敲也响，就调低，或者把“底噪扣除”调高。连击间隔是同一个位置两下之间最短隔多久，快速连打时漏了就调小。</p>
             </section>
             <section class="sp-group"><h3>实测数据</h3>
               <dl class="sp-stats" id="sp-stats"></dl>
@@ -1002,7 +1008,8 @@
         ['最重的点', placeOfCell(figures.cell)],
         ['最重的点的读数', `原始 ${figures.rawPeak} · 处理后 ${figures.processedPeak}`],
         ['鼓区里受力的点', `${figures.points} 个`],
-        ['力度', `${Math.round(strike.velocity * 100)}%（触发时鼓区升高 ${strike.rise}，门槛 ${pipeline.threshold}）`],
+        ['力度', strike.layout === 'piano' ? `${Math.round(strike.velocity * 100)}%（触发时琴键升高 ${strike.rise}，门槛 ${pipeline.threshold}）` : `${Math.round(strike.velocity * 100)}%（这一下增加的压力 ${strike.rise}）`],
+        ...(strike.latency === null ? [] : [['识别用时', `${Math.round(strike.latency)} 毫秒（等这一下到最重）`]]),
         ['时间', `${two(clock.getHours())}:${two(clock.getMinutes())}:${two(clock.getSeconds())}.${String(clock.getMilliseconds()).padStart(3, '0')}${strike.gap === null ? '' : ` · 距上一次 ${Math.round(strike.gap)} 毫秒`}`],
       ];
       card.innerHTML = `<h4>${selected !== null ? '选中的击打' : '这一次击打'}</h4><p class="sp-hit-title"><i style="background:${escapeHtml(zoneInfo(strike.zone, strike.layout).color)}"></i>${escapeHtml(strikeName(strike))}</p>${listHtml(rows)}`;
@@ -1123,7 +1130,7 @@
     $('#sp-side-choice', dialog).hidden = piano();
     $('#sp-zones-note', dialog).textContent = piano()
       ? '现在读的是鼓垫背面的八个琴键（要弹的是钢琴）。横条是这个琴键自己的压力：旁边琴键按下时压过来的那一点不算在里面。横条越过竖线（触发门槛）就响；响过以后要松开一半才会再响。'
-      : '横条是这个鼓区处理后的压力总和，竖线是触发门槛：横条一下子跳过竖线那么多，就算敲了一下。';
+      : '横条是这个鼓区处理后的压力总和。哪个点的压力突然往上冲，就算敲了一下；慢慢压下去、一直压着都不算。';
     $('#sp-side-note', dialog).textContent = piano()
       ? '行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。琴键这面朝上时，看到的就是传感器正面：1 在左、1↑ 靠走线带，每个琴键占 4 列。帧里另外 320 个没有交叉点的位置不在图上。'
       : '行、列是传感器自己的编号，从 0 数起：行 0 在最上面，列 31 靠走线带一侧；通道 CH 是硬件通道表里的编号。“鼓面视角”和你面前的鼓面方向一致（走线带在左手边），“传感器正面”是它的镜像。帧里另外 320 个没有交叉点的位置不在图上。';
@@ -1354,7 +1361,9 @@
     dialog.querySelectorAll('.sp-zone').forEach((card) => {
       const zone = Number(card.dataset.zone);
       card.querySelector('.sp-meter i').style.width = `${live ? clamp(pipeline.levels[zone] / scale, 0, 1) * 100 : 0}%`;
-      card.querySelector('.sp-meter b').style.left = `${clamp(pipeline.threshold / scale, 0, 1) * 100}%`;
+      const mark = card.querySelector('.sp-meter b');
+      mark.hidden = !pipeline.threshold;
+      mark.style.left = `${clamp(pipeline.threshold / scale, 0, 1) * 100}%`;
       card.classList.toggle('hit', now - zoneHitAt[zone] < 160);
     });
   }

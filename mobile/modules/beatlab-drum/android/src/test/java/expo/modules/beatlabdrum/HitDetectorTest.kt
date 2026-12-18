@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HitDetectorTest {
-  private class Hit(val zone: Int, val pad: Int, val velocity: Float, val rise: Int, val time: Long)
+  private class Hit(val zone: Int, val pad: Int, val velocity: Float, val rise: Int, val time: Long, val onset: Long)
 
   private val frameNanos = 10_000_000L
 
@@ -28,140 +28,115 @@ class HitDetectorTest {
   private fun pressZone(frame: ByteArray, zone: Int, value: Int) = press(frame, spots[zone].first, spots[zone].second, value)
 
   private fun blank() = ByteArray(1024)
+  private fun quiet(count: Int) = List(count) { blank() }
+
+  /** A strike held for two frames on `zone` after four quiet frames, then quiet again (HITLAB reports it 30 ms in). */
+  private fun strikeOn(zone: Int, value: Int = 200) = quiet(4) + List(2) { pressZone(blank(), zone, value) } + quiet(6)
 
   private fun run(detector: HitDetector, frames: List<ByteArray>, start: Long = 0): List<Hit> {
     val hits = ArrayList<Hit>()
     frames.forEachIndexed { index, frame ->
-      detector.process(frame, 0, start + index * frameNanos) { zone, pad, velocity, rise, time -> hits += Hit(zone, pad, velocity, rise, time) }
+      detector.process(frame, 0, start + index * frameNanos) { zone, pad, velocity, rise, time, onset -> hits += Hit(zone, pad, velocity, rise, time, onset) }
     }
     return hits
   }
 
   @Test
-  fun eachOfTheEightZonesReportsItsOwnPad() {
+  fun eachOfTheEightZonesReportsItsOwnPadOnceWithTheTimeItBegan() {
     assertEquals(8, HitDetector.ZONES)
     for (zone in 0 until 8) {
-      val hit = run(HitDetector(), listOf(blank(), blank(), pressZone(blank(), zone, 200))).single()
+      val hit = run(HitDetector(), strikeOn(zone)).single()
       assertEquals(zone, hit.zone)
       assertEquals(DetectorConfig.DEFAULT_ZONE_PADS[zone], hit.pad)
       assertEquals(9 * (200 - 8), hit.rise)
+      assertEquals("began on the fifth frame", 4 * frameNanos, hit.onset)
+      assertEquals("reported once its peak was looked for", 7 * frameNanos, hit.time)
+      assertEquals(1f, hit.velocity)
     }
     assertEquals(listOf(2, 0, 5, 4, 1, 7, 6, 3), DetectorConfig.DEFAULT_ZONE_PADS)
     assertEquals(DrumVoices.PADS, DetectorConfig.DEFAULT_ZONE_PADS.size)
   }
 
   @Test
-  fun oneStrikeIsOneHitOnTheFrameItAppears() {
-    val detector = HitDetector()
-    val strike = pressZone(blank(), 0, 180)
-    val louder = pressZone(blank(), 0, 240)
-    val frames = listOf(blank(), blank(), blank(), strike, louder, strike, blank(), blank())
-    val hits = run(detector, frames)
-    assertEquals(1, hits.size)
-    assertEquals(0, hits[0].zone)
-    assertEquals(DrumVoices.RIDE, hits[0].pad)
-    assertEquals(3 * frameNanos, hits[0].time)
-    assertEquals(9 * (180 - 8), hits[0].rise)
-  }
-
-  @Test
   fun harderStrikeIsLouder() {
-    val soft = run(HitDetector(), listOf(blank(), blank(), pressZone(blank(), 4, 60))).single()
-    val hard = run(HitDetector(), listOf(blank(), blank(), pressZone(blank(), 4, 250))).single()
+    val soft = run(HitDetector(), strikeOn(4, 30)).single()
+    val hard = run(HitDetector(), strikeOn(4, 250)).single()
     assertEquals(4, soft.zone)
     assertTrue(hard.velocity > soft.velocity)
     assertTrue(soft.velocity >= 0.05f && hard.velocity <= 1f)
+    // HITLAB's velocity: 1 + 126 x^0.7 of the pressure added over 450, out of 127
+    assertEquals(Math.round(1 + 126 * Math.pow(9.0 * (30 - 8) / 450, 0.7)) / 127f, soft.velocity, 1e-6f)
   }
 
   @Test
   fun aLoadThatIsAlreadyThereOrGrowsSlowlyDoesNotTrigger() {
-    // a whole zone held down from the first frame
-    val resting = List(6) { press(blank(), 2, 2, 200, 3, 8) }
-    assertEquals(0, run(HitDetector(), resting).size)
-    val creeping = (1..40).map { pressZone(blank(), 5, it * 5) }
-    assertEquals(0, run(HitDetector(), creeping).size)
+    assertEquals(0, run(HitDetector(), List(20) { press(blank(), 2, 2, 200, 3, 8) }).size)
+    assertEquals(0, run(HitDetector(), quiet(4) + (1..60).map { pressZone(blank(), 5, it + 8) }).size)
   }
 
   @Test
   fun aStrikeOnTopOfARestingLoadStillTriggers() {
     val resting = press(blank(), 2, 2, 120, 3, 8)
     val struck = pressZone(resting.copyOf(), 3, 220)
-    val hits = run(HitDetector(), listOf(resting, resting, resting, struck))
+    val hits = run(HitDetector(), List(5) { resting } + listOf(struck, struck) + List(4) { resting })
     assertEquals(1, hits.size)
     assertEquals(3, hits[0].zone)
-    assertEquals(9 * (220 - 8), hits[0].rise)
+    assertEquals(5 * frameNanos, hits[0].onset)
   }
 
   @Test
-  fun pressureOutsideTheZonesIsIgnored() {
+  fun pressureFarFromTheZonesIsIgnored() {
     val detector = HitDetector()
-    // the two rows above the top zones, the row between the top and middle zones, the bottom row
-    val between = press(press(press(blank(), 0, 0, 255, 2, 32), 5, 0, 255, 1, 32), 21, 0, 255, 1, 32)
-    // and every frame position that has no crossing point at all
-    for (index in 0 until 1024) if (index % 32 > 21) between[index] = 255.toByte()
-    assertEquals(0, run(detector, listOf(blank(), blank(), between, blank(), between)).size)
+    // every frame position that has no crossing point at all
+    val nowhere = blank()
+    for (index in 0 until 1024) if (index % 32 > 21) nowhere[index] = 255.toByte()
+    assertEquals(0, run(detector, quiet(4) + listOf(nowhere, nowhere) + quiet(6)).size)
     val levels = IntArray(8)
-    detector.process(between, 0, 99 * frameNanos) { _, _, _, _, _ -> }
     detector.copyLevels(levels)
     assertArrayEquals(IntArray(8), levels)
   }
 
   @Test
   fun secondStrikeAfterTheQuietTimeCountsButNotBefore() {
-    val strike = pressZone(blank(), 1, 200)
-    // 10 ms frames: strike, release, strike again 20 ms later (inside 55 ms), then 80 ms later
-    val frames = listOf(blank(), blank(), strike, blank(), strike, blank(), blank(), blank(), blank(), blank(), strike)
-    val hits = run(HitDetector(), frames)
-    assertEquals(listOf(2 * frameNanos, 10 * frameNanos), hits.map { it.time })
-    assertTrue(hits.all { it.zone == 1 })
+    val held = pressZone(blank(), 1, 120)
+    val again = pressZone(blank(), 1, 230)
+    // held down, struck again 50 ms after the first strike began
+    val frames = quiet(4) + List(5) { held } + listOf(again, again) + quiet(8)
+    assertEquals(listOf(4 * frameNanos, 9 * frameNanos), run(HitDetector(), frames).map { it.onset })
+    assertEquals(listOf(4 * frameNanos), run(HitDetector(DetectorConfig(retriggerNanos = 60_000_000L)), frames).map { it.onset })
+    assertEquals(30_000_000L, DetectorConfig().retriggerNanos)
   }
 
   @Test
   fun twoZonesStruckTogetherBothCount() {
     val both = pressZone(pressZone(blank(), 0, 200), 7, 170)
-    val hits = run(HitDetector(), listOf(blank(), blank(), both))
+    val hits = run(HitDetector(), quiet(4) + listOf(both, both) + quiet(6))
     assertEquals(setOf(0, 7), hits.map { it.zone }.toSet())
     assertEquals(setOf(DrumVoices.RIDE, DrumVoices.SNARE), hits.map { it.pad }.toSet())
   }
 
   @Test
-  fun weakSpillIntoTheNeighbourIsIgnoredAlsoOneFrameLater() {
-    // a strike on the left middle zone, a faint rise in the right one
-    val strike = press(blank(), 8, 6, 230, 4, 4)
-    val sameFrame = press(strike.copyOf(), 9, 20, 45)
-    assertEquals(listOf(3), run(HitDetector(), listOf(blank(), blank(), sameFrame)).map { it.zone })
-
-    // the strike is first seen half-way up, the spill arrives with the next frame
-    val early = press(blank(), 8, 6, 110, 4, 4)
-    val late = press(press(blank(), 8, 6, 230, 4, 4), 9, 20, 60)
-    assertEquals(listOf(3), run(HitDetector(), listOf(blank(), blank(), early, late)).map { it.zone })
-  }
-
-  @Test
-  fun aZoneThatIsOffReportsNothingAndDoesNotMaskItsNeighbours() {
+  fun aZoneThatIsOffReportsNothingAndItsLevelIsStillShown() {
     val pads = DetectorConfig.DEFAULT_ZONE_PADS.toMutableList().also { it[1] = DetectorConfig.OFF }
-    val off = DetectorConfig(zonePads = pads)
-    assertEquals(0, run(HitDetector(off), listOf(blank(), blank(), pressZone(blank(), 1, 250))).size)
-
-    // a heavy press on zone 1 and a light strike on zone 2
-    val frame = pressZone(press(blank(), 2, 13, 250, 3, 6), 2, 60)
-    assertEquals("with zone 1 on, the light strike is spill-over", listOf(1), run(HitDetector(), listOf(blank(), blank(), frame)).map { it.zone })
-    val detector = HitDetector(off)
-    assertEquals("with zone 1 off, it counts", listOf(2), run(detector, listOf(blank(), blank(), frame)).map { it.zone })
-    // the level of a zone that is off is still reported, so the panel can show it
+    val detector = HitDetector(DetectorConfig(zonePads = pads))
+    assertEquals(0, run(detector, strikeOn(1, 250)).size)
+    assertEquals(listOf(2), run(HitDetector(DetectorConfig(zonePads = pads)), strikeOn(2, 60)).map { it.zone })
     val levels = IntArray(8)
+    detector.process(pressZone(blank(), 1, 250), 0, 99 * frameNanos) { _, _, _, _, _, _ -> }
     detector.copyLevels(levels)
-    assertEquals(18 * (250 - 8), levels[1])
-    assertEquals(9 * (60 - 8), levels[2])
+    assertEquals(9 * (250 - 8), levels[1])
   }
 
   @Test
-  fun sensitivityMovesTheThreshold() {
-    val light = pressZone(blank(), 6, 30)
-    val cautious = HitDetector(DetectorConfig().withSensitivity(0.0))
-    val eager = HitDetector(DetectorConfig().withSensitivity(1.0))
-    assertEquals(0, run(cautious, listOf(blank(), blank(), light)).size)
-    assertEquals(1, run(eager, listOf(blank(), blank(), light)).size)
+  fun sensitivitySetsHowFarOnePointMustRise() {
+    assertEquals(listOf(5, 4, 3, 2, 1, 1), listOf(0.0, 0.2, 0.4, 0.6, 0.8, 1.0).map { DetectorConfig.stepsFor(it) })
+    assertEquals(2, DetectorConfig().steps)
+    fun light(rise: Int) = quiet(4) + List(2) { pressZone(blank(), 6, 8 + rise) } + quiet(6)
+    for ((sensitivity, steps) in listOf(0.0 to 5, 0.4 to 3, 0.6 to 2, 1.0 to 1)) {
+      val config = DetectorConfig().withSensitivity(sensitivity)
+      assertEquals("sensitivity $sensitivity", 1, run(HitDetector(config), light(steps)).size)
+      if (steps > 1) assertEquals("sensitivity $sensitivity", 0, run(HitDetector(config), light(steps - 1)).size)
+    }
   }
 
   @Test
@@ -169,8 +144,6 @@ class HitDetectorTest {
     assertEquals(8, DetectorConfig().noiseFloor)
     val levels = IntArray(8)
     val cells = intArrayOf(24, 24, 24, 88, 88, 26, 29, 26)
-
-    // a mat that hums at 20 everywhere: what is left of each reading is 20 minus the floor, never less than nothing
     val hum = ByteArray(1024) { 20 }
     for ((floor, left) in listOf(0 to 20, 8 to 12, 20 to 0, 60 to 0)) {
       val detector = HitDetector(DetectorConfig().withNoiseFloor(floor))
@@ -178,46 +151,22 @@ class HitDetectorTest {
       detector.copyLevels(levels)
       assertArrayEquals("floor $floor", IntArray(8) { cells[it] * left }, levels)
     }
-
-    // hum that flickers between 12 and 30 looks like strikes until the floor is above it
-    val low = ByteArray(1024) { 12 }
-    val high = ByteArray(1024) { 30 }
-    val flicker = listOf(low, low, high, low, low, low, low, low, low, high)
-    assertTrue(run(HitDetector(), flicker).isNotEmpty())
-    assertEquals(0, run(HitDetector(DetectorConfig().withNoiseFloor(30)), flicker).size)
-
-    // a strike is measured from the floor up, and still found on top of the hum
-    val quiet = DetectorConfig().withNoiseFloor(30)
-    assertEquals(9 * (200 - 30), run(HitDetector(quiet), listOf(high, high, pressZone(high.copyOf(), 3, 200))).single().rise)
-
+    // a few points that flicker between 0 and 6 at rest start strikes until the floor is above them
+    val flicker = (0 until 40).map { if (it > 4 && it % 6 == 0) press(blank(), 3, 24, 6, 1, 2) else blank() }
+    assertTrue(run(HitDetector(DetectorConfig().withNoiseFloor(0)), flicker).isNotEmpty())
+    assertEquals(0, run(HitDetector(), flicker).size)
     // the setting stays inside what a reading can be; with everything taken off nothing is left to trigger
     assertEquals(0, DetectorConfig().withNoiseFloor(-5).noiseFloor)
     assertEquals(255, DetectorConfig().withNoiseFloor(300).noiseFloor)
-    assertEquals(0, run(HitDetector(DetectorConfig().withNoiseFloor(255)), listOf(blank(), blank(), pressZone(blank(), 3, 255))).size)
-  }
-
-  @Test
-  fun theNoiseFloorCanChangeWhileRunning() {
-    val detector = HitDetector()
-    val hum = ByteArray(1024) { 25 }
-    val levels = IntArray(8)
-    run(detector, listOf(hum, hum))
-    detector.copyLevels(levels)
-    assertEquals(88 * (25 - 8), levels[3])
-    detector.configure(detector.config.withNoiseFloor(25))
-    // the level falls when the floor goes up, which is not a strike
-    assertEquals(0, run(detector, listOf(hum, hum), start = 2 * frameNanos).size)
-    detector.copyLevels(levels)
-    assertArrayEquals(IntArray(8), levels)
-    assertEquals(DetectorConfig().threshold, detector.config.threshold)
+    assertEquals(0, run(HitDetector(DetectorConfig().withNoiseFloor(255)), strikeOn(3, 255)).size)
   }
 
   @Test
   fun padsCanChangeWhileRunning() {
     val detector = HitDetector()
-    run(detector, listOf(blank(), blank()))
+    run(detector, quiet(4))
     detector.configure(DetectorConfig(zonePads = listOf(7, 6, 5, 4, 3, 2, 1, 0)))
-    val hit = run(detector, listOf(pressZone(blank(), 5, 200)), start = 5 * frameNanos).single()
+    val hit = run(detector, listOf(pressZone(blank(), 5, 200), pressZone(blank(), 5, 200)) + quiet(5), start = 4 * frameNanos).single()
     assertEquals(5, hit.zone)
     assertEquals(2, hit.pad)
   }
@@ -227,20 +176,32 @@ class HitDetectorTest {
     val detector = HitDetector()
     val buffer = ByteArray(4 + 1024 + 4) { 0xff.toByte() }
     val hits = ArrayList<Int>()
-    for (step in 0 until 3) {
-      val frame = if (step == 2) pressZone(blank(), 6, 200) else blank()
+    strikeOn(6).forEachIndexed { step, frame ->
       System.arraycopy(frame, 0, buffer, 4, 1024)
-      detector.process(buffer, 4, step * frameNanos) { zone, _, _, _, _ -> hits += zone }
+      detector.process(buffer, 4, step * frameNanos) { zone, _, _, _, _, _ -> hits += zone }
     }
     assertEquals(listOf(6), hits)
   }
 
   @Test
-  fun resetNeedsTwoFramesBeforeItTriggersAgain() {
+  fun framesThatArriveTogetherAreNotAGap() {
+    // the reader stalled for 70 ms after the first frame of a strike; the rest of it comes in one burst
     val detector = HitDetector()
-    run(detector, listOf(blank(), blank(), blank()))
+    val frames = quiet(4) + List(2) { pressZone(blank(), 0, 200) } + quiet(8)
+    val hits = ArrayList<Long>()
+    frames.forEachIndexed { index, frame ->
+      val time = if (index <= 4) index * frameNanos else 110_000_000L + index * 10_000L
+      detector.process(frame, 0, time) { _, _, _, _, _, onset -> hits += onset }
+    }
+    assertEquals(listOf(4 * frameNanos), hits)
+  }
+
+  @Test
+  fun aStrikeUnderWayAtAResetPlaysOnlyOnceLetGo() {
+    val detector = HitDetector()
+    run(detector, quiet(5))
     detector.reset()
-    val strike = pressZone(blank(), 0, 200)
-    assertEquals(0, run(detector, listOf(strike), start = frameNanos * 100).size)
+    assertEquals(0, run(detector, listOf(pressZone(blank(), 0, 200), pressZone(blank(), 0, 220)) + quiet(6), start = frameNanos * 100).size)
+    assertEquals(1, run(detector, strikeOn(0), start = frameNanos * 200).size)
   }
 }

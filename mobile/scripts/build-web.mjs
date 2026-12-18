@@ -14,7 +14,7 @@ const hostDir = path.join(root, 'web-host');
 
 const PAGE_FILES = /\.(html|js|css)$/i;
 // wav: the drum recordings; txt: the credit that has to travel with them.
-const ASSET_FILES = /\.(svg|png|jpg|jpeg|webp|mp3|wav|json|txt)$/i;
+const ASSET_FILES = /\.(svg|png|jpg|jpeg|webp|mp3|wav|json|txt|woff2)$/i;
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">';
 
 /** Adds the host stylesheet after the page's own and the host script just before app.js. */

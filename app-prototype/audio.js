@@ -13,6 +13,10 @@
   const MAX_SAMPLE_SECONDS = 30;
   // Every voice is this far below its recipe's level, leaving room for two pads at once.
   const KIT_LEVEL = 0.8;
+  // The piano and its chords are this far below the drums, so one volume suits both: at the same setting a
+  // melody measured about 4 dB louder than a drum groove through full-range speakers and 9 dB through a
+  // phone's (which lose the kick's low end). Halved, it sits between the two.
+  const PIANO_LEVEL = 0.5;
 
   // Oscillator layer: [wave, frequency, gain, attack, decay, endFrequency, glideTime, detuneCents].
   // Noise layer (white): [gain, attack, decay, filterType, filterFrequency, filterQ].
@@ -70,6 +74,10 @@
     constructor() {
       this._ctx = null;
       this._master = null;
+      // The accompaniment (backing, chord) goes through its own gain, so 关闭音乐 silences it, even what is
+      // already scheduled, and leaves the drums, the keys and the click alone.
+      this._accomp = null;
+      this._accompOn = true;
       this._compressor = null;
       this._noise = null;
       this._voices = new Set();
@@ -151,6 +159,9 @@
           this._compressor.release.value = 0.14;
           this._master.connect(this._compressor);
           this._compressor.connect(this._ctx.destination);
+          this._accomp = this._ctx.createGain();
+          this._accomp.gain.value = this._accompOn ? 1 : 0;
+          this._accomp.connect(this._master);
 
           // Reuse one noise buffer. Each hit owns its source and amplitude envelope.
           this._noise = this._ctx.createBuffer(1, this._ctx.sampleRate * 2, this._ctx.sampleRate);
@@ -184,6 +195,18 @@
       }
     }
 
+    // false: the accompaniment is silent (关闭音乐); the drums and the keys still sound.
+    setAccompaniment(on) {
+      this._accompOn = on !== false;
+      if (this._accomp && this._ctx.state !== 'closed') {
+        const at = this.now;
+        const param = this._accomp.gain;
+        param.cancelScheduledValues(at);
+        param.setValueAtTime(param.value, at);
+        param.linearRampToValueAtTime(this._accompOn ? 1 : 0, at + 0.03);
+      }
+    }
+
     setKit(kit) {
       this._kit = kit === 'electronic' ? 'electronic' : 'studio';
     }
@@ -192,10 +215,10 @@
       return Number.isFinite(when) ? Math.max(this.now, when) : this.now;
     }
 
-    _voice() {
+    _voice(bus) {
       const output = this._ctx.createGain();
       output.gain.value = 1;
-      output.connect(this._master);
+      output.connect(bus || this._master);
       const voice = { output, nodes: [output], sources: [], active: 0, disposed: false };
       this._voices.add(voice);
       return voice;
@@ -333,7 +356,7 @@
       const chord = CHORDS[((number % CHORDS.length) + CHORDS.length) % CHORDS.length];
       const length = clamp(Number(duration) || 0.4, 0.08, 8);
       const at = this._time(when);
-      const voice = this._voice();
+      const voice = this._voice(this._accomp);
 
       this._tone(voice, at, length, chord[0] / 2, 0.115, 'sine');
       chord.forEach((frequency, index) => {
@@ -456,7 +479,7 @@
       const frequency = 440 * Math.pow(2, (note - 69) / 12);
       const at = this._time(when);
       const voice = this._voice();
-      voice.output.gain.value = (0.16 + Math.pow(level, 1.15) * 0.7) * KIT_LEVEL;
+      voice.output.gain.value = (0.16 + Math.pow(level, 1.15) * 0.7) * KIT_LEVEL * PIANO_LEVEL;
       const tone = this._pianoTone || 'grand';
       if (tone === 'electric') this._electric(voice, at, frequency, level);
       else if (tone === 'musicbox') this._musicBox(voice, at, frequency, level);
@@ -472,7 +495,8 @@
       if (!notes.length) return false;
       const length = clamp(Number(duration) || 1.6, 0.1, 8);
       const at = this._time(when);
-      const voice = this._voice();
+      const voice = this._voice(this._accomp);
+      voice.output.gain.value = PIANO_LEVEL;
       const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
       this._tone(voice, at, length, hz(notes[0] - 12), 0.12, 'sine');
       notes.forEach((n, index) => {

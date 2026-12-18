@@ -292,7 +292,9 @@ class BeatlabDrumModule : Module() {
         // Close what is open first, and wait for it: the link may be the one about to be reopened.
         control.submit { release() }.get()
         // The drum asked for, else the best one found. A peripheral that turns out to be another
-        // kind of JQ sensor (or stays silent) is skipped and the next best is tried.
+        // kind of JQ sensor (or stays silent) is skipped and the next best is tried, but only when
+        // none was asked for: the drum the player picked is the only one connected.
+        val picked = options.deviceId?.isNotBlank() == true
         val skipped = HashSet<String>()
         var address: String? = options.deviceId?.takeIf { it.isNotBlank() }
         var lastFailure: BleDrumLink.OpenFailure? = null
@@ -312,7 +314,7 @@ class BeatlabDrumModule : Module() {
             control.execute { openBluetoothSession(link, target, options, promise) }
             return@execute
           }
-          if (!failure.tryAnother) {
+          if (!failure.tryAnother || picked) {
             promise.reject("ERR_DRUM_CONNECT", failure.message, null)
             return@execute
           }
@@ -539,8 +541,9 @@ class BeatlabDrumModule : Module() {
   }
 
   private val sessionListener = object : DrumSession.Listener {
-    override fun onHit(session: DrumSession, zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, sequence: Long) {
-      // A key of the piano side is played by the page; the mixer only has the drums.
+    override fun onHit(session: DrumSession, zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, onsetNanos: Long, sequence: Long) {
+      // A key of the piano side is played by the page; the mixer only has the drums. The hand-over time the panel shows
+      // counts from the frame that reported the hit.
       val key = pad - HitDetector.KEY_PAD
       if (key < 0) mixer?.trigger(pad, velocity, timeNanos)
       emit(
@@ -552,7 +555,9 @@ class BeatlabDrumModule : Module() {
           "zone" to zone,
           "velocity" to velocity.toDouble(),
           "rise" to rise,
-          "time" to timeNanos / 1e6,
+          // when the strike began (the page judges it at that moment), and when it was reported
+          "time" to onsetNanos / 1e6,
+          "reportedAt" to timeNanos / 1e6,
           "sequence" to sequence.toDouble()
         )
       )
@@ -566,8 +571,9 @@ class BeatlabDrumModule : Module() {
           "connectionId" to session.connectionId,
           "frame" to frame,
           "levels" to levels.toList(),
-          "threshold" to config.threshold,
-          "fullScale" to config.fullScale
+          // The keys have a level to reach; the drums (HITLAB) do not: their meters end at a strike of full strength.
+          "threshold" to if (config.piano) config.threshold else 0,
+          "fullScale" to if (config.piano) config.fullScale else HitDetector.HITLAB_FULL
         )
       )
     }
@@ -602,7 +608,7 @@ class BeatlabDrumModule : Module() {
       if (names.size == SensorMap.ZONES && known) config = config.copy(zonePads = pads)
     }
     settings.sensitivity?.let { config = config.withSensitivity(it) }
-    settings.retriggerMs?.let { config = config.copy(retriggerNanos = (it.coerceIn(20.0, 200.0) * 1e6).toLong()) }
+    settings.retriggerMs?.let { if (it.isFinite()) config = config.copy(retriggerNanos = (it.coerceIn(20.0, 200.0) * 1e6).toLong()) }
     settings.noiseFloor?.let { if (it.isFinite()) config = config.withNoiseFloor(it.roundToInt()) }
     settings.instrument?.let { config = config.copy(piano = it == "piano") }
     detectorConfig = config

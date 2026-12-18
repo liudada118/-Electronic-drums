@@ -11,7 +11,7 @@ const settingsOf = (raw: string) => {
 };
 
 test('simple actions pass through with nothing extra', () => {
-  for (const action of ['refresh', 'disconnect', 'test', 'exit']) {
+  for (const action of ['refresh', 'search', 'disconnect', 'test', 'exit']) {
     assert.deepEqual(parseHostCommand(command({ action, injected: 'x' })), { type: 'host.command', version: 1, requestId: 'r1', action });
   }
 });

@@ -29,7 +29,7 @@
 
   const MAT = { src: 'assets/drums/drums-face.webp', w: 2048, h: 1176 };
   // A phone held sideways (phone-landscape.css): the mat stands on the right, the words on the left, and the mat's
-  // printed caption is never under them.
+  // printed caption is never under them; on the steps that show the mat, the kit stands above the words, beside it.
   const land = () => innerWidth >= 571 && innerHeight <= 500;
   // Each crop encloses one complete printed pattern in the original image's pixel coordinates.
   const zones = [
@@ -71,9 +71,10 @@
   // Where the name pill sits around its piece, so that the eight labels do not cover each other.
   const SIDE = { ride: 'right', tomHi: 'up', crash: 'left', tomMid: 'up', snare: 'right', tomLo: 'right', kick: 'down', hat: 'left' };
   const PHONE_SIDE = { ...SIDE, hat: 'up', ride: 'up', tomMid: 'right', tomLo: 'up' };
-  // A phone held sideways draws the kit smaller, on the right: the kick's marker comes up under the snare's label,
-  // and the low tom's label has no room on its right, so it goes above the drum instead of onto the kick's.
-  const LAND_SIDE = { ...SIDE, snare: 'left', tomLo: 'up' };
+  // A phone held sideways draws the kit small, left of the faded mat: the kick's marker comes up under the snare's
+  // label, so the snare's goes left; the two toms' labels side by side would cover each other, so the middle one's
+  // goes right.
+  const LAND_SIDE = { ...SIDE, snare: 'left', tomMid: 'right' };
   // Where each piece of the built-in kit sits, in metres (drum-3d-demo.html): the playing surface
   // centre and its normal. The drummer sits at +z looking towards -z.
   const KIT = {
@@ -372,29 +373,24 @@
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, ratio = MAT.h / MAT.w;
     let w, left, top, opacity = 1;
     if (land()) {
-      // The words take the left column; the mat keeps the right, as tall as the screen allows.
+      // The words take the bottom of the left column and the kit the room above them (cameraPlace); the mat keeps the
+      // right, as tall as the screen allows. Step 2: the mat smaller and faded, as on a wide screen — the patterns take
+      // off from it, and the kit beside it gets the room for their eight labels.
       if (n === 4) {
         w = Math.round(Math.min(vw * 0.26, (vh - 70) / ratio * 0.7));
         left = 20;
         top = 54;
-      } else {
-        w = Math.round(Math.min(vw * 0.52, (vh - 56) / ratio));
-        left = Math.round(vw - w - 14);
-        top = Math.round(Math.max(54, (vh - w * ratio) / 2));
-      }
-      if (n === 2) opacity = 0;
+      } else ({ w, left, top } = landMat(n));
+      if (n === 2) opacity = 0.58;
     } else if (wide) {
-      if (n === 1) {
-        w = Math.round(Math.min(600, vw * 0.46));
-        left = Math.round((vw - w) / 2);
-        top = Math.round(Math.max(92, (vh - w * ratio) / 2 - 26));
-      } else if (n === 4) {
+      if (n === 4) {
         // Step 4: the mat at the top left, above the words, the road beside it.
         top = 96;
         const room = G.copy.getBoundingClientRect().top - 18 - top;
         w = Math.round(clamp(Math.min(440, vw * 0.32, room / ratio), 180, 440));
         left = Math.round(vw * 0.05);
       } else {
+        // Steps 1-3: the mat on the right, the kit beside it on the left (cameraPlace).
         w = Math.round(Math.min(520, vw * 0.38));
         left = Math.round(vw - w - Math.max(44, vw * 0.045));
         top = Math.round(Math.max(96, (vh - w * ratio) / 2));
@@ -406,16 +402,23 @@
       left = Math.round((vw - w) / 2);
       top = 72;
     } else {
-      w = Math.round(vw * 0.88);
-      if (n >= 3) w = Math.min(w, Math.round(Math.max(100, vh - 190) / ratio));
+      // An upright phone, steps 1-3: the mat at the top, the kit under it (cameraPlace), the words under the kit.
+      w = Math.round(Math.min(vw * 0.88, Math.max(100, vh - 190) / ratio, vh * 0.3 / ratio));
       left = Math.round((vw - w) / 2);
-      top = n >= 3 ? Math.round(Math.max(76, vh * 0.1)) : Math.round(Math.max(76, (vh - w * ratio) / 2 - 46));
+      top = Math.round(Math.max(76, vh * 0.1));
       if (n === 2) opacity = 0;
     }
     G.cardBox = { left, top, w, h: w * ratio };
     if (instant) G.card.style.transition = 'none';
     Object.assign(G.card.style, { width: w + 'px', left: left + 'px', top: top + 'px', opacity: String(opacity) });
     if (instant) { void G.card.offsetWidth; G.card.style.transition = ''; }
+  }
+
+  // 手机横屏, steps 1-3: the mat on the right, as tall as the screen allows (step 2 smaller).
+  function landMat(n) {
+    const vw = innerWidth, vh = innerHeight, ratio = MAT.h / MAT.w;
+    const w = Math.round(Math.min(vw * (n === 2 ? 0.4 : 0.52), (vh - 56) / ratio));
+    return { w, left: Math.round(vw - w - 14), top: Math.round(Math.max(54, (vh - w * ratio) / 2)) };
   }
 
   function cropRect(pad, card) {
@@ -434,9 +437,9 @@
   function ringPoint(i) {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, m = Math.min(vw, vh);
     if (land()) {
-      // On the mat's own place, so the drum names stay around the instrument they belong to.
-      const b = G.cardBox || { left: vw * 0.48, top: vh * 0.15, w: vw * 0.5, h: vh * 0.7 }, a = -Math.PI / 2 + i * Math.PI / 4;
-      return { x: b.left + b.w / 2 + Math.cos(a) * b.w * 0.36, y: b.top + b.h / 2 + Math.sin(a) * b.h * 0.34, ok: true };
+      // Where the kit would stand: left of the mat, above the words.
+      const b = kitBox(2) || { left: 12, top: vh * 0.15, right: vw * 0.45, bottom: vh * 0.65 }, a = -Math.PI / 2 + i * Math.PI / 4;
+      return { x: (b.left + b.right) / 2 + Math.cos(a) * (b.right - b.left) * 0.36, y: (b.top + b.bottom) / 2 + Math.sin(a) * (b.bottom - b.top) * 0.36, ok: true };
     }
     const cx = vw * (wide ? 0.33 : 0.5), cy = vh * (wide ? 0.42 : 0.32);
     const a = -Math.PI / 2 + i * Math.PI / 4;
@@ -789,6 +792,70 @@
 
   // ==================== the 3D kit ====================
 
+  // The middle of the kit: what the camera looks at, and turns round, when the kit is framed beside the mat.
+  const KIT_MID = [0, 0.7, 0];
+
+  // Where the kit goes while the mat is on screen beside it (steps 1 and 3, and step 2 on a wide screen or a phone held
+  // sideways, where the mat stays, faded): the room the mat, the top bar and the words leave. Left of the mat on a phone
+  // held sideways and on a wide screen, under it on a phone held upright. null: the kit is framed as before (step 2 on
+  // a phone held upright, where the mat is gone; step 4), or the room is too small to frame it in.
+  function kitBox(n) {
+    const vw = innerWidth, wide = vw >= 980, side = land(), c = G.cardBox;
+    if (!c || n === 4 || (n === 2 && !side && !wide)) return null;
+    const top = G.closeEl.getBoundingClientRect().bottom + (wide && !side ? 14 : 4);
+    const bottom = G.copy.getBoundingClientRect().top - (wide && !side ? 16 : 10);
+    const box = side ? { left: 12, top, right: c.left - 14, bottom }
+      : wide ? { left: Math.max(16, vw * 0.03), top, right: c.left - Math.max(24, vw * 0.025), bottom }
+        : { left: 8, top: c.top + c.h + 10, right: vw - 8, bottom };
+    return box.right - box.left >= 160 && box.bottom - box.top >= 100 ? box : null;
+  }
+
+  // Points on every part of the kit (some of the vertices of each mesh), in the world; cached with the scene.
+  function kitCorners() {
+    if (K.corners) return K.corners;
+    const T = K.THREE, rig = K.pads.kick.group.parent, corners = [];
+    rig.updateWorldMatrix(true, true);
+    rig.traverse((mesh) => {
+      const at = mesh.isMesh && mesh.geometry.attributes.position;
+      if (!at) return;
+      const step = Math.max(1, Math.floor(at.count / 160));
+      for (let i = 0; i < at.count; i += step) corners.push(new T.Vector3().fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld));
+    });
+    K.corners = corners;
+    return corners;
+  }
+
+  // The shot that frames the whole kit in box (screen pixels), seen from where view stands: the camera looks at the
+  // middle of the kit from that side, as near as the kit still fits, and its view offset moves the picture into the box.
+  function fitKit(view, box) {
+    const T = K.THREE, W = innerWidth, H = innerHeight, mid = new T.Vector3().fromArray(KIT_MID);
+    const back = new T.Vector3().fromArray(view.pos).sub(mid).normalize();   // from the kit towards the camera
+    const right = new T.Vector3(0, 1, 0).cross(back).normalize(), up = back.clone().cross(right);
+    const pts = kitCorners().map((p) => { const q = p.clone().sub(mid); return [q.dot(right), q.dot(up), q.dot(back)]; });
+    const F = H / 2 / Math.tan(view.fov * Math.PI / 360);
+    // The kit's picture from distance d, in pixels from the middle of the screen (y down).
+    const picture = (d) => {
+      const f = { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity };
+      for (const [x, y, z] of pts) {
+        const k = F / (d - z);
+        f.l = Math.min(f.l, x * k); f.r = Math.max(f.r, x * k); f.t = Math.min(f.t, -y * k); f.b = Math.max(f.b, -y * k);
+      }
+      return f;
+    };
+    let near = Math.max(...pts.map((p) => p[2])) + 0.3, far = 40;
+    for (let i = 0; i < 32; i += 1) {
+      const d = (near + far) / 2, f = picture(d);
+      if (f.r - f.l <= box.right - box.left && f.b - f.t <= box.bottom - box.top) far = d;
+      else near = d;
+    }
+    const f = picture(far);
+    return {
+      pos: mid.clone().addScaledVector(back, far).toArray(), target: mid.toArray(), fov: view.fov,
+      offsetX: W / 2 + (f.l + f.r) / 2 - (box.left + box.right) / 2,
+      offsetY: H / 2 + (f.t + f.b) / 2 - (box.top + box.bottom) / 2,
+    };
+  }
+
   function cameraPlace(n) {
     const wide = innerWidth >= 980;
     const view = wide
@@ -796,22 +863,20 @@
         : { pos: [1.3, 1.62, 2.0], target: [0.66, 0.8, -0.05], fov: 42 })
       : (n === 2 ? { pos: [0.45, 1.85, 1.75], target: [0, 0.85, -0.08], fov: 50 }
         : { pos: [1.25, 1.6, 2.1], target: [0, 0.7, 0], fov: 46 });
+    // The mat on screen: the kit stands beside it (or under it), the two apart.
+    const box = K && K.ready ? kitBox(n) : null;
+    if (box) return fitKit(view, box);
     // A narrow screen steps back, so that the whole kit still fits from side to side.
     const aspect = K ? K.camera.aspect : innerWidth / innerHeight;
     const back = aspect < 1.2 ? Math.pow(1.2 / aspect, 0.7) : 1;
     const pos = view.pos.map((v, i) => view.target[i] + (v - view.target[i]) * back);
-    let target = view.target;
-    if (land() && G.cardBox) {
-      // The mat covers the right of the screen: move the camera and its target together to the left, which moves the
-      // kit to the right, in the middle of the mat instead of behind the words.
-      const centre = G.cardBox.left + G.cardBox.w / 2, px = (innerHeight / 2) / Math.tan((view.fov / 2) * Math.PI / 180);
-      const f = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]], dist = Math.hypot(f[0], f[1], f[2]);
-      const flat = Math.hypot(f[0], f[2]) || 1, right = [-f[2] / flat, 0, f[0] / flat];   // the screen's right, on the floor
-      const d = -((centre - innerWidth / 2) / px) * dist;
-      target = target.map((v, i) => v + right[i] * d);
-      for (let i = 0; i < 3; i += 1) pos[i] += right[i] * d;
-    }
-    return { pos, target, fov: view.fov };
+    return { pos, target: view.target, fov: view.fov, offsetX: 0, offsetY: 0 };
+  }
+
+  // The picture moved by (x, y) pixels, as the free page's shots do (freePose): the kit framed beside the mat.
+  function viewOffset(x, y) {
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) K.camera.clearViewOffset();
+    else K.camera.setViewOffset(innerWidth, innerHeight, x, y, innerWidth, innerHeight);
   }
 
   function moveCamera(n, instant) {
@@ -821,14 +886,18 @@
       K.camera.position.fromArray(place.pos);
       K.controls.target.fromArray(place.target);
       K.camera.fov = place.fov;
+      viewOffset(place.offsetX, place.offsetY);
       K.camera.updateProjectionMatrix();
       K.move = null;
       return;
     }
+    const from = K.camera.view && K.camera.view.enabled ? K.camera.view : { offsetX: 0, offsetY: 0 };
     K.move = {
       at: performance.now(), ms: dur(1100),
       fromPos: K.camera.position.clone(), fromTarget: K.controls.target.clone(), fromFov: K.camera.fov,
+      fromX: from.offsetX, fromY: from.offsetY,
       pos: new T.Vector3().fromArray(place.pos), target: new T.Vector3().fromArray(place.target), fov: place.fov,
+      x: place.offsetX, y: place.offsetY,
     };
   }
 
@@ -839,6 +908,7 @@
     K.camera.position.lerpVectors(m.fromPos, m.pos, k);
     K.controls.target.lerpVectors(m.fromTarget, m.target, k);
     K.camera.fov = m.fromFov + (m.fov - m.fromFov) * k;
+    viewOffset(m.fromX + (m.x - m.fromX) * k, m.fromY + (m.y - m.fromY) * k);
     K.camera.updateProjectionMatrix();
     if (k >= 1) K.move = null;
   }
@@ -1188,9 +1258,9 @@
       buildScene(T, OrbitControls, RoomEnvironment);
       K.ready = true;
       G.root.classList.add('has3d');
+      note('');   // first: the kit is framed in the room above the words (cameraPlace), without the loading line
       if (G.open) moveCamera(G.step, true);
       else activateFreeCanvas();
-      note('');
     } catch (_) {
       K = false;
       G.root.classList.remove('has3d');
@@ -1461,7 +1531,7 @@
     if (K && !G.open && free.width) applyPose(f.to);
   }
 
-  // The same description of wherever the camera is now (the guide has no view offset).
+  // The same description of wherever the camera is now (the guide's view offset frames the kit beside its mat).
   function currentPose() {
     const view = K.camera.view?.enabled ? K.camera.view : { offsetX: 0, offsetY: 0 };
     return {
@@ -1683,15 +1753,13 @@
     G.chips.forEach((c) => { c.pw = 0; });
     placeCard(G.step || 1, true);
     if (G.lane) { sizeRoad(); G.lane.geo = roadGeometry(); placeJudge(); }
-    // A phone turned into or out of landscape: the kit follows the mat (cameraPlace); other screens keep the view.
-    const sideways = land();
-    if ((sideways || G.sideways) && G.step && G.step < 4) moveCamera(G.step, true);
-    G.sideways = sideways;
     if (K && K.renderer) {
       K.renderer.setSize(innerWidth, innerHeight, false);
       K.camera.aspect = innerWidth / innerHeight;
       K.camera.updateProjectionMatrix();
     }
+    // The kit is framed in the room the mat and the words leave (cameraPlace), which changes with the screen.
+    if (G.step && G.step < 4) moveCamera(G.step, true);
   }
 
   function frame(now) {

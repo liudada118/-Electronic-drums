@@ -1,4 +1,4 @@
-/* JQTempo 手机横屏版：闯关练习（路线图、一章的关卡）和我的（个人一行、四个入口、二级页）。
+/* JQTempo 手机横屏版：闯关练习（路线图，点一章就在它后面展开这一章的关卡）和我的（个人一行、四个入口、二级页）。
    phone-ui.js 的页面模块：只在手机横屏的媒体查询成立时由 phone-ui.js 调用；样式在 phone-course.css。 */
 (() => {
   'use strict';
@@ -25,57 +25,174 @@
       for (const r of A.state.history) if (r && r.lesson) best.set(r.lesson, Math.max(best.get(r.lesson) ?? 0, Number(r.score) || 0));
       return best;
     };
-    // The road: five stops, up and down across the screen (percentages of the map; --y is the ring's centre).
-    const STOPS = [[9, 60], [29, 27], [50, 60], [71, 27], [91, 60]];
+    // The road: the chapters up and down across the screen, one slot each. A chapter tapped unfolds its lessons right
+    // after it on the same road, as smaller stops (the later chapters move along to make room and the map scrolls
+    // sideways when it is wider than the screen); tapped again, or another chapter, they fold back into it. Which chapter
+    // is open is kept for each instrument on its own (view.open.drum / view.open.piano).
+    // A lesson's slot, in chapter slots: about 104 px of road whatever the width of the screen (the map is the screen
+    // less the rail and the margins), so neighbouring lesson stops never crowd each other.
+    const lessonSlot = (n) => Math.max(0.62, Math.min(1, 104 / Math.max(60, (window.innerWidth - 110) / n)));
+    const ROW = [60, 27];         // the chapters' heights, one and then the other (percent of the map's height)
+    const MS = 560;               // the unfolding
+    const side = () => (A.state.instrument === 'piano' ? 'piano' : 'drum');
+    // Where everything stands with chapter `open` unfolded (null: none): x in chapter slots from the left, y in percent,
+    // s / o the scale and opacity of a lesson (one folded away sits in its chapter, unseen). W: the road's width in slots.
+    function layoutFor(c, open) {
+      const pos = {}, order = [], LESSON = lessonSlot(c.chapters.length);
+      let x = 0;
+      c.chapters.forEach((ch, ci) => {
+        const cx = x + 0.5, cy = ROW[ci % 2];
+        x += 1;
+        pos[`c${ci}`] = { x: cx, y: cy, s: 1, o: 1 };
+        order.push(`c${ci}`);
+        ch.lessons.forEach((l, li) => {
+          const key = `l${ci}-${li}`;
+          if (ci === open) {
+            // a smaller zigzag in the middle band, its first step the other way from the chapter
+            pos[key] = { x: x + LESSON / 2, y: (li % 2 === 0) === (cy > 45) ? 41 : 59, s: 1, o: 1 };
+            x += LESSON;
+          } else pos[key] = { x: cx, y: cy, s: 0.35, o: 0 };
+          order.push(key);
+        });
+      });
+      return { W: Math.max(x, c.chapters.length), pos, order };
+    }
+    // The road through the stops in order, each step an S-curve; a folded lesson adds a step of no length.
+    function roadPath(frame, keys) {
+      const at = (key) => [frame.pos[key].x / frame.W * 100, frame.pos[key].y];
+      return keys.map((key, i) => {
+        const [x, y] = at(key);
+        if (!i) return `M${x.toFixed(2)} ${y.toFixed(2)}`;
+        const [px, py] = at(keys[i - 1]), mx = (px + x) / 2;
+        return `C${mx.toFixed(2)} ${py.toFixed(2)} ${mx.toFixed(2)} ${y.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)}`;
+      }).join(' ');
+    }
+    // The walked part ends at the next lesson: folded, that is its chapter's stop.
+    function walkedKeys(frame, next) {
+      if (!next) return frame.order;
+      const end = frame.order.indexOf(`l${next.chapterIndex}-${next.indexInChapter}`);
+      return end < 0 ? frame.order : frame.order.slice(0, end + 1);
+    }
     function lessonsHTML() {
-      const now = courseNow(), { c, done, p, next } = now;
-      if (view.chapter != null && c.chapters[view.chapter]) return chapterHTML(now, view.chapter);
-      view.chapter = null;
-      const stops = c.chapters.map((ch, i) => STOPS[Math.round(i * (STOPS.length - 1) / Math.max(1, c.chapters.length - 1))] || STOPS[i % STOPS.length]);
+      const now = courseNow(), { c, done, p, next } = now, best = bestScores();
+      const open = view.open[side()] != null && c.chapters[view.open[side()]] ? view.open[side()] : null;
+      view.open[side()] = open;
+      const frame = layoutFor(c, open), n = c.chapters.length;
       const here = next ? next.chapterIndex : -1;
-      const path = stops.map(([x, y], i) => {
-        if (!i) return `M${x} ${y}`;
-        const [px, py] = stops[i - 1], mx = (px + x) / 2;
-        return `C${mx} ${py} ${mx} ${y} ${x} ${y}`;
-      }).join(' ');
-      const reached = here < 0 ? stops.length - 1 : here;
-      const walked = stops.slice(0, reached + 1).map(([x, y], i, all) => {
-        if (!i) return `M${x} ${y}`;
-        const [px, py] = all[i - 1], mx = (px + x) / 2;
-        return `C${mx} ${py} ${mx} ${y} ${x} ${y}`;
-      }).join(' ');
+      const left = (key) => `${(frame.pos[key].x / frame.W * 100).toFixed(3)}%`;
       const nodes = c.chapters.map((ch, ci) => {
-        const cp = p.chapters[ci], open = ci === 0 || c.isUnlocked(ch.lessons[0].id, done);
-        const kind = cp.complete ? 'done' : open ? 'open' : 'locked';
-        const [x, y] = stops[ci], pct = cp.total ? Math.round(100 * cp.done / cp.total) : 0;
-        const mark = cp.complete ? icon('check') : open ? `<b>${ci + 1}</b>` : icon('lock');
-        return `<button type="button" class="ph-node ${kind}${ci === here ? ' here' : ''}" data-phone-chapter="${ci}" style="--x:${x}%;--y:${y}%;--p:${pct};--i:${ci}" aria-label="第 ${ci + 1} 章 ${esc(ch.title)}，已完成 ${cp.done} / ${cp.total}${kind === 'locked' ? '，未解锁' : ''}">`
+        const cp = p.chapters[ci], unlocked = ci === 0 || c.isUnlocked(ch.lessons[0].id, done);
+        const kind = cp.complete ? 'done' : unlocked ? 'open' : 'locked';
+        const pct = cp.total ? Math.round(100 * cp.done / cp.total) : 0;
+        const mark = cp.complete ? icon('check') : unlocked ? `<b>${ci + 1}</b>` : icon('lock');
+        const chapter = `<button type="button" class="ph-node ${kind}${ci === here ? ' here' : ''}${ci === open ? ' unfolded' : ''}" data-node="c${ci}" data-phone-chapter="${ci}" aria-expanded="${ci === open}" style="--x:${left(`c${ci}`)};--y:${frame.pos[`c${ci}`].y}%;--p:${pct};--i:${ci}" aria-label="第 ${ci + 1} 章 ${esc(ch.title)}，已完成 ${cp.done} / ${cp.total}${kind === 'locked' ? '，未解锁' : ''}，点一下${ci === open ? '收起' : '展开'}关卡">`
           + `${ci === here ? '<span class="ph-here">你在这里</span>' : ''}<span class="ph-node-ring">${mark}</span><span class="ph-node-name">${esc(ch.title)}</span><span class="ph-node-count">${kind === 'locked' ? '未解锁' : `${cp.done} / ${cp.total}`}</span></button>`;
+        const lessons = ch.lessons.map((l, li) => {
+          const key = `l${ci}-${li}`, at = frame.pos[key], shown = ci === open;
+          const passed = done.has(l.id), reachable = c.isUnlocked(l.id, done), lk = passed ? 'done' : reachable ? 'now' : 'locked';
+          const score = best.get(l.id);
+          const lmark = lk === 'done' ? icon('check') : lk === 'now' ? icon('play') : icon('lock');
+          const meta = lk === 'done' ? (score != null ? `最好 <b>${score}</b>` : '已通过') : lk === 'now' ? '开始' : '未解锁';
+          const attr = reachable ? `data-lesson="${esc(l.id)}"` : `data-lesson-locked="${esc(l.id)}" aria-disabled="true"`;
+          return `<button type="button" class="ph-lnode ${lk}" data-node="${key}" ${attr}${shown ? '' : ' inert'} style="--x:${left(key)};--y:${at.y}%;--s:${at.s};--o:${at.o};--d:${li}" aria-label="第 ${ci + 1} 章第 ${li + 1} 关 ${esc(l.title)}，${lk === 'done' ? (score != null ? `最好 ${score} 分` : '已通过') : lk === 'now' ? '可以开始' : '未解锁'}">`
+            + `<span class="ph-lnode-ring">${lmark}</span><span class="ph-lnode-name">${esc(l.title)}</span><span class="ph-lnode-meta">${meta}</span></button>`;
+        }).join('');
+        return chapter + lessons;
       }).join('');
       const card = next
         ? `<section class="ph-next"><span class="ph-next-icon">${icon('flag')}</span><div class="ph-next-copy"><small>继续 · 第 ${next.chapterIndex + 1} 章 · 第 ${next.indexInChapter + 1} 关</small><strong>${esc(next.title)}</strong><span>${next.bpm} BPM · ${esc(next.desc)}</span></div><button type="button" class="btn" data-lesson-next="${esc(next.id)}">${icon('play')}开始</button></section>`
         : `<section class="ph-next all"><span class="ph-next-icon">${icon('trophy')}</span><div class="ph-next-copy"><small>全部 ${p.total} 关</small><strong>这一面全部通关了</strong><span>随时回到任意一关重练，或者用进阶谱面再走一遍。</span></div><button type="button" class="btn secondary" data-lesson-next="${esc(c.lessons[0].id)}">回到第 1 关</button></section>`;
-      return `<div class="ph-course instrument-view" data-instrument="${now.piano ? 'piano' : 'drum'}"><div class="ph-map"><svg class="ph-road" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="ph-road-all" d="${path}"/><path class="ph-road-done" d="${walked}"/></svg>${nodes}</div>${card}</div>`;
+      // Drawn already unfolded (coming back to this instrument): the map scrolls to the open chapter once it is in place.
+      if (open != null) requestAnimationFrame(() => { const map = document.querySelector('.ph-map'); if (map) map.scrollLeft = scrollFor(map, c, frame, open); });
+      return `<div class="ph-course instrument-view" data-instrument="${now.piano ? 'piano' : 'drum'}"><div class="ph-map"><div class="ph-track" style="--W:${frame.W};--n:${n};width:${(frame.W / n * 100).toFixed(3)}%"><svg class="ph-road" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="ph-road-all" d="${roadPath(frame, frame.order)}"/><path class="ph-road-done" d="${roadPath(frame, walkedKeys(frame, next))}"/></svg>${nodes}</div></div>${card}</div>`;
     }
-    // 一章：一行头（返回 · 第几章 · 章名 · 已完成 · ⓘ）、一条章节进度线、下面是整张显示的关卡卡片。
-    // 卡片的高度不压到内容以下（行高 min-content 起步）：屏幕再矮也只会整张往下滚，字不会被切一半。
-    // 只有一排的章（三四关）卡片高，多写一句这一关练什么（ph-lv-desc，phone-course.css 只在一排时显示）。
-    function chapterHTML({ piano, c, done, p }, ci) {
-      const ch = c.chapters[ci], cp = p.chapters[ci], best = bestScores();
-      const cols = ch.lessons.length <= 4 ? ch.lessons.length : 3;
-      const rows = Math.ceil(ch.lessons.length / cols);
-      const pct = cp.total ? Math.round(100 * cp.done / cp.total) : 0;
-      const cards = ch.lessons.map((l, i) => {
-        const passed = done.has(l.id), unlocked = c.isUnlocked(l.id, done), kind = passed ? 'done' : unlocked ? 'now' : 'locked';
-        const score = best.get(l.id);
-        const mark = kind === 'done' ? icon('check') : kind === 'now' ? icon('play') : icon('lock');
-        const foot = kind === 'done' ? `<span class="ph-lv-foot done">${score != null ? `最好 <b>${score}</b> 分` : '已通过'}</span>`
-          : kind === 'now' ? `<span class="ph-lv-foot go">${icon('play')}开始</span>`
-            : `<span class="ph-lv-foot lock">${icon('lock')}${i > 0 ? `先过第 ${i} 关` : `先过第 ${ci} 章`}</span>`;
-        const attr = unlocked ? `data-lesson="${esc(l.id)}"` : `data-lesson-locked="${esc(l.id)}" aria-disabled="true"`;
-        return `<li style="--i:${i}"><button type="button" class="ph-lv ${kind}" ${attr}><span class="ph-lv-top"><span class="ph-lv-num">第 ${i + 1} 关</span><span class="ph-lv-mark">${mark}</span></span><strong class="ph-lv-title">${esc(l.title)}</strong>${l.desc ? `<span class="ph-lv-desc">${esc(l.desc)}</span>` : ''}<span class="ph-lv-meta"><b>${l.bpm}</b> BPM</span>${foot}</button></li>`;
-      }).join('');
-      return `<div class="ph-chapter instrument-view" data-instrument="${piano ? 'piano' : 'drum'}"><div class="ph-subhead ph-chhead"><button type="button" class="ph-back" data-phone-back aria-label="返回闯关地图">${icon('left')}</button><div class="ph-ch-title"><small>第 ${ci + 1} 章</small><h1>${esc(ch.title)}</h1></div><span class="ph-ch-count"><b>${cp.done}</b><em>/</em>${cp.total}</span><i class="ph-chbar" aria-hidden="true"><b style="width:${pct}%"></b></i>${tipHTML(`<p>${esc(ch.desc)}</p><p class="ph-muted">每关 ${c.PASS} 分解锁下一关；一章全部通过，解锁下一章。</p>`, '这一章说明')}</div><ol class="ph-levels" style="--cols:${cols}" data-rows="${rows}">${cards}</ol></div>`;
+    // Where the map scrolls to for chapter `open`: the chapter and all its lessons in view, in the middle when they fit.
+    function scrollFor(map, c, frame, open) {
+      const n = c.chapters.length, unit = map.clientWidth / n;
+      if (open == null || !c.chapters[open]) return 0;
+      const from = frame.pos[`c${open}`].x - 0.5, width = 1 + c.chapters[open].lessons.length * lessonSlot(n);
+      const start = width <= n ? from - (n - width) / 2 : from - 0.15;
+      return Math.max(0, Math.min(frame.W - n, start)) * unit;
+    }
+    // ---- unfolding: every stop moves from where it is to where it goes, the road follows, the map scrolls along ----
+    const shownFrames = new WeakMap();   // the map element -> the frame it shows now
+    let motion = 0;
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    function paint(map, frame, next) {
+      const track = map.querySelector('.ph-track');
+      if (!track) return;
+      const n = Number(track.style.getPropertyValue('--n')) || 5;
+      track.style.width = `${(frame.W / n * 100).toFixed(3)}%`;
+      track.style.setProperty('--W', frame.W.toFixed(4));
+      for (const el of track.querySelectorAll('[data-node]')) {
+        const at = frame.pos[el.dataset.node];
+        if (!at) continue;
+        el.style.setProperty('--x', `${(at.x / frame.W * 100).toFixed(3)}%`);
+        el.style.setProperty('--y', `${at.y.toFixed(2)}%`);
+        if (el.classList.contains('ph-lnode')) { el.style.setProperty('--s', at.s.toFixed(3)); el.style.setProperty('--o', at.o.toFixed(3)); }
+      }
+      const all = track.querySelector('.ph-road-all'), walked = track.querySelector('.ph-road-done');
+      if (all) all.setAttribute('d', roadPath(frame, frame.order));
+      if (walked) walked.setAttribute('d', roadPath(frame, walkedKeys(frame, next)));
+      shownFrames.set(map, frame);
+    }
+    // Between two frames: the chapters and the road together; the lessons one after another, so they unfold in a row
+    // (and fold back from the last one).
+    function between(a, b, t) {
+      const pos = {}, opening = (key) => b.pos[key].o > a.pos[key].o;
+      for (const key of b.order) {
+        const from = a.pos[key], to = b.pos[key];
+        let k = t;
+        if (key[0] === 'l' && from.o !== to.o) {
+          const li = Number(key.split('-')[1]), count = b.order.filter((other) => other[0] === 'l' && other.split('-')[0] === key.split('-')[0]).length;
+          const step = 0.07, span = 1 - step * Math.max(0, count - 1);
+          const order = opening(key) ? li : count - 1 - li;
+          k = Math.max(0, Math.min(1, (t - order * step) / span));
+        }
+        const e = ease(k);
+        pos[key] = { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), s: lerp(from.s, to.s, e), o: lerp(from.o, to.o, Math.min(1, e * 1.25)) };
+      }
+      return { W: lerp(a.W, b.W, ease(t)), pos, order: b.order };
+    }
+    function toggleChapter(ci) {
+      const which = side(), was = view.open[which];
+      const open = was === ci ? null : ci;
+      view.open[which] = open;
+      const map = document.querySelector('.ph-map');
+      const { c, next } = courseNow();
+      if (!map || !c.chapters[ci]) { A.render(); return; }
+      const from = shownFrames.get(map) || layoutFor(c, was), to = layoutFor(c, open);
+      // The chapters say at once which one is open; the lessons folding away cannot be tapped from now on.
+      map.querySelectorAll('.ph-node').forEach((el) => {
+        const mine = Number(el.dataset.phoneChapter) === open;
+        el.classList.toggle('unfolded', mine);
+        el.setAttribute('aria-expanded', String(mine));
+        el.setAttribute('aria-label', el.getAttribute('aria-label').replace(/点一下(展开|收起)关卡$/, `点一下${mine ? '收起' : '展开'}关卡`));
+      });
+      map.querySelectorAll('.ph-lnode').forEach((el) => { el.inert = !el.dataset.node.startsWith(`l${open}-`); });
+      const scrollFrom = map.scrollLeft, scrollTo = scrollFor(map, c, to, open);
+      cancelAnimationFrame(motion);
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { map.classList.add('toggled'); paint(map, to, next); map.scrollLeft = scrollTo; return; }
+      map.classList.add('moving', 'toggled');
+      const began = performance.now();
+      const step = (now) => {
+        if (!map.isConnected) return;
+        const t = Math.min(1, (now - began) / MS);
+        paint(map, between(from, to, t), next);
+        map.scrollLeft = lerp(scrollFrom, scrollTo, ease(t));
+        if (t < 1) motion = requestAnimationFrame(step);
+        else { paint(map, to, next); map.classList.remove('moving'); }
+      };
+      motion = requestAnimationFrame(step);
+    }
+    // The Android back button folds the open chapter of the instrument shown. true: there was one.
+    function closeChapter() {
+      const open = view.open[side()];
+      if (open == null) return false;
+      if (A.state.page === 'lessons' && document.querySelector('.ph-map')) toggleChapter(open);
+      else view.open[side()] = null;
+      return true;
     }
 
     // ---- 我的 -----------------------------------------------------------------------------------------------------
@@ -91,8 +208,10 @@
       const guide = A.state.instrument === 'piano' ? 'piano' : 'drum';
       const button = account && account.configured ? `<button type="button" class="btn secondary ph-me-btn" data-action="account">${icon('person')}${user ? '编辑' : '登录'}</button>` : '';
       const row = (attrs, ico, label, note) => `<button type="button" class="ph-me-row" ${attrs}><span class="ph-me-ico">${icon(ico)}</span><span class="ph-me-label">${label}</span><span class="ph-me-note">${note}</span>${icon('chevron')}</button>`;
-      const rows = Object.entries(MY).map(([id, [label, ico, count]]) => row(`data-phone-my="${id}"`, ico, label, count(f)))
-        .concat(row(`data-action="page-guide" data-guide="${guide}"`, 'info', '使用指导', guide === 'piano' ? '钢琴' : '架子鼓'));
+      // 使用指导: two buttons in the row, one per instrument; the one of the side shown is marked.
+      const pick = (id, name, ico) => `<button type="button" class="ph-guide-pick${guide === id ? ' on' : ''}" data-action="page-guide" data-guide="${id}" aria-label="${name}的使用指导">${icon(ico)}${name}</button>`;
+      const guideRow = `<div class="ph-me-row ph-me-guide" role="group" aria-label="使用指导"><span class="ph-me-ico">${icon('info')}</span><span class="ph-me-label">使用指导</span><span class="ph-guide-picks">${pick('drum', '架子鼓', 'drums')}${pick('piano', '钢琴', 'piano')}</span></div>`;
+      const rows = Object.entries(MY).map(([id, [label, ico, count]]) => row(`data-phone-my="${id}"`, ico, label, count(f))).concat(guideRow);
       return `<div class="ph-me"><section class="ph-profile"><span class="me-avatar ph-avatar" aria-hidden="true">${user ? esc(Array.from(String(user.nickname).trim())[0] || '我') : icon('person')}</span><div class="ph-profile-id"><h1>${user ? esc(user.nickname) : '本机游客'}</h1><p>${user ? `ID：${esc(String(user.id))}` : '记录只在这台设备上'}${tipHTML(`<p>作品和练习记录保存在这台设备上${user ? '，跟随当前账号' : '，不联网也能看'}。</p>`, '记录说明')}</p></div>`
         + `<dl class="ph-facts"><div><dt>作品</dt><dd>${f.works}</dd></div><div><dt>练习</dt><dd>${f.runs}</dd></div><div><dt>活跃</dt><dd>${f.days}<small> 天</small></dd></div></dl>${button}</section><nav class="ph-me-rows" aria-label="我的内容">${rows.join('')}</nav></div>`;
     }
@@ -108,6 +227,6 @@
       const tip = id === 'works' ? tipHTML('<p>演奏完一段，在结算页选「存本地」，这里就会留下这一遍的每一击。点一张卡片，带着歌听这一遍的回放。</p>', '作品说明') : '';
       return `<div class="ph-sub" data-my="${id}"><div class="ph-subhead"><button type="button" class="ph-back" data-phone-back aria-label="返回我的">${icon('left')}</button><h1>${label}</h1><span class="ph-count">${count(f)}</span>${acts}${tip}</div><div class="ph-scroll">${t.innerHTML}</div></div>`;
     }
-    return { meterHTML: courseMeterHTML, lessonsHTML, myHTML };
+    return { meterHTML: courseMeterHTML, lessonsHTML, myHTML, toggleChapter, closeChapter };
   });
 })();

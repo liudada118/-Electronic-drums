@@ -16,7 +16,7 @@
   const LIST = 100;                   // a board lists its first hundred places; my own place below them comes with my best
   // Every song has a board per difficulty and speed: a score only meets scores played the same way.
   const DIFFICULTIES = [['easy', '基础'], ['normal', '进阶']];
-  const SPEEDS = [0.75, 1, 1.25];
+  const SPEEDS = [1];   // one speed only (原速): the speed switch is not drawn
   const FIRST_DIFFICULTY = 'easy', FIRST_SPEED = 1;   // the board shown until a run of mine picks another: 基础 · 1× (the cover's key too)
   const CAP_MIN = 2, CAP_MAX = 200, CAP_FIRST = 50;   // a circle open to recommendations takes a set number of people
   const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -90,7 +90,7 @@
 
   function headHTML() {
     return `<header class="lb-head">
-      <div><h1>排行榜</h1><p class="lb-head-note">同一首歌、同一难度、同一速度的成绩排在一起，每人只算最好的一次。本周榜在每周一 0:00（北京时间）重新开始，同分时先到先排。</p></div>
+      <div><h1>排行榜</h1><p class="lb-head-note">${SPEEDS.length > 1 ? '同一首歌、同一难度、同一速度' : '同一首歌、同一难度'}的成绩排在一起，每人只算最好的一次。本周榜在每周一 0:00（北京时间）重新开始，同分时先到先排。</p></div>
       <div class="lb-reset"><span>本周榜</span><strong data-lb-countdown>${countdown(Date.now())}</strong><small>后结算</small></div>
     </header>`;
   }
@@ -116,7 +116,7 @@
       return `<button type="button" data-lb-${name}="${id}" class="${on ? 'active' : ''}" aria-pressed="${on}"${spoken ? ` aria-label="${spoken}"` : ''}>${text}</button>`;
     }).join('')}</div>`;
     return group('难度', 'difficulty', view.difficulty, DIFFICULTIES)
-      + group('速度', 'speed', view.speed, SPEEDS.map(speed => [speed, speedLabel(speed), `${speed} 倍速`]));
+      + (SPEEDS.length > 1 ? group('速度', 'speed', view.speed, SPEEDS.map(speed => [speed, speedLabel(speed), `${speed} 倍速`])) : '');
   }
   // The song is the board's selector, not the page's biggest picture: a row of plain text tabs.
   function songsHTML() {
@@ -150,7 +150,7 @@
     const item = itemOf(view.item), circle = circleOf(circleId(view.scope));
     const where = circle ? `圈子「${esc(circle.name)}」` : '全站';
     const many = count >= LIST ? ` · 显示前 ${LIST} 名` : count ? ` · ${count} 人上榜` : '';
-    return `<div class="lb-board-head"><h2>${esc(item ? item.title : '')}</h2><span>${where} · ${diffLabel(view.difficulty)} · ${speedLabel(view.speed)} · ${view.period === 'week' ? '本周榜' : '总榜'}${many}</span></div>`;
+    return `<div class="lb-board-head"><h2>${esc(item ? item.title : '')}</h2><span>${where} · ${diffLabel(view.difficulty)}${SPEEDS.length > 1 ? ` · ${speedLabel(view.speed)}` : ''} · ${view.period === 'week' ? '本周榜' : '总榜'}${many}</span></div>`;
   }
   // My own place when the list stops before it: the service still says where I stand.
   function pinnedRow(best, me) {
@@ -549,7 +549,7 @@
     const el = host && host.querySelector('[data-lb-live]');
     if (!el || !current || current.loading) return;
     const item = itemOf(view.item), circle = circleOf(circleId(view.scope));
-    const board = `${item ? item.title : ''}，${circle ? `圈子「${circle.name}」` : '全站'}，${diffLabel(view.difficulty)}难度，${view.speed} 倍速，${view.period === 'week' ? '本周榜' : '总榜'}`;
+    const board = `${item ? item.title : ''}，${circle ? `圈子「${circle.name}」` : '全站'}，${diffLabel(view.difficulty)}难度，${SPEEDS.length > 1 ? `${view.speed} 倍速，` : ''}${view.period === 'week' ? '本周榜' : '总榜'}`;
     let text;
     if (current.error) text = `${board}：${current.error}`;
     else {

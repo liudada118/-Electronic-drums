@@ -4,7 +4,8 @@
    (guide.js) so that the two sides of the mat teach the same way: a full-screen stage, the printed mat in
    front, the words at the bottom left, the buttons at the bottom right.
 
-   Step 1  实物琴垫: the mat's 电子琴 face (assets/piano/piano-face.webp), eight keys from 1 to 1↑
+   Step 1  实物琴垫: the mat's 电子琴 face (assets/piano/piano-face.webp), eight keys from 1 to 1↑, beside the 3D
+           keyboard
    Step 2  一一对应: the eight printed key caps are cut out of the artwork, fly onto their keys of the 3D
            keyboard (piano-3d.js) and stay beside them as a name and its keyboard letter; every landing
            plays that key
@@ -355,9 +356,9 @@
     return { x: b.left + b.width / 2 + Math.cos(a) * r * 1.25, y: b.top + b.height / 2 + Math.sin(a) * r, ok: true };
   }
 
-  // As in the drums' 鼓位引导 the mat never leaves the screen. Step 1: it lies over the middle of the keyboard. Steps
-  // 2 and 3: it steps aside — to the right on a wide screen, to the top on a phone — and the 3D keyboard takes the
-  // rest of the room above the words, so the mat, the keys and the words are all on one screen.
+  // As in the drums' 鼓位引导 the mat never leaves the screen, and it never lies over the keyboard: on every step it
+  // stands to one side — on the right on a wide screen or a phone held sideways, at the top of a phone held upright — and
+  // the 3D keyboard takes the rest of the room above the words, so the mat, the keys and the words are all on one screen.
   function placeCard(n, instant) {
     const vw = innerWidth, vh = innerHeight, wide = vw >= 980, ratio = MAT.h / MAT.w;
     let w, left, top, opacity = 1;
@@ -368,6 +369,7 @@
         left = 20;
         top = 54;
       } else if (n === 1) {
+        // The mat on the right, the 3D keyboard beside it in the room above the words on the left.
         w = Math.round(Math.min(vw * 0.52, (vh - 56) / ratio));
         left = Math.round(vw - w - 14);
         top = Math.round(Math.max(54, (vh - w * ratio) / 2));
@@ -377,10 +379,6 @@
         left = Math.round(vw - w - 14);
         top = Math.round(Math.max(54, (vh - w * ratio) / 2));
       }
-    } else if (n === 1) {
-      w = Math.round(wide ? Math.min(600, vw * 0.46) : vw * 0.88);
-      left = Math.round((vw - w) / 2);
-      top = Math.round(wide ? Math.max(92, (vh - w * ratio) / 2 - 26) : Math.max(76, (vh - w * ratio) / 2 - 46));
     } else if (n === 4 && wide) {
       // Step 4, as the drums': the mat at the top left, above the words, the road beside it.
       top = 96;
@@ -415,15 +413,17 @@
     return Math.max(160, copyTop - 10);
   }
 
-  // Where the 3D keyboard is framed: the whole screen behind the mat in step 1, then the room beside (or under) the
-  // mat. The canvas always covers the screen and keeps its size — resizing a WebGL canvas blanks it until the next
-  // draw, which flickered on every step — and piano-3d.js moves the keyboard into the box with its camera.
+  // Where the 3D keyboard is framed: the room beside (or under) the mat in steps 1-3, the whole canvas in step 4. The
+  // canvas always covers the screen and keeps its size — resizing a WebGL canvas blanks it until the next draw, which
+  // flickered on every step — and piano-3d.js moves the keyboard into the box with its camera.
   function placeStage(n) {
     if (!G.stage || !G.cardBox) return;
     const vw = innerWidth, wide = vw >= 980, c = G.cardBox;
-    let box = null;   // steps 1 and 4: the whole canvas (step 4 dims the keyboard behind the road, guide.css)
-    if (n === 1 || n === 4) box = null;
-    else if (land()) box = { left: 0, top: 50, width: Math.max(240, c.left - 8), height: Math.max(110, stageBottom() - 50) };
+    let box = null;   // step 4: the whole canvas (it dims the keyboard behind the road, guide.css)
+    if (n === 4) box = null;
+    // 手机横屏: the keyboard's near corners come out wider than the box (it is seen from above), so it keeps clear of
+    // the mat by more than the box's own margin.
+    else if (land()) box = { left: 0, top: 50, width: Math.max(240, c.left - 44), height: Math.max(110, stageBottom() - 50) };
     else if (wide) box = { left: 0, top: 70, width: Math.max(240, c.left - 20), height: Math.max(200, stageBottom() - 70) };
     else {
       const top = Math.round(c.top + c.h + 8);

@@ -5,7 +5,7 @@
 
 /* The pill says so while a drum is connected, connecting or lost. */
 html[data-sensor] .connection-pill[data-action="device"]{font-size:0}
-html[data-sensor] .connection-pill[data-action="device"]::after{font-size:12px;content:'传感器鼓已连接'}
+html[data-sensor] .connection-pill[data-action="device"]::after{font-size:12px;content:'已连接'}
 html[data-sensor="connecting"] .connection-pill[data-action="device"]::after{content:'正在连接鼓…'}
 html[data-sensor="error"] .connection-pill[data-action="device"]::after{content:'传感器鼓已断开'}
 html[data-sensor="connected"] .connection-pill[data-action="device"]{color:var(--mint);border-color:#3c4744}

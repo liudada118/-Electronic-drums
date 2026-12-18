@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Linking, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Linking, PermissionsAndroid, Platform, StyleSheet, Text, View, useWindowDimensions, type Permission } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -8,6 +8,18 @@ import { adapterFromAndroid, describeError, drumBridge, type DrumSurface } from 
 import { WebChannel, parseHostCommand, type HostCommand, type HostState } from './src/hostControl';
 
 const colors = { background: '#111315', text: '#f4f4ee', muted: '#b0b3bc', error: '#ffb1a8' };
+
+/** Android: asks for what a Bluetooth search needs ("附近的设备", before Android 12 the location), once. */
+async function askBluetooth(): Promise<void> {
+  if (Platform.OS !== 'android' || !drumBridge) return;
+  if ((await drumBridge.bluetoothState?.()) === 'unsupported') return;
+  const wanted: Permission[] = Number(Platform.Version) >= 31
+    ? [PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN, PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT]
+    : [PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION];
+  const missing: Permission[] = [];
+  for (const permission of wanted) if (!(await PermissionsAndroid.check(permission))) missing.push(permission);
+  if (missing.length) await PermissionsAndroid.requestMultiple(missing);
+}
 const idle: HostState = {
   available: !!drumBridge, status: 'idle', message: '', devices: [], deviceId: null, connectionId: null, baudRate: 1000000, nativeSound: false,
   // The iOS module reaches the drum over Bluetooth; the Android one over USB.
@@ -57,6 +69,18 @@ function DrumWorkspace() {
     }
   }, [publish]);
 
+  /** The page's list of Bluetooth drums is open: look for drums now, asking for Bluetooth first if need be. */
+  const search = useCallback(async () => {
+    if (!drumBridge) return;
+    try {
+      if (Platform.OS === 'android') await askBluetooth();
+      else await drumBridge.searchBluetooth?.();
+    } catch (error) {
+      publish({ message: describeError(error) });
+    }
+    await refresh();
+  }, [publish, refresh]);
+
   const connect = useCallback(async (target: { deviceId?: string; baudRate: number; transport?: 'usb' | 'bluetooth' }) => {
     if (!drumBridge) return;
     const id = `${Date.now().toString(36)}-${++attempt.current}`;
@@ -97,11 +121,12 @@ function DrumWorkspace() {
     if (command.action === 'exit') { BackHandler.exitApp(); return; }
     if (!drumBridge) return;
     if (command.action === 'refresh') void refresh();
+    else if (command.action === 'search') void search();
     else if (command.action === 'connect') void connect(command);
     else if (command.action === 'disconnect') void disconnect();
     else if (command.action === 'configure') drumBridge.configure(command.settings).catch((error) => publish({ message: describeError(error) }));
     else if (command.action === 'test') drumBridge.testSound().catch((error) => publish({ message: describeError(error) }));
-  }, [connect, disconnect, publish, refresh]);
+  }, [connect, disconnect, publish, refresh, search]);
 
   useEffect(() => {
     if (!drumBridge) {

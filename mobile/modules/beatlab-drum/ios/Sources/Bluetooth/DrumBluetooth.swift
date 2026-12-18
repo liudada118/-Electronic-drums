@@ -85,7 +85,8 @@ final class DrumBluetooth: NSObject {
   }
 
   private final class Attempt {
-    /// The peripheral asked for; cleared when it turns out not to be a drum, so the next one is taken.
+    /// The peripheral asked for. Only that one is tried: when it is not a drum or stays silent the
+    /// attempt fails. Without one, the best drum found is taken and the next one when it fails.
     var wanted: String?
     let completion: (Result<Device, Failure>) -> Void
     var peripheral: CBPeripheral?
@@ -159,17 +160,29 @@ final class DrumBluetooth: NSObject {
     }
     ensureCentral()
     keepScanning()
-    var list = ranked().map(\.device)
+    // With the smoothed signal, for the page's list of drums to pick from.
+    var list = ranked().map { (device: $0.device, rssi: Optional($0.rssi)) }
     // The drum in use stays on the list, first, even though it no longer advertises.
     if let peripheral = connected, found[peripheral.identifier] == nil {
-      list.insert(Device(id: peripheral.identifier.uuidString, name: peripheral.name ?? "蓝牙鼓", peripheral: peripheral), at: 0)
+      list.insert((device: Device(id: peripheral.identifier.uuidString, name: peripheral.name ?? "蓝牙鼓", peripheral: peripheral), rssi: nil), at: 0)
     }
     if DispatchTime.now() < hiddenUntil { return [] }
-    return list.map { entry(id: $0.id, name: $0.name, permitted: true) }
+    return list.map { item in
+      var listed = entry(id: item.device.id, name: item.device.name, permitted: true)
+      if let rssi = item.rssi, rssi > -100 { listed["rssi"] = Int(rssi.rounded()) }
+      return listed
+    }
+  }
+
+  /// Starts looking for drums now, for the page's list to pick from. The first time, creating the
+  /// central manager is what asks the player for Bluetooth.
+  func search() {
+    ensureCentral()
+    keepScanning()
   }
 
   /// Connects to `deviceId` (a peripheral identifier), or to the first drum that shows up when it
-  /// is nil, unknown or `searchId`. Completes on the queue once notifications are on.
+  /// is nil or `searchId`. Completes on the queue once notifications are on.
   func connect(deviceId: String?, completion: @escaping (Result<Device, Failure>) -> Void) {
     cancelAttempt(Failure(code: "ERR_DRUM_SUPERSEDED", message: "已开始新的连接"))
     disconnect()
@@ -405,7 +418,7 @@ final class DrumBluetooth: NSObject {
         self.notADrum(current, peripheral)
       } else {
         // Silent: perhaps a drum having a bad moment. Another one is tried now, this one again next time.
-        self.tryNext(current, skipping: peripheral)
+        self.tryNext(current, skipping: peripheral, because: "连上了，但鼓没有发数据。请重新打开鼓的电源再试")
       }
     }
   }
@@ -431,11 +444,13 @@ final class DrumBluetooth: NSObject {
     }
     found[id] = nil
     onDevicesChanged?()
-    tryNext(current, skipping: peripheral)
+    tryNext(current, skipping: peripheral, because: "这个蓝牙设备不是鼓（数据格式不同）。请在列表里选别的鼓")
   }
 
-  /// Gives up on `peripheral` and goes on with the best other drum, or keeps looking for one.
-  private func tryNext(_ current: Attempt, skipping peripheral: CBPeripheral) {
+  /// Gives up on `peripheral` and goes on with the best other drum, or keeps looking for one. A drum
+  /// the player picked is the only one tried: then the attempt fails with `reason`.
+  private func tryNext(_ current: Attempt, skipping peripheral: CBPeripheral, because reason: String) {
+    if current.wanted != nil { return fail(current, Failure(code: "ERR_DRUM_CONNECT", message: reason)) }
     current.skipped.insert(peripheral.identifier)
     current.probe = nil
     current.verifyTimer?.cancel()

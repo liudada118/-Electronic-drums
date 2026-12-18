@@ -24,8 +24,11 @@ class DrumSession(
   val source: String = "usb"
 ) {
   interface Listener {
-    /** `timeNanos` is System.nanoTime() when the USB read that completed the frame returned. */
-    fun onHit(session: DrumSession, zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, sequence: Long)
+    /**
+     * `timeNanos` is System.nanoTime() when the read that completed the frame reporting the hit returned; `onsetNanos`
+     * the same for the frame the hit began on (HitSink).
+     */
+    fun onHit(session: DrumSession, zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: Long, onsetNanos: Long, sequence: Long)
     /** `frame` is the 1024 bytes in wire order, base64; `levels` is the energy of the eight zones. */
     fun onMonitor(session: DrumSession, frame: String, levels: IntArray)
     /** The reader stopped by itself; `message` says why. Not called after close(). */
@@ -36,9 +39,9 @@ class DrumSession(
   private val detector = HitDetector(config)
   private val levels = IntArray(HitDetector.ZONES)
   private val frameSink = FrameSink { frame, offset -> onFrame(frame, offset) }
-  private val hitSink = HitSink { zone, pad, velocity, rise, timeNanos ->
+  private val hitSink = HitSink { zone, pad, velocity, rise, timeNanos, onsetNanos ->
     hits += 1
-    listener.onHit(this, zone, pad, velocity, rise, timeNanos, hits)
+    listener.onHit(this, zone, pad, velocity, rise, timeNanos, onsetNanos, hits)
   }
   private var thread: Thread? = null
   private var lastMonitor = 0L

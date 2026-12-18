@@ -85,6 +85,13 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
       self.control.async { promise.resolve(self.bluetooth.adapter.rawValue) }
     }
 
+    AsyncFunction("searchBluetooth") { (promise: Promise) in
+      self.control.async {
+        self.bluetooth.search()
+        promise.resolve()
+      }
+    }
+
     AsyncFunction("describeSurface") { (promise: Promise) in
       promise.resolve(SensorMap.describe(pads: DrumVoices.padNames, zonePads: DetectorConfig.defaultZonePads.map { DrumVoices.padNames[$0] }))
     }
@@ -216,7 +223,7 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
 
   // MARK: DrumSessionListener
 
-  func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, sequence: Int) {
+  func session(_ session: DrumSession, hitZone zone: Int, pad: Int, velocity: Float, rise: Int, timeNanos: UInt64, onsetNanos: UInt64, sequence: Int) {
     let name: String
     if pad >= HitDetector.keyPad {
       // A piano key: the mixer only has the drums, so the page plays it.
@@ -232,7 +239,9 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
       "zone": zone,
       "velocity": Double(velocity),
       "rise": rise,
-      "time": Double(timeNanos) / 1e6,
+      // when the strike began (the page judges it at that moment), and when it was reported
+      "time": Double(onsetNanos) / 1e6,
+      "reportedAt": Double(timeNanos) / 1e6,
       "sequence": Double(sequence),
     ])
   }
@@ -243,8 +252,9 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
       "connectionId": session.connectionId,
       "frame": frame,
       "levels": levels,
-      "threshold": config.threshold,
-      "fullScale": config.fullScale,
+      // The keys have a level to reach; the drums (HITLAB) do not: their meters end at a strike of full strength.
+      "threshold": config.piano ? config.threshold : 0,
+      "fullScale": config.piano ? config.fullScale : HitDetector.hitlabFull,
     ])
   }
 
@@ -266,7 +276,7 @@ public final class BeatlabDrumModule: Module, DrumSessionListener {
       if names.count == SensorMap.zones && known { config.zonePads = pads }
     }
     if let sensitivity = settings.sensitivity { config = config.withSensitivity(sensitivity) }
-    if let retrigger = settings.retriggerMs { config.retriggerNanos = UInt64(min(200, max(20, retrigger)) * 1e6) }
+    if let retrigger = settings.retriggerMs, retrigger.isFinite { config.retriggerNanos = UInt64(min(200, max(20, retrigger)) * 1e6) }
     // Clamped before it becomes an Int: Int(1e300) would stop the app, where Kotlin saturates.
     if let floor = settings.noiseFloor, floor.isFinite { config = config.withNoiseFloor(Int(min(255, max(0, floor)).rounded())) }
     // The page says which side of the mat is up: one press alone cannot tell.

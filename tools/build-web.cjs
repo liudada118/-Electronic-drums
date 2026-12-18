@@ -19,7 +19,7 @@ const FILES = [
   'course-data.js', 'full-tracks-data.js', 'full-track-charts.js', 'sync-player.js',
   'full-tracks.js', 'hifive-catalog.js', 'account.js', 'leaderboard.js', 'works.js',
   'phone-rail.js', 'phone-ui.js', 'phone-course.js', 'phone-board.js', 'app.js', 'play-guide.js', 'piano-guide.js', 'guide.js', 'drum-sensor.js',
-  'drum-local-serial.js', 'drum-bluetooth.js', 'drum-input.js',
+  'hitlab-algorithm.js', 'drum-local-serial.js', 'drum-bluetooth.js', 'drum-input.js',
   'drummer-grip.js', 'drummer-pose.js', 'drummer-pose-settings.js',
   'MUSIC-LICENSES.md',
 ];

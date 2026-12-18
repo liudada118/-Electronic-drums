@@ -5,14 +5,15 @@
      locate() says where on the mat the pressure is: for a hit, where the stick landed.
 
    The wire format, the 22 x 32 surface and the eight zones follow the fabric drum workbench
-   (protocol.ts, mapping.ts, layout.ts). The hit detection is the one of the BEATLAB Android app
-   (HitDetector.kt), so what is tuned here can be carried over to it. */
+   (protocol.ts, mapping.ts, layout.ts). The drums are read by HITLAB's algorithm
+   (hitlab-algorithm.js, loaded right after this file); the Android and iOS apps carry ports of it
+   (HitlabAlgorithm.kt, HitlabAlgorithm.swift) that give the same hits for the same frames. */
 (function (root, factory) {
   'use strict';
-  var api = factory();
+  var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.BeatSensor = api;
-})(typeof window !== 'undefined' ? window : globalThis, function () {
+})(typeof window !== 'undefined' ? window : globalThis, function (root) {
   'use strict';
 
   var ROWS = 22, COLS = 32, CELLS = ROWS * COLS, FRAME = 1024, ZONES = 8;
@@ -20,8 +21,14 @@
   var WIRE = FRAME + MARKER.length;
   // Zones 01 ... 08 run left to right on the sensor face. Each row is mirrored on the playing side.
   var ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
-  var DEFAULTS = { strict: true, noiseFloor: 8, sensitivity: 0.6, retriggerMs: 55 };
-  var FULL_SCALE_RATIO = 12, CROSSTALK = 0.3, WARM_UP = 2, SPILL_WINDOW_MS = 25;
+  // noiseFloor 8: HITLAB looks at every point on its own, so a point that flickers between 0 and a few
+  // readings at rest could start a strike; 8 is taken off every reading first, as before.
+  // sensitivity 0.6 gives HITLAB's own quantizationSteps (2), retriggerMs 30 its minRetriggerMs (see stepsFor).
+  var DEFAULTS = { strict: true, noiseFloor: 8, sensitivity: 0.6, retriggerMs: 30 };
+  // FULL_SCALE_RATIO: the meters of the keys end at this many times their threshold. RECENT_FRAMES: the frames kept
+  // for the mat before a strike (a strike is reported at most 60 ms, six frames, after it began).
+  // WARM_UP: frames the keys need before a press can be told from a load that was already there.
+  var FULL_SCALE_RATIO = 12, RECENT_FRAMES = 10, WARM_UP = 2;
   var NONE = Object.freeze([]);
 
   function clamp(value, low, high) { return Math.min(high, Math.max(low, value)); }
@@ -128,6 +135,53 @@
   // The drum side, as before there were two.
   var ZONE_OF_CELL = LAYOUTS.drum.zoneOfCell;
   var ZONE_CELLS = LAYOUTS.drum.zoneCells;
+
+  // ---------- the drums: HITLAB ----------
+
+  // The drum side is read by HITLAB's own algorithm (hitlab-algorithm.js: HitUserAlgorithm, the 2026-12-08
+  // "敏感优先" version, copied unchanged), in its default mode 'sensitive': a point that rises fast starts a strike,
+  // which is reported once its peak has been looked for (30 ms after it began); a resting load and a slow press do
+  // not start one. HITLAB takes the cells of its eight zones from HitProtocol.ZONE_CELLS when it loads, so they are
+  // put there first, in the order of the zones here: a strike in HITLAB's zone z is a strike in zone z, which plays
+  // the pad chosen for it. (HITLAB's own names for its zones, MODULE_NAMES, are not used.)
+  if (root && !root.HitProtocol) root.HitProtocol = { ZONE_CELLS: ZONE_CELLS.map(function (cells) { return cells.slice(); }) };
+  function hitlab() {
+    var found = root && root.HitUserAlgorithm;
+    if (!found && typeof require === 'function') { try { found = require('./hitlab-algorithm.js'); } catch (_) { found = null; } }
+    if (!found) throw new Error('hitlab-algorithm.js 没有加载：鼓的击打识别要用它');
+    return found;
+  }
+  // The two settings of the panel, in HITLAB's terms; everything else is HITLAB's own (its DEFAULTS).
+  //   sensitivity -> quantizationSteps: how much one point has to rise in one frame for a strike to begin,
+  //                  1 to 5 readings; the default sensitivity (0.6) gives HITLAB's own 2
+  //   retriggerMs -> minRetriggerMs: the shortest time between two strikes on the same spot
+  function stepsFor(sensitivity) { return Math.max(1, Math.round((1 - clamp(sensitivity, 0, 1)) * 5)); }
+  // A strike of full strength (velocity 127) adds this much pressure: HITLAB's fullScaleIncrement. The zone meters of
+  // the panels run up to it.
+  var HITLAB_FULL = 450;
+  // The keys keep their own quiet time after a press (the default of the old 连击间隔), whatever the drums use.
+  var KEY_QUIET_MS = 55;
+
+  // Frames come in bursts (one read of the port or one Bluetooth notification can finish several), but the drum
+  // takes them at a steady pace, and HITLAB measures how fast each point rises per millisecond and starts again
+  // when the time between two frames is zero, negative or above 80 ms. So a frame is timed when it arrived, but no
+  // sooner than nine tenths of a frame after the one before; the length of a frame is followed as the average time
+  // between arrivals. Frames that come at their own pace keep their own times.
+  var FRAME_MS = 10.3, FRAME_FOLLOW = 0.05, FRAME_GAP_MAX = 80, FRAME_SPACING = 0.9;
+  function createFrameClock() {
+    var last = null, arrived = 0, period = FRAME_MS;
+    return {
+      reset: function () { last = null; arrived = 0; period = FRAME_MS; },
+      /** The time (ms) a frame that arrived at `time` is given. */
+      at: function (time) {
+        if (last === null) { last = time; arrived = time; return time; }
+        period += (Math.min(Math.max(time - arrived, 0), FRAME_GAP_MAX) - period) * FRAME_FOLLOW;
+        arrived = time;
+        last = Math.max(time, last + period * FRAME_SPACING);
+        return last;
+      }
+    };
+  }
 
   // ---------- bytes to frames ----------
 
@@ -305,25 +359,24 @@
     return clamp(Math.pow(clamp(rise / Math.max(1, fullScale), 0, 1), 0.6), 0.05, 1);
   }
 
-  // The energy of a zone is the sum of its processed cells. A hit is a zone whose energy jumps by
-  // at least the threshold against the lower of its two previous frames; it is reported on the
-  // frame where the jump is first seen. The zone then stays quiet for retriggerMs, and a much
-  // weaker jump in another zone at the same moment counts as spill-over. A load that simply rests
-  // on the mat never jumps, so it does not trigger.
+  // The drums are read by HITLAB (see strikes below); levels are the energy of each zone, the sum of its
+  // processed cells, for the panels' meters. The keys have their own rules (presses, KEY_* above).
   //
-  // The quiet time is measured twice: on the clock, and in frames (frameMs is how long one frame
-  // takes on the wire). The clock alone is not enough where frames can be handed over late: a
-  // page that stalls in the middle of a strike gets the rest of that strike with later times,
-  // and would take it for a second one.
+  // The quiet time of a key is measured twice: on the clock, and in frames (frameMs is how long one
+  // frame takes on the wire). The clock alone is not enough where frames can be handed over late: a
+  // page that stalls in the middle of a press gets the rest of it with later times.
   //
-  // layout ('drum', the default, or 'piano') chooses the side of the mat whose zones are summed.
-  // Changing it starts the detector afresh: the sums of the new zones have no history yet, and
-  // comparing them with the old ones would look like a jump.
+  // layout ('drum', the default, or 'piano') chooses the side of the mat that is read. Changing it
+  // starts the detector afresh.
   function createDetector(settings) {
     var threshold = thresholdFor(DEFAULTS.sensitivity), fullScale = threshold * FULL_SCALE_RATIO, retriggerMs = DEFAULTS.retriggerMs;
+    var steps = stepsFor(DEFAULTS.sensitivity);
     var layout = LAYOUTS.drum;
+    // The drums: HITLAB (made at the first drum frame, so that the keys work without it), the clock that times its
+    // frames, and the last frames as it saw them ({ at, cells }), for the mat as it was before a strike.
+    var algorithm = null, clock = createFrameClock(), recent = [];
     var energy = new Int32Array(ZONES), previous = new Int32Array(ZONES), earlier = new Int32Array(ZONES);
-    var rise = new Int32Array(ZONES), hitBase = new Int32Array(ZONES);
+    var rise = new Int32Array(ZONES);
     var lastHit = new Float64Array(ZONES).fill(-Infinity);
     var framesSinceHit = new Float64Array(ZONES).fill(Infinity);
     var frameMs = 0, seen = 0;
@@ -334,50 +387,67 @@
     var down = new Uint8Array(ZONES), fell = new Uint8Array(ZONES), peak = new Int32Array(ZONES), valley = new Int32Array(ZONES);
     var lastAll = 0, skipped = false;
 
+    function hitlabSettings() { return { mode: 'sensitive', quantizationSteps: steps, minRetriggerMs: retriggerMs }; }
     function configure(next) {
       if (!next) return;
-      if (Number.isFinite(next.sensitivity)) { threshold = thresholdFor(next.sensitivity); fullScale = threshold * FULL_SCALE_RATIO; }
+      if (Number.isFinite(next.sensitivity)) { threshold = thresholdFor(next.sensitivity); fullScale = threshold * FULL_SCALE_RATIO; steps = stepsFor(next.sensitivity); }
       if (Number.isFinite(next.retriggerMs)) retriggerMs = clamp(next.retriggerMs, 20, 200);
       if (next.frameMs >= 0) frameMs = next.frameMs;
+      // HITLAB keeps what it has learnt about the mat when its settings change.
+      if (algorithm) algorithm.configure(hitlabSettings());
       if (LAYOUTS[next.layout] && LAYOUTS[next.layout] !== layout) { layout = LAYOUTS[next.layout]; reset(); }
     }
     function reset() {
+      if (algorithm) algorithm.reset();
+      clock.reset(); recent = [];
       seen = 0; energy.fill(0); previous.fill(0); earlier.fill(0); lastHit.fill(-Infinity); framesSinceHit.fill(Infinity);
       total.fill(0); base.fill(0); own.fill(0); gain.fill(0); core.fill(0); coreBase.fill(0); pace.fill(0); down.fill(0); fell.fill(0); peak.fill(0); valley.fill(0); lastAll = 0; skipped = false;
     }
     configure(settings);
 
     function quietAt(zone, time) {
-      return time - lastHit[zone] >= retriggerMs && (frameMs === 0 || framesSinceHit[zone] * frameMs >= retriggerMs);
+      return time - lastHit[zone] >= KEY_QUIET_MS && (frameMs === 0 || framesSinceHit[zone] * frameMs >= KEY_QUIET_MS);
     }
 
-    // The drums: a zone whose energy jumps by at least the threshold (see above).
-    function strikes(time) {
-      var zone, hits = null, strongest = 0;
-      // What a zone that was just hit has risen to by now: spill-over is judged against that,
-      // not against the first, possibly partial, frame of the hit.
-      var reference = 0;
-      for (zone = 0; zone < ZONES; zone += 1) {
-        framesSinceHit[zone] += 1;
-        var sinceHit = time - lastHit[zone], sinceHitOnWire = framesSinceHit[zone] * frameMs;
-        var quiet = sinceHit >= retriggerMs && (frameMs === 0 || sinceHitOnWire >= retriggerMs);
-        var jump = energy[zone] - Math.min(previous[zone], earlier[zone]);
-        rise[zone] = jump >= threshold && quiet ? jump : 0;
-        if (rise[zone] > strongest) strongest = rise[zone];
-        if (sinceHit <= SPILL_WINDOW_MS || (frameMs > 0 && sinceHitOnWire <= SPILL_WINDOW_MS)) reference = Math.max(reference, energy[zone] - hitBase[zone]);
-      }
-      if (strongest > 0) {
-        var minimum = Math.max(reference, strongest) * CROSSTALK;
-        for (zone = 0; zone < ZONES; zone += 1) {
-          var found = rise[zone];
-          if (found === 0 || found < minimum) continue;
-          lastHit[zone] = time;
-          framesSinceHit[zone] = 0;
-          hitBase[zone] = energy[zone] - found;
-          (hits || (hits = [])).push({ zone: zone, pad: layout.pads[zone], layout: layout.name, velocity: velocityOf(found, fullScale), rise: found, time: time });
+    // The drums: the frame goes to HITLAB, timed by the frame clock (see createFrameClock). HITLAB reports a strike
+    // once it has looked for its peak, about 30 ms after the strike began. The hit says:
+    //   time      when the frame on which the strike began arrived (the clock of `time` given to process())
+    //   latency   how long HITLAB waited for the peak (ms)
+    //   velocity  HITLAB's (1 - 127) out of 127;  rise  the pressure the strike added (HITLAB's impulseSum)
+    //   baseline  the mat on the frame before the strike began;  peak  the frame since then on which its zone
+    //             carried most (copies; null when the frame is no longer kept); peakAgo  how many frames ago that was
+    // A strike more than four points away from every zone, or in a zone that plays nothing, is not reported.
+    function strikes(cells, time) {
+      if (!algorithm) algorithm = hitlab().createAlgorithm(hitlabSettings());
+      var at = clock.at(time);
+      var events = algorithm.process({ cells: cells, time: at, index: seen }, null);
+      recent.push({ time: time, at: at, cells: Uint8Array.from(cells) });
+      if (recent.length > RECENT_FRAMES) recent.shift();
+      var hits = null;
+      for (var index = 0; index < events.length; index += 1) {
+        var event = events[index];
+        if (event.type !== 'hit' || !(event.zone >= 0 && event.zone < ZONES) || !layout.pads[event.zone]) continue;
+        // The frame the strike began on: HITLAB gives its time to a tenth of a millisecond, frames are 9 ms or more apart.
+        var first = recent.length - 1;
+        while (first > 0 && recent[first - 1].at >= event.onsetMs - 0.5) first -= 1;
+        var began = recent[first].at >= event.onsetMs - 0.5 ? recent[first] : null;
+        var strongest = recent.length - 1;
+        for (var at2 = began ? first : recent.length - 1; at2 < recent.length; at2 += 1) {
+          if (zoneEnergy(recent[at2].cells, event.zone) > zoneEnergy(recent[strongest].cells, event.zone)) strongest = at2;
         }
+        (hits || (hits = [])).push({
+          zone: event.zone, pad: layout.pads[event.zone], layout: layout.name, velocity: clamp(event.velocity / 127, 0.05, 1),
+          rise: Math.round(event.impulseSum), time: began ? began.time : time - event.latencyMs, latency: event.latencyMs,
+          baseline: began && first > 0 ? Uint8Array.from(recent[first - 1].cells) : null,
+          peak: Uint8Array.from(recent[strongest].cells), peakAgo: recent.length - 1 - strongest
+        });
       }
       return hits;
+    }
+    function zoneEnergy(cells, zone) {
+      var list = layout.zoneCells[zone], sum = 0;
+      for (var index = 0; index < list.length; index += 1) sum += cells[list[index]];
+      return sum;
     }
 
     // The keys (see KEY_* above). A key that is up plays once its own weight reaches the threshold,
@@ -448,14 +518,16 @@
     return {
       /** Energy of each zone in the frame processed last; for keys, what it carries above its resting level. */
       levels: energy,
-      get threshold() { return threshold; },
-      get fullScale() { return fullScale; },
+      /** The keys: how much a key has to carry to play. The drums have no such line (HITLAB): 0. */
+      get threshold() { return layout.keys ? threshold : 0; },
+      /** Where the meters of the zones end: for the drums, the pressure a strike of full strength adds. */
+      get fullScale() { return layout.keys ? fullScale : HITLAB_FULL; },
       /** The side of the mat being read: LAYOUTS.drum or LAYOUTS.piano. */
       get layout() { return layout; },
       configure: configure,
       /** Forget the previous frames, for a new connection. */
       reset: reset,
-      /** `cells` are the processed values of one frame, `time` is in milliseconds. Returns the hits it shows. */
+      /** `cells` are the processed values of one frame, `time` (ms) is when it arrived. Returns the hits it shows. */
       process: function (cells, time) {
         var zone, hits = null, keys = layout.keys;
         if (keys && !plausible(cells)) return NONE;
@@ -474,7 +546,7 @@
           peak[zone] = total[zone]; valley[zone] = total[zone]; fell[zone] = 0;
         }
         if (keys) hits = presses(time);
-        else if (seen >= WARM_UP) hits = strikes(time);
+        else hits = strikes(cells, time);
         for (zone = 0; zone < ZONES; zone += 1) {
           earlier[zone] = previous[zone];
           previous[zone] = keys ? total[zone] : energy[zone];
@@ -492,8 +564,8 @@
   // onHit(hit) and onFrame(time).
   //
   // A hit from the pipeline also says where it landed: `baseline` is the mat as it was before
-  // the strike (the frame the detector measured the jump against), `position` is locate() of what
-  // the strike added inside its zone, on the frame where it was first seen.
+  // the strike, `position` is locate() of what the strike added inside its zone, on the frame
+  // where it was reported.
   function createPipeline(options) {
     options = options || {};
     var reader = createFrameReader({ strict: options.strict !== false, msPerByte: options.msPerByte });
@@ -501,8 +573,8 @@
     var detector = createDetector(options);
     detector.configure({ frameMs: WIRE * (options.msPerByte > 0 ? options.msPerByte : 0) });
     var raw = new Uint8Array(FRAME);
-    // The processed cells of the two frames before the current one.
-    var before = new Uint8Array(CELLS), earlier = new Uint8Array(CELLS);
+    // The processed cells of the two frames before the current one, and the last frames as the drum sent them.
+    var before = new Uint8Array(CELLS), earlier = new Uint8Array(CELLS), raws = [];
     var hitCount = 0;
 
     function zoneSum(cells, zone) {
@@ -513,14 +585,21 @@
 
     function onFrame(frame, time) {
       raw.set(frame);
+      raws.push(Uint8Array.from(frame));
+      if (raws.length > RECENT_FRAMES) raws.shift();
       var cells = processor.apply(raw);
       var hits = detector.process(cells, time);
       for (var index = 0; index < hits.length; index += 1) {
         var hit = hits[index];
-        hit.baseline = Uint8Array.from(zoneSum(earlier, hit.zone) < zoneSum(before, hit.zone) ? earlier : before);
-        // A key pressed slowly may have gained nothing in the frames the baseline comes from: then it
-        // is where the key's whole weight is.
-        hit.position = locate(cells, hit.baseline, detector.layout.zoneCells[hit.zone]) || locate(cells, null, detector.layout.zoneCells[hit.zone]);
+        // A key: the frame it played on, against the lower of the two frames before it. A strike on the drums (see
+        // createDetector): its strongest frame, against the mat before it began; `raw` is that frame as it was sent.
+        var shown = hit.peak || cells;
+        if (hit.peak) hit.raw = raws[Math.max(0, raws.length - 1 - hit.peakAgo)];
+        if (!hit.baseline) hit.baseline = Uint8Array.from(zoneSum(earlier, hit.zone) < zoneSum(before, hit.zone) ? earlier : before);
+        // A key pressed slowly may have gained nothing in the frames the baseline comes from: then it is where the key's
+        // whole weight is. A strike HITLAB gave to a zone from just outside it is placed on the whole mat.
+        var zoneCells = detector.layout.zoneCells[hit.zone];
+        hit.position = locate(shown, hit.baseline, zoneCells) || locate(shown, null, zoneCells) || locate(shown, hit.baseline) || locate(shown, null);
         hitCount += 1;
         if (options.onHit) options.onHit(hit);
       }
@@ -551,7 +630,7 @@
       },
       reset: function () {
         reader.reset(); detector.reset();
-        raw.fill(0); processor.cells.fill(0); detector.levels.fill(0); before.fill(0); earlier.fill(0);
+        raw.fill(0); processor.cells.fill(0); detector.levels.fill(0); before.fill(0); earlier.fill(0); raws = [];
         hitCount = 0;
       }
     };
@@ -559,10 +638,10 @@
 
   return {
     ROWS: ROWS, COLS: COLS, CELLS: CELLS, FRAME: FRAME, ZONES: ZONES,
-    MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), DEFAULTS: Object.assign({}, DEFAULTS),
+    MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), DEFAULTS: Object.assign({}, DEFAULTS), HITLAB_FULL: HITLAB_FULL, KEY_QUIET_MS: KEY_QUIET_MS,
     RAW_INDEX: RAW_INDEX, ZONE_OF_CELL: ZONE_OF_CELL, ZONE_CELLS: ZONE_CELLS, LAYOUTS: LAYOUTS,
     KEY: { SPILL: KEY_SPILL, CORE: KEY_CORE, PACE: KEY_PACE, RELEASE: KEY_RELEASE, REPRESS: KEY_REPRESS, AGAIN: KEY_AGAIN, CREEP: KEY_CREEP, FALL: KEY_FALL, FULL: KEY_FULL },
-    thresholdFor: thresholdFor, velocityOf: velocityOf, encodeFrame: encodeFrame, channelOf: channelOf, locate: locate,
+    thresholdFor: thresholdFor, velocityOf: velocityOf, stepsFor: stepsFor, createFrameClock: createFrameClock, encodeFrame: encodeFrame, channelOf: channelOf, locate: locate,
     createFrameReader: createFrameReader, createProcessor: createProcessor, createDetector: createDetector, createPipeline: createPipeline
   };
 });

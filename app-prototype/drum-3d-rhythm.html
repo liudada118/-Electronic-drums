@@ -219,6 +219,7 @@
 <div id="drop">松开即可载入 .glb 模型</div>
 
 <script src="drum-sensor.js"></script>
+<script src="hitlab-algorithm.js"></script>
 <script src="drum-local-serial.js"></script>
 <script src="audio.js"></script>
 <script src="engine.js"></script>
@@ -1102,7 +1103,7 @@ function loadSettings() {
     if (typeof saved.strict === 'boolean') out.strict = saved.strict;
     if (Number.isFinite(saved.noiseFloor)) out.noiseFloor = clamp(Math.round(saved.noiseFloor), 0, 255);
     if (Number.isFinite(saved.sensitivity)) out.sensitivity = clamp(saved.sensitivity, 0, 1);
-    if (Number.isFinite(saved.retriggerMs)) out.retriggerMs = clamp(saved.retriggerMs, 30, 150);
+    if (saved.retriggerVersion === 2 && Number.isFinite(saved.retriggerMs)) out.retriggerMs = clamp(saved.retriggerMs, 20, 150);
     if (BAUD_RATES.includes(saved.baudRate)) out.baudRate = saved.baudRate;
     if ((saved.transport === 'local' && localSerial) || (saved.transport === 'browser' && browserSerial)) out.transport = saved.transport;
   }

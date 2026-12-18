@@ -18,6 +18,7 @@ let package = Package(
       sources: [
         "Protocol/M2P2Parser.swift",
         "Detect/SensorMap.swift",
+        "Detect/HitlabAlgorithm.swift",
         "Detect/HitDetector.swift",
         "Audio/DrumSounds.swift",
         "Audio/WavReader.swift",
