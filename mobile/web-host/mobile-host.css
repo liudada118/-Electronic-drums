@@ -130,6 +130,7 @@ html[data-drum] [data-library-source="hifive"]{display:none}
 #drum-host .dh-advanced-row[aria-expanded="true"]{color:var(--text);background:#ffffff0d;border-color:#ffffff24}
 #drum-host .dh-advanced-row[aria-expanded="true"] .dh-chevron{transform:rotate(180deg)}
 #drum-host .dh-advanced{container:dh-adv / inline-size;margin-top:10px}
+#drum-host .dh-more{display:none}
 #drum-host .dh-group{padding:12px 0 4px;border-top:1px solid #ffffff12}
 #drum-host .dh-group:first-child{border-top:0;padding-top:4px}
 #drum-host .dh-group h4{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
@@ -282,6 +283,13 @@ html[data-drum] [data-library-source="hifive"]{display:none}
   #drum-host.advanced-open .dh-face-sizer{display:block}
   #drum-host .dh-advanced{grid-area:face;contain:size;min-height:0;margin:0;padding:0 6px 18px 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ffffff29 transparent;
     -webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent)}
+  /* 向下滑动: over the foot of the open pane, until it is scrolled (mobile-host.js renderMore) */
+  #drum-host .dh-more{grid-area:face;align-self:end;justify-self:center;z-index:2;display:inline-flex;align-items:center;gap:5px;height:30px;margin-bottom:8px;
+    padding:0 13px 0 10px;border-radius:999px;border:1px solid #ffffff2b;background:#2a2648f0;color:var(--text);font-size:12px;font-weight:650;
+    box-shadow:0 8px 20px #000a;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  #drum-host .dh-more[hidden]{display:none}
+  #drum-host .dh-more .dh-chevron{width:15px;height:15px;animation:dh-more-bob 1.3s ease-in-out infinite}
+  @keyframes dh-more-bob{50%{transform:translateY(3px)}}
   #drum-host .dh-group{padding:10px 0 2px}
   #drum-host .dh-group:first-child{padding-top:0}
   #drum-host .dh-group h4{font-size:11.5px;margin:0 0 8px}
@@ -331,6 +339,7 @@ html[data-drum] [data-library-source="hifive"]{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   #drum-host .dh-zone,#drum-host .dh-choice,#drum-host .dh-advanced-row,#drum-host .dh-chevron,#drum-host-toast{transition:none}
+  #drum-host .dh-more .dh-chevron{animation:none}
   #drum-host .dh-status::before,#drum-host .dh-choice-state::before,#dh-picker .dp-status::before{animation:none!important}
   #dh-picker .dp-drum{transition:none}
 }

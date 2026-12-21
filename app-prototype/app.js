@@ -982,20 +982,41 @@
   function showDialog(html){const d=$('#dialog');d.innerHTML=`<div class="dialog-body">${html}</div>`;if(!d.open){d.showModal();dialogOpenedAt=performance.now();dialogOpener=lastClick;}}
   function closeDialog(){$('#dialog').close();}
   // On the phone a guest is not stopped by the sign-in reminder: a bar over the song's panel says it, every time.
-  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;pendingItem=item;announceInstrument();const phone=phoneOn();dialogGuest=asGuest;modalOptions={difficulty:phone?Phone.difficulty():'easy',speed:1,follow:state.follow};resetDialogCircle();const ask=playPrompt(asGuest);if(ask)promptDialog(ask);else itemDialog();}
+  function openItem(item,asGuest=false){if(!item)return;dialogItem=item;pendingItem=item;announceInstrument();const phone=phoneOn();dialogGuest=asGuest;startAsk=null;touchChosen=false;modalOptions={difficulty:phone?Phone.difficulty():'easy',speed:1,follow:state.follow};resetDialogCircle();const ask=playPrompt(asGuest);if(ask)promptDialog(ask);else itemDialog();}
+  // The sensor drum this page can reach, if any: the app's own (mobile-host.js, BeatLabHost: the phone's Bluetooth or
+  // USB) or the browser's (drum-input.js). panel: the id of the dialog that connects it.
+  function sensor(){
+    const host=window.BeatLabHost?.getState?.().host;
+    if(host)return host.available?{connected:host.status==='connected',text:host.status==='connected'?'已连接':host.status==='connecting'?'正在连接…':'未连接',open:()=>window.BeatLabHost.open(),panel:'drum-host'}:null;
+    const drum=window.BeatDrumInput;
+    return drum?.supported?{connected:drum.getState().status==='connected',text:drum.statusText(),open:()=>drum.open(),panel:'sensor-panel'}:null;
+  }
+  const sensorMissing=()=>{const s=sensor();return !!s&&!s.connected;};
   // Before the settings of a playable item, two reminders, each with a way past it: sign in (where there is an
-  // account service and nobody is signed in), then connect the sensor drum (where this browser can reach one and
-  // none is connected). Playing as a guest and playing with keys or touch stay possible.
+  // account service and nobody is signed in), then connect the sensor drum (where one can be reached and none is
+  // connected). Playing as a guest and playing with keys or touch stay possible. On a phone the drum is asked for at
+  // 开始演奏 instead (startOrAsk): its song panel comes first.
   // asGuest: the sign-in reminder has been passed by for this item.
   function playPrompt(asGuest){
-    const account=window.BeatAccount,drum=window.BeatDrumInput;
+    const account=window.BeatAccount;
     if(!asGuest&&account?.configured&&!account.user)return'login';
-    return drum?.supported&&drum.getState().status!=='connected'?'device':'';
+    return !phoneOn()&&sensorMissing()?'device':'';
+  }
+  // 开始演奏 on a phone with no drum connected: the reminder first. 先用触控玩 plays on, and is not asked again until a
+  // song is opened anew; 去连接设备 comes back here once the panel is closed: connected, the song starts.
+  // startAsk: the start waiting on the reminder; touchChosen: 先用触控玩 was chosen (both reset in openItem).
+  let startAsk=null,touchChosen=false;
+  async function startOrAsk(item,options){
+    if(phoneOn()&&!touchChosen&&sensorMissing()){startAsk={item,options};dialogItem=item;pendingItem=item;promptDialog('device');return;}
+    startAsk=null;
+    await startGame(item,options,false);
   }
   function promptDialog(kind){
     const item=dialogItem,login=kind==='login';
+    // Where there is no keyboard to speak of (a phone, the app) the way past it is the screen alone.
+    const touch=phoneOn()||!!window.BeatLabHost;
     if($('#dialog').open)closeDialog();   // opened anew, so the second click of a double click is ignored on it as well
-    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(window.BeatDrumInput.statusText())}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':item.piano?`连接后，把鼓垫翻到琴键这一面，按琴键就能弹这一首。也可以先用键盘 ${pianoKeyHint} 或点击屏幕琴键来玩。`:`连接后，敲鼓垫就能演奏这一首。也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':item.piano?'先用键盘 / 屏幕琴键弹':'先用键盘 / 触控玩'}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
+    showDialog(`<div class="dialog-top"><h2 id="dialog-title">${login?'登录后，记录跟着你走':'还没有连接传感器鼓'}</h2><button class="icon-btn" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div><div class="dialog-album"><img src="${cover(item.cover||item.id)}" alt=""><div><h3>${esc(item.title)}</h3><p>${login?'当前是游客，还没有登录':`传感器鼓 · ${esc(sensor()?.text||'未连接')}`}</p></div></div><p class="device-copy">${login?'登录后，收藏、成绩和录音会跟随账号保存，换一台设备也能接着练。不登录也可以演奏，记录保存在这台设备上。':item.piano?`连接后，把鼓垫翻到琴键这一面，按琴键就能弹这一首。${touch?'也可以先点屏幕上的琴键来弹。':`也可以先用键盘 ${pianoKeyHint} 或点击屏幕琴键来玩。`}`:`连接后，敲鼓垫就能演奏这一首。${touch?'也可以先点屏幕上的鼓面来玩。':`也可以先用键盘 ${padKeys} 或点击屏幕鼓面来玩。`}`}</p><div class="dialog-footer"><button class="btn secondary" data-action="${login?'prompt-guest':'prompt-keys'}">${login?'游客继续':item.piano?(touch?'先用屏幕琴键弹':'先用键盘 / 屏幕琴键弹'):(touch?'先用触控玩':'先用键盘 / 触控玩')}</button><button class="btn" data-action="${login?'prompt-login':'prompt-device'}">${login?'去登录':'去连接设备'}</button></div>`);
   }
   // The account dialog and the sensor panel belong to their own modules: fn runs once the one just opened is closed.
   function afterClosing(id,fn){const d=document.getElementById(id);if(d?.open)d.addEventListener('close',fn,{once:true});}
@@ -1839,13 +1860,14 @@
       // The reminders before a playable item (see playPrompt). Going to sign in or to connect comes back to the
       // same item when that dialog is closed: signed in or connected it moves on, otherwise the reminder is there again.
       case'prompt-guest':closeDialog();openItem(dialogItem,true);break;
-      case'prompt-keys':closeDialog();itemDialog();break;
+      case'prompt-keys':{const go=startAsk;startAsk=null;closeDialog();if(go){touchChosen=true;await startGame(go.item,go.options,false);}else itemDialog();break;}
       case'prompt-login':{const item=dialogItem;window.BeatAccount.open();afterClosing('account-dialog',()=>openItem(item));break;}
       // 登录 in the phone's guest bar: the same, from over the song's panel.
       case'circle-login':{const item=dialogItem,asGuest=dialogGuest;window.BeatAccount?.open();if(item)afterClosing('account-dialog',()=>openItem(item,asGuest));break;}
       case'phone-login':{const item=$('#dialog').open?dialogItem:null;window.BeatAccount?.open();if(item)afterClosing('account-dialog',()=>openItem(item));break;}
-      case'prompt-device':{const item=dialogItem,asGuest=dialogGuest;window.BeatDrumInput.open();afterClosing('sensor-panel',()=>openItem(item,asGuest));break;}
-      case'start-play':case'start-demo':b.disabled=true;await startGame(dialogItem,modalOptions,b.dataset.action==='start-demo');b.disabled=false;break;
+      case'prompt-device':{const item=dialogItem,asGuest=dialogGuest,go=startAsk,drum=sensor();if(!drum)break;closeDialog();drum.open();afterClosing(drum.panel,()=>go?startOrAsk(go.item,go.options):openItem(item,asGuest));break;}
+      case'start-play':b.disabled=true;await startOrAsk(dialogItem,modalOptions);b.disabled=false;break;
+      case'start-demo':b.disabled=true;await startGame(dialogItem,modalOptions,true);b.disabled=false;break;
       // 使用指导 from the song's dialog: the same guide the first play-along shows, any time. Its last step
       // starts the game with the settings already chosen; ✕ comes back to this dialog.
       case'item-guide':{const item=dialogItem;if(!item||!(window.BeatPlayGuide||window.BeatGuide?.openPlay||window.BeatPianoGuide?.openPlay))break;closeDialog();enableAudio();openPlayGuide('start',item,{...modalOptions});break;}
@@ -1855,7 +1877,8 @@
       case'restart-game':{const s=state.session;await startGame(s.item,{speed:s.speed,difficulty:s.difficulty,follow:s.mode},s.demo);break;}
       case'exit-game':if(state.session&&!state.session.paused)pauseGame();showDialog(`<div class="dialog-top"><h2 id="dialog-title">先离开这段节奏？</h2></div><p class="device-copy">未完成的演奏不保存成绩。你可以稍后再来。</p><div class="dialog-footer"><button class="btn secondary" data-action="keep-playing">继续演奏</button><button class="btn" data-leave="${homeOf(state.session.item)}">返回${homeName(state.session.item)}</button></div>`);break;
       case'keep-playing':closeDialog();if(state.session?.paused)pauseGame();break;
-      case'result-retry':await startGame(lastResult.item,{speed:lastResult.speed,difficulty:lastResult.difficulty,follow:lastResult.follow},false);break;
+      // after 听示范 the button is 开始演奏: the first play of the song, so the drum is asked for as at the panel's
+      case'result-retry':{const options={speed:lastResult.speed,difficulty:lastResult.difficulty,follow:lastResult.follow};if(lastResult.demo)await startOrAsk(lastResult.item,options);else await startGame(lastResult.item,options,false);break;}
       case'result-hand-tap':await startGame(lastResult.item,{speed:lastResult.speed,difficulty:lastResult.difficulty,follow:'tap'},false);break;
       // Going on to the next lesson leaves this result as leaving the page would: saved, so the pass counts.
       case'result-next-lesson':{const next=passedNext(lastResult);if(!next)break;settleResult('local');const c=courseOf(next.id);if(c&&c.isUnlocked(next.id,lessonsDone()))openItem(lessonItem(next));else toast('这次成绩没有保存，下一关还没有解锁');break;}
@@ -1930,7 +1953,7 @@
   // A song's dialog closed without starting it: the sensor goes back to what the page plays. Not while the sensor
   // panel opened from its reminder is up (it closed the dialog to open), nor while the dialog was only redrawn,
   // nor while a 演奏指导 opened from it is up.
-  $('#dialog').addEventListener('close',()=>{if($('#dialog').open||document.getElementById('sensor-panel')?.open||playGuideOpen())return;pendingItem=null;announceInstrument();});
+  $('#dialog').addEventListener('close',()=>{if($('#dialog').open||document.getElementById('sensor-panel')?.open||document.getElementById('drum-host')?.open||playGuideOpen())return;pendingItem=null;announceInstrument();});
   window.addEventListener('resize',()=>{resizeCanvas();if(state.page==='work')drawTake(take.playing?takePosition():take.paused?take.pausedAt:0);});
   // Closing or reloading the page on an undecided result keeps the run in my records, as leaving it for another page
   // does; a page brought back from the browser's cache then shows the settled line instead of the choices.

@@ -56,7 +56,7 @@
     autoConnect: true,
     // The Bluetooth drum picked last: the only one connected without being picked again. A new one is picked from the list.
     lastBluetooth: '',
-    // 高级设置 left open or closed, remembered like the rest.
+    // 高级设置 open or closed: closed each time the panel opens (openPanel), opened from its row.
     advancedOpen: false,
   };
 
@@ -91,7 +91,6 @@
     if (BAUD_RATES.includes(saved.baudRate)) settings.baudRate = saved.baudRate;
     if (typeof saved.autoConnect === 'boolean') settings.autoConnect = saved.autoConnect;
     if (typeof saved.lastBluetooth === 'string' && saved.lastBluetooth.length <= 256) settings.lastBluetooth = saved.lastBluetooth;
-    if (typeof saved.advancedOpen === 'boolean') settings.advancedOpen = saved.advancedOpen;
     return settings;
   }
 
@@ -353,9 +352,11 @@
             <p class="hint">原声鼓组采样：Pearl Master Studio Pack 1，作者 enoe，CC BY 3.0（creativecommons.org/licenses/by/3.0），文件未作修改；来源 oramics.github.io/sampled。电子鼓组为合成音色。</p>
           </section>
         </div>
+        <button type="button" class="dh-more" id="dh-more" data-host="more" hidden>${ICON_CHEVRON}<span>向下滑动，查看更多设置</span></button>
       </div>
     </div>`;
     document.body.appendChild(dialog);
+    $('#dh-advanced', dialog).addEventListener('scroll', renderMore, { passive: true });
 
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) { closePanel(); return; }
@@ -367,6 +368,7 @@
       else if (action === 'test') send('test');
       else if (action === 'connect') chooseTransport(button.dataset.transport === 'usb' ? 'usb' : 'bluetooth');
       else if (action === 'advanced') toggleAdvanced();
+      else if (action === 'more') { const pane = $('#dh-advanced', dialog); pane.scrollBy({ top: pane.clientHeight * 0.7, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
       else if (action === 'reset-zones') {
         settings.zonePads = ZONE_PADS.slice();
         saveSettings();
@@ -413,7 +415,7 @@
     });
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); closePanel(); });
     if (phoneLayout) {
-      const moved = () => { if (dialog) placeFace(); };
+      const moved = () => { if (dialog) { placeFace(); renderMore(); } };
       if (phoneLayout.addEventListener) phoneLayout.addEventListener('change', moved);
       else if (phoneLayout.addListener) phoneLayout.addListener(moved);
     }
@@ -465,10 +467,21 @@
 
   function toggleAdvanced() {
     settings.advancedOpen = !settings.advancedOpen;
-    saveSettings();
+    moreSeen = false;
     renderAdvanced();
     // Opened from the row: from the top, where 鼓面 and its picture are.
     if (settings.advancedOpen) $('#dh-advanced', dialog).scrollTop = 0;
+    requestAnimationFrame(renderMore);
+  }
+
+  // On a phone held sideways 高级设置 opens in the right-hand pane, which shows only its first group: a note at the
+  // pane's foot says there is more below, until the pane is scrolled (a tap on it scrolls it too).
+  let moreSeen = false;
+  function renderMore() {
+    const pane = dialog && $('#dh-advanced', dialog), more = dialog && $('#dh-more', dialog);
+    if (!pane || !more) return;
+    if (pane.scrollTop > 8) moreSeen = true;
+    more.hidden = !settings.advancedOpen || !isPhoneLayout() || moreSeen || pane.scrollHeight - pane.clientHeight < 24;
   }
 
   // On a phone held sideways the drum face shares the right-hand pane with 高级设置: while that is open
@@ -490,6 +503,7 @@
 
   function openPanel() {
     if (!dialog) build();
+    if (!dialog.open) { settings.advancedOpen = false; moreSeen = false; }
     if (window.BeatLab && window.BeatLab.pause) window.BeatLab.pause();
     render();
     if (!dialog.open) dialog.showModal();
