@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Storm highway, geometric record cover</title>
+  <rect width="480" height="480" fill="#b7a7f5"/>
+  <circle cx="241" cy="210" r="140" fill="#30204d"/><path d="M261 90L181 230h60l-40 140 120-170h-64l44-110z" fill="#f3c2cf"/><circle cx="241" cy="210" r="170" fill="none" stroke="#30204d" stroke-width="3"/>
+  <g fill="#30204d" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#30204d" stroke-width="1"/>
+  <text x="30" y="450" fill="#30204d" font-family="Arial,sans-serif" font-size="46" font-weight="700">27</text>
+  <g fill="#30204d"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

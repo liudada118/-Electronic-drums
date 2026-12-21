@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Cloud pillow, geometric record cover</title>
+  <rect width="480" height="480" fill="#f4b860"/>
+  <circle cx="281" cy="160" r="96" fill="#fde9c4"/><path d="M0 242c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#4a2a12" stroke-width="6"/><path d="M0 276c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#4a2a12" stroke-width="4"/><path d="M0 304c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#4a2a12" stroke-width="3"/><path d="M0 328c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#4a2a12" stroke-width="2"/><rect y="352" width="480" height="18" fill="#4a2a12" opacity=".9"/>
+  <g fill="#4a2a12" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#4a2a12" stroke-width="1"/>
+  <text x="30" y="450" fill="#4a2a12" font-family="Arial,sans-serif" font-size="46" font-weight="700">26</text>
+  <g fill="#4a2a12"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

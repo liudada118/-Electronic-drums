@@ -267,7 +267,7 @@ body.guide-open{overflow:hidden}
    buttons at the bottom of the left column, the 3D kit or keyboard above them, the mat on the right, the two apart.
    Step 4: the mat small at the top left, the words under it, the road on the right. */
 @media (max-height:500px) and (min-width:571px){
-  .dg-top{padding:6px 10px 6px 16px;gap:10px}
+  .dg-top{padding:calc(6px + var(--ph-safe-top,6px)) 10px 6px 16px;gap:10px}
   .dg-brand b{font-size:12px}
   .dg-brand span{font-size:11px}
   .dg-progress{gap:8px}

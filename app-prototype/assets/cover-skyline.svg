@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Skyline flow, geometric record cover</title>
+  <rect width="480" height="480" fill="#9fb4ff"/>
+  <circle cx="212" cy="140" r="64" fill="#e9eeff"/><rect x="30" y="299" width="60" height="81" fill="#1f2a5c"/><rect x="102" y="247" width="60" height="133" fill="#5a6fc4"/><rect x="174" y="185" width="60" height="195" fill="#1f2a5c"/><rect x="246" y="293" width="60" height="87" fill="#1f2a5c"/><rect x="318" y="161" width="60" height="219" fill="#5a6fc4"/><rect x="390" y="269" width="60" height="111" fill="#1f2a5c"/><path d="M0 380h480" stroke="#1f2a5c" stroke-width="4"/>
+  <g fill="#1f2a5c" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#1f2a5c" stroke-width="1"/>
+  <text x="30" y="450" fill="#1f2a5c" font-family="Arial,sans-serif" font-size="46" font-weight="700">35</text>
+  <g fill="#1f2a5c"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

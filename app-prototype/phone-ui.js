@@ -152,8 +152,9 @@
     if (switcher) shownInstrument = s.instrument;
     const lead = switcher ? A.instrumentSwitch() : `<h1 class="ph-title">${esc(A.navNames[page] || '')}</h1>`;
     let middle = '';
-    if (page === 'library' && !(s.instrument === 'drum' && s.librarySource === 'full')) {
-      middle = `<label class="search ph-search">${icon('search')}<input id="song-search" type="search" aria-label="搜索曲名或风格" placeholder="搜索曲名或风格" value="${esc(s.query)}"></label>`;
+    if (page === 'library') {
+      const hint = s.instrument === 'drum' && s.librarySource === 'full' ? '搜索曲名或歌手' : '搜索曲名或风格';
+      middle = `<label class="search ph-search">${icon('search')}<input id="song-search" type="search" aria-label="${hint}" placeholder="${hint}" value="${esc(s.query)}"></label>`;
     } else if (page === 'lessons') middle = P('course').meterHTML ? P('course').meterHTML() : '';
     else if (page === 'leaderboard') middle = P('board').topbarHTML ? P('board').topbarHTML() : '';
     return `<header class="topbar ph-top"${from}>${lead}${middle}<div class="top-actions">${A.topActionsHTML()}</div></header>`;
@@ -177,15 +178,70 @@
       if (piano) {
         tabs += `<button type="button" class="ph-entry" data-action="piano-free">${icon('piano')}<span>自由弹奏</span></button>${tipHTML(pianoInfoHTML(), '钢琴说明')}`;
       } else {
-        const sorts = [['recommended', '推荐'], ['title', '曲名'], ['tempo', '由慢到快']];
-        tabs += `<label class="ph-sort" title="排序">${icon('sort')}<span aria-hidden="true">${(sorts.find(([v]) => v === s.sort) || sorts[0])[1]}</span><select id="catalog-sort" aria-label="曲目排序">${sorts.map(([v]) =>
-          `<option value="${v}" ${s.sort === v ? 'selected' : ''}>${{ recommended: '推荐顺序', title: '按曲名', tempo: '速度由慢到快' }[v]}</option>`).join('')}</select></label>`;
+        tabs += `<button type="button" class="ph-sort" data-ph-sort aria-haspopup="menu" aria-expanded="false" aria-label="曲目排序：${sortName(s.sort)}">${icon('sort')}<span aria-hidden="true">${sortName(s.sort)}</span></button>`;
       }
     }
     shownFilter = s.filter;
     fitLater();
     return `<div class="ph-lib instrument-view" data-instrument="${piano ? 'piano' : 'drum'}"><div class="ph-tabs">${tabs}</div><div class="ph-list" id="ph-list">${listHTML()}</div></div>`;
   }
+  // ---- 排序: the drum library's order, picked in a small menu under its button (a native <select> opens the
+  // system's own white list on Android) ----
+  const SORTS = [
+    ['recommended', '推荐', '推荐顺序', '先练入门的，再往难的走'],
+    ['title', '曲名', '按曲名', '按名字排，方便找歌'],
+    ['tempo', '由慢到快', '速度由慢到快', '从慢歌练起，BPM 由低到高'],
+  ];
+  const sortName = (value) => (SORTS.find(([v]) => v === value) || SORTS[0])[1];
+  let sortMenu = null, sortFor = null;
+  function closeSort(focus) {
+    if (!sortMenu || sortMenu.hidden) return false;
+    sortMenu.hidden = true;
+    if (sortFor) {
+      sortFor.setAttribute('aria-expanded', 'false');
+      if (focus && sortFor.isConnected) sortFor.focus({ preventScroll: true });
+    }
+    sortFor = null;
+    return true;
+  }
+  function openSort(button) {
+    if (sortFor === button && sortMenu && !sortMenu.hidden) { closeSort(); return; }
+    closeTip();
+    if (!sortMenu) {
+      sortMenu = document.createElement('div');
+      sortMenu.className = 'ph-sort-menu';
+      sortMenu.id = 'ph-sort-menu';
+      sortMenu.setAttribute('role', 'menu');
+      sortMenu.setAttribute('aria-label', '曲目排序');
+      document.body.appendChild(sortMenu);
+    }
+    const current = A.state.sort;
+    sortMenu.innerHTML = `<div class="ph-sort-head">${icon('sort')}排序方式</div>${SORTS.map(([value, , name, note]) =>
+      `<button type="button" role="menuitemradio" aria-checked="${value === current}" data-ph-sort-pick="${value}"><span class="ph-sort-text"><b>${name}</b><small>${note}</small></span><i class="ph-sort-tick" aria-hidden="true">${A.icon('check')}</i></button>`).join('')}`;
+    sortMenu.hidden = false;
+    sortFor = button;
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-controls', sortMenu.id);
+    // Under the button, its right edge on the button's, kept on the screen.
+    const r = button.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    const width = sortMenu.offsetWidth, height = sortMenu.offsetHeight;
+    const left = Math.max(8, Math.min(vw - width - 8, r.right - width));
+    const top = r.bottom + 6 + height <= vh - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - height);
+    sortMenu.style.left = `${Math.round(left)}px`;
+    sortMenu.style.top = `${Math.round(top)}px`;
+    sortMenu.style.transformOrigin = `${Math.round(r.right - left - r.width / 2)}px ${top > r.top ? 0 : height}px`;
+    const on = sortMenu.querySelector('[aria-checked="true"]') || sortMenu.querySelector('button');
+    if (on) on.focus({ preventScroll: true });
+  }
+  function pickSort(value) {
+    closeSort(true);
+    if (!SORTS.some(([v]) => v === value) || A.state.sort === value) return;
+    A.state.sort = value;
+    const button = document.querySelector('.ph-sort');
+    if (button) button.setAttribute('aria-label', `曲目排序：${sortName(value)}`);
+    refreshList();
+  }
+
   // Saved songs of the instrument shown (app.js favoriteCount counts the drum songs only); the drum's include its
   // saved full tracks.
   const favoriteCount = () => {
@@ -256,7 +312,8 @@
     const s = A.state, piano = s.instrument === 'piano', full = !piano && s.librarySource === 'full';
     let rows = [];
     if (full) {
-      rows = fullTracks().map(fullRowHTML);
+      const q = s.query.trim().toLowerCase();
+      rows = fullTracks().filter((t) => !q || `${t.title} ${t.artist} ${t.genre || ''}`.toLowerCase().includes(q)).map(fullRowHTML);
     } else if (piano) {
       rows = A.pianoFiltered().map((x) => rowHTML({
         open: `data-piano-song="${esc(x.id)}"`, cover: A.cover(x.id), title: x.title, tags: `${levelHTML(x.level)}${genrePill(x.genre)}`,
@@ -273,6 +330,7 @@
     }
     popId = null;
     if (rows.length) return rows.join('');
+    if (full && s.query.trim() && fullTracks().length) return hintHTML('search', '没有找到匹配的歌曲', '换个曲名或歌手试试', '', '<button type="button" class="ph-link" data-action="reset-search">查看全部歌曲</button>');
     if (full) return hintHTML('headphones', '完整歌曲正在准备中');
     if (s.filter === '已收藏' && !s.query.trim()) return hintHTML('heart', '还没有收藏的歌', `点歌曲右边的 ${icon('heart')} 收藏，下次在这里直接找到`, ' fav');
     return hintHTML('search', s.filter === '已收藏' ? '收藏里没有匹配的曲目' : '没有找到匹配的曲目', '换个曲名或风格试试', '',
@@ -289,7 +347,7 @@
     };
     return `<p>无需账号，播放完整歌曲。鼓点方块落到判定线时敲对应的鼓；右边的「跟打」是不看提示、自由跟打。点 ♡ 收藏，在「原创跟练」的「我的收藏」里也能找到。</p><p>鼓点提示由 JQTempo 按录音的拍子编配，用于练习，不是原曲的官方鼓谱。自由跟打不评分。</p>${items.map((t) => `<p class="ph-credit">${credit(t)}</p>`).join('')}`;
   }
-  const pianoInfoHTML = () => `<p>Do Re Mi Fa Sol La Si Do，八个键从左到右排开。键盘上按 ${esc(A.pianoKeyHint)}，或直接点琴键。</p><p>${A.pianoSongs.length} 首公版旋律，按八个键重新编配；鼓垫上标着 1 到 7 和 1↑，跟着数字弹即可。想按章节练，去「闯关」。</p>`;
+  const pianoInfoHTML = () => `<p>Do Re Mi Fa Sol La Si Do，八个键从左到右排开。键盘上按 ${esc(A.pianoKeyHint)}，或直接点琴键。</p><p>${A.pianoSongs.length} 首曲目：公版旋律和原创练习曲，都按八个键编配；鼓垫上标着 1 到 7 和 1↑，跟着数字弹即可。想按章节练，去「闯关」。</p>`;
   function refreshList() {
     const list = document.getElementById('ph-list');
     if (!list) return;
@@ -302,7 +360,7 @@
     const wanted = document.getElementById('wanted-count');
     if (wanted) wanted.textContent = favoriteCount();
     const sort = document.querySelector('.ph-sort span');
-    if (sort) sort.textContent = { recommended: '推荐', title: '曲名', tempo: '由慢到快' }[A.state.sort] || '推荐';
+    if (sort) sort.textContent = sortName(A.state.sort);
     chipEdges(A.state.filter !== shownFilter);
     shownFilter = A.state.filter;
     fitRows();
@@ -356,7 +414,7 @@
     rows.push(`<div class="ph-opt"><span class="ph-opt-label">跟法${tipHTML(followTip, '跟法说明')}</span>${segmentHTML('follow', modes.map(([v, name]) => [v, name, v === 'hand' && !full ? '推荐' : '']), follow, (v) => full && v === 'hand')}</div>`);
     const board = piano ? '' : A.itemBoardHTML(item);
     return `<div class="ph-panel${piano ? ' piano' : ''}"><div class="ph-panel-head"><img src="${A.cover(item.cover || item.id)}" alt="" width="60" height="60"><div class="ph-panel-title"><h2 id="dialog-title">${esc(item.title)}</h2><p class="ph-meta">${meta}</p></div>${board}<div class="ph-panel-tools">${tipHTML(info.join(''), '这首曲子的说明')}<button type="button" class="icon-btn ph-x" data-action="close-dialog" aria-label="关闭">${icon('close')}</button></div></div>`
-      + `<div class="ph-opts">${rows.join('')}</div>${piano ? '' : A.dialogCircleHTML()}`
+      + `<div class="ph-opts">${rows.join('')}</div>${A.dialogCircleHTML()}`
       + `<div class="dialog-footer ph-panel-foot">${full ? `<button type="button" class="btn secondary ph-free-play" data-full-track="${esc(item.fullTrack)}">${icon('drums')}自由跟打</button>` : ''}<button type="button" class="btn secondary" data-action="start-demo">${icon('headphones')}先听示范</button><button type="button" class="btn" data-action="start-play">${icon('play')}开始演奏</button></div></div>`;
   }
 
@@ -405,12 +463,12 @@
     return null;
   }
   // Called as a page is drawn: a popover belongs to the page it was opened on.
-  function settle() { closeTip(); }
+  function settle() { closeTip(); closeSort(); }
   // The Android back button: a popover, a dialog the app's host does not know (the account, a circle's), then a
   // secondary page goes back to its parent. true: handled.
   function back() {
     if (!on() || !A) return false;
-    if (closeTip()) return true;
+    if (closeTip() || closeSort(true)) return true;
     // 使用指导 (opened from 我的 or a song's ⓘ) lies over the page: it closes, as its ✕ does.
     const guide = window.BeatPlayGuide && window.BeatPlayGuide.isOpen ? () => window.BeatPlayGuide.close('close')
       : window.BeatGuide && window.BeatGuide.playOpen ? () => window.BeatGuide.closePlay('close')
@@ -438,8 +496,13 @@
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     const tip = target.closest('[data-ph-tip]');
-    if (tip) { openTip(tip); return; }
+    if (tip) { closeSort(); openTip(tip); return; }
     if (pop && !pop.hidden && !target.closest('.ph-pop')) closeTip();
+    const pick = target.closest('[data-ph-sort-pick]');
+    if (pick) { event.stopPropagation(); pickSort(pick.dataset.phSortPick); return; }
+    const sortButton = target.closest('[data-ph-sort]');
+    if (sortButton && A) { event.stopPropagation(); openSort(sortButton); return; }
+    if (sortMenu && !sortMenu.hidden && !target.closest('.ph-sort-menu')) closeSort();
     if (!A || !on()) return;
     const button = target.closest('button');
     if (!button) return;
@@ -460,18 +523,28 @@
       if (open && button.dataset.nav === A.state.page) A.render();
     }
   }, true);
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && closeTip()) event.stopPropagation(); }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && (closeTip() || closeSort(true))) { event.stopPropagation(); return; }
+    // ↑ ↓ move between the menu's three choices
+    if (sortMenu && !sortMenu.hidden && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && sortMenu.contains(document.activeElement)) {
+      const items = [...sortMenu.querySelectorAll('[data-ph-sort-pick]')], i = items.indexOf(document.activeElement);
+      const next = items[(i + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length];
+      if (next) { next.focus({ preventScroll: true }); event.preventDefault(); }
+    }
+  }, true);
   // A scroll of the page under it closes it (not one still settling from the tap that opened it, nor one inside it).
-  window.addEventListener('resize', () => { closeTip(); if (on()) { chipEdges(false); fitRows(); } });
+  window.addEventListener('resize', () => { closeTip(); closeSort(); if (on()) { chipEdges(false); fitRows(); } });
   document.addEventListener('scroll', (event) => {
     if (event.target instanceof Element && event.target.classList.contains('ph-chips')) chipEdges(false);
     if (Date.now() - popAt > 400 && !(event.target instanceof Element && event.target.closest('.ph-pop'))) closeTip();
+    if (!(event.target instanceof Element && event.target.closest('.ph-sort-menu'))) closeSort();
   }, true);
 
   // Turning into or out of phone landscape draws the page again in the other layout (not a running game or free
   // play, whose layout is the style sheet's alone), and the song's panel with it.
   function relayout() {
     closeTip();
+    closeSort();
     if (!on()) hideNotice();
     if (!A || ['game', 'free'].includes(A.state.page)) return;
     A.render();

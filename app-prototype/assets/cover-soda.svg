@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Soda candy, geometric record cover</title>
+  <rect width="480" height="480" fill="#f4b860"/>
+  <circle cx="239" cy="207" r="130" fill="#fde9c4"/><clipPath id="c"><circle cx="239" cy="207" r="130"/></clipPath><g clip-path="url(#c)" fill="#f4b860"><rect y="217" width="480" height="6"/><rect y="243" width="480" height="10"/><rect y="269" width="480" height="14"/><rect y="295" width="480" height="18"/></g><path d="M0 330c80-46 160-46 240 0s160 46 240 0v150H0z" fill="#4a2a12"/>
+  <g fill="#4a2a12" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#4a2a12" stroke-width="1"/>
+  <text x="30" y="450" fill="#fde9c4" font-family="Arial,sans-serif" font-size="46" font-weight="700">09</text>
+  <g fill="#fde9c4"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

@@ -911,6 +911,8 @@
   function onBack() {
     if (picker && picker.open) { closePicker(); return; }
     if (dialog && dialog.open) { closePanel(); return; }
+    // The tour over a song's panel (panel-tour.js) goes first; the panel stays.
+    if (window.BeatPanelTour && window.BeatPanelTour.isOpen) { window.BeatPanelTour.close('skip'); return; }
     const pageDialog = $('#dialog');
     if (pageDialog && pageDialog.open) {
       // Back means "stay" for the page's own questions, e.g. "leave this song?".

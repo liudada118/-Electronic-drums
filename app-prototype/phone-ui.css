@@ -4,7 +4,8 @@
   /* ---- 设计尺寸（2026-12-16 第二版）：手机横屏的每一页、排行榜（phone-board.css）和自由演奏（phone-free.css）共用。
      名字不要改；数值可以微调。真机（小米）：页面约 767×362（App 隐藏了状态栏）/ 767×322（状态栏显示时），DPR ≈ 3 ---- */
   :root{
-    --ph-bar:44px;          /* 顶栏高度 */
+    --ph-safe-top:6px;      /* 屏幕最上面空出的一条：曲面屏的边缘会裁掉一点 */
+    --ph-bar:44px;          /* 顶栏高度（不含上面空出的那条） */
     --ph-ctl:32px;          /* 顶栏和工具条里一个控件的高度：乐器开关、搜索、连接鼓、头像、圆形图标按钮 */
     --ph-ctl-sm:28px;       /* 卡片里的小控件：分段开关、标签 */
     --ph-row:52px;          /* 列表的一行 */
@@ -33,7 +34,7 @@
 
   /* ---- 顶栏：44px；里面每个控件 32px 高、上下居中，左右与页面内容同一条边（16px） ----
      中间一段随页面：曲库是搜索，闯关是进度（phone-course.js），排行榜是倒计时和圈子（phone-board.js） */
-  .ph-top{flex:none;height:var(--ph-bar);padding:0 16px;gap:var(--ph-gap);justify-content:flex-start;position:relative;z-index:5;
+  .ph-top{flex:none;box-sizing:content-box;height:var(--ph-bar);padding:var(--ph-safe-top) 16px 0;gap:var(--ph-gap);justify-content:flex-start;position:relative;z-index:5;
     border-bottom:1px solid var(--ph-line);background:linear-gradient(180deg,#0b0a14f0,#0b0a14c2)}
   .ph-top .top-actions{margin-left:auto;flex:none;gap:var(--ph-gap)}
   .ph-top .ph-title{font-size:16px;font-weight:800;letter-spacing:.4px;line-height:1.25;white-space:nowrap}
@@ -41,8 +42,8 @@
   .ph-top .instrument-switch{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;height:var(--ph-ctl);padding:2px;
     border-color:var(--ph-line-hi);background:#ffffff08;box-shadow:inset 0 1px 0 #ffffff0a}
   .ph-top .instrument-switch::after{opacity:.28}
-  .ph-top .instrument-thumb{top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 2);box-shadow:0 2px 10px #ff5e9c3d,inset 0 1px 0 #ffffff4d}
-  .ph-top .instrument-switch[data-active="piano"] .instrument-thumb{transform:translateX(100%);box-shadow:0 2px 10px #57c7ff3d,inset 0 1px 0 #ffffff4d}
+  .ph-top .instrument-thumb{top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 2);transform:translateX(100%);box-shadow:0 2px 10px #ff5e9c3d,inset 0 1px 0 #ffffff4d}
+  .ph-top .instrument-switch[data-active="piano"] .instrument-thumb{transform:none;box-shadow:0 2px 10px #57c7ff3d,inset 0 1px 0 #ffffff4d}
   .ph-top .instrument-option{min-width:0;min-height:0;height:100%;padding:0 12px;gap:5px;font-size:12.5px;letter-spacing:.3px}
   .ph-top .instrument-option .icon{width:14px;height:14px}
   .ph-top .instrument-option::before{content:"";position:absolute;inset:-8px 0}   /* 按钮占满滑轨（28px），触摸区上下再各多 8px */
@@ -52,8 +53,8 @@
   .ph-top[data-from="piano"] .instrument-thumb{animation:ph-thumb-r .26s var(--ease-out,ease-out)}
   .ph-top[data-from] .instrument-option.on{animation:ph-label .26s var(--ease-out,ease-out)}
   .ph-top[data-from]~.page>.ph-lib>.ph-list{animation:ph-rise .24s var(--ease-out,ease-out)}
-  @keyframes ph-thumb-l{from{transform:translateX(0);background:var(--inst-drum)}}
-  @keyframes ph-thumb-r{from{transform:translateX(100%);background:var(--inst-piano)}}
+  @keyframes ph-thumb-l{from{transform:translateX(100%);background:var(--inst-drum)}}   /* 钢琴在左：从右边的鼓滑过来 */
+  @keyframes ph-thumb-r{from{transform:translateX(0);background:var(--inst-piano)}}
   @keyframes ph-label{from{color:var(--muted)}}
   @keyframes ph-rise{from{opacity:.4;transform:translateY(4px)}}
   .ph-top .ph-search.search{flex:0 1 260px;width:auto;min-width:0;height:var(--ph-ctl);min-height:0;padding:0 12px;gap:7px;border-radius:var(--ph-r-ctl);
@@ -111,7 +112,7 @@
   .ph-lib,.ph-panel{--ph-soft:linear-gradient(100deg,#ff6b5740,#ff5e9c36);--ph-soft-line:#ff7f8a80}
   .ph-lib[data-instrument="piano"],.ph-panel.piano{--ph-soft:linear-gradient(100deg,#8b5cf657,#57c7ff38);--ph-soft-line:#a78bfa8c}
   /* 键盘焦点：贴着控件的一圈细线，不会被横向滑动的一行切掉 */
-  :is(.ph-seg,.ph-chips,.ph-segmented) button:focus-visible,:is(.ph-sort,.ph-entry,.ph-link):focus-visible,.ph-sort:focus-within:has(select:focus-visible){outline:1.5px solid #c4b5fdcc;outline-offset:1px}
+  :is(.ph-seg,.ph-chips,.ph-segmented) button:focus-visible,:is(.ph-sort,.ph-entry,.ph-link):focus-visible{outline:1.5px solid #c4b5fdcc;outline-offset:1px}
 
   /* ---- 曲库：一行标签（来源、分类、我的收藏、排序），下面两列歌 ---- */
   .ph-lib{display:flex;flex-direction:column}
@@ -139,10 +140,33 @@
   .ph-chip-count{min-width:16px;height:16px;padding:0 4px;border-radius:var(--ph-r-ctl);background:#ffffff14;color:var(--text);font-size:var(--ph-fs-tag);font-weight:700;line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
   .ph-chips .chip.active .ph-chip-count{background:#ffffff26}
   .ph-tabs-note{flex:1;min-width:0;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ph-sort{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:var(--ph-ctl-sm);padding:0 11px;border-radius:var(--ph-r-ctl);
-    background:#ffffff08;border:1px solid var(--ph-line);color:var(--muted);font-size:12px;white-space:nowrap}
+  .ph-sort{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:var(--ph-ctl-sm);min-height:0;padding:0 11px;border-radius:var(--ph-r-ctl);
+    background:#ffffff08;border:1px solid var(--ph-line);color:var(--muted);font-size:12px;white-space:nowrap;transition:background .16s,border-color .16s,color .16s}
+  .ph-sort::after{content:"";position:absolute;inset:-4px 0}
   .ph-sort .icon{width:14px;height:14px}
-  .ph-sort select{position:absolute;left:0;top:-4px;width:100%;height:calc(100% + 8px);opacity:0;cursor:pointer;font-size:16px}
+  .ph-sort[aria-expanded="true"]{color:#fff;background:var(--ph-soft);border-color:var(--ph-soft-line)}
+  /* 排序菜单：按钮下面一张深色小卡片，三种排序各一行说明，当前的打勾 */
+  .ph-sort-menu{--ph-soft:linear-gradient(100deg,#ff6b5740,#ff5e9c36);--ph-soft-line:#ff7f8a80;
+    position:fixed;z-index:60;width:224px;padding:6px;border-radius:14px;
+    background:#1c1a34f7;border:1px solid var(--ph-line-hi);box-shadow:0 18px 40px #000c,0 0 0 1px #8b5cf61f;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);animation:ph-sort-in .16s cubic-bezier(.2,.8,.3,1)}
+  .ph-sort-menu[hidden]{display:none}
+  @keyframes ph-sort-in{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+  .ph-sort-head{display:flex;align-items:center;gap:6px;padding:5px 8px 7px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.06em}
+  .ph-sort-head .icon{width:13px;height:13px}
+  .ph-sort-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;border-radius:10px;background:none;
+    color:var(--text);text-align:left;transition:background .14s}
+  .ph-sort-menu button+button{margin-top:2px}
+  .ph-sort-menu button:active{background:#ffffff0f}
+  .ph-sort-menu button:focus-visible{outline:1.5px solid #c4b5fdcc;outline-offset:-1px}
+  .ph-sort-menu button[aria-checked="true"]{background:var(--ph-soft);box-shadow:inset 0 0 0 1px var(--ph-soft-line)}
+  .ph-sort-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ph-sort-text b{font-size:13px;font-weight:700}
+  .ph-sort-text small{color:var(--muted);font-size:11px;line-height:1.35}
+  .ph-sort-tick{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ph-line-hi);color:transparent}
+  .ph-sort-tick .icon{width:12px;height:12px;stroke-width:3}
+  .ph-sort-menu button[aria-checked="true"] .ph-sort-tick{border-color:transparent;background:linear-gradient(135deg,#ff6b57,#ff5e9c);color:#fff}
+  @media (prefers-reduced-motion:reduce){.ph-sort-menu{animation:none}}
   .ph-entry{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:var(--ph-ctl-sm);min-height:0;padding:0 11px;border-radius:var(--ph-r-ctl);
     background:linear-gradient(100deg,#8b5cf62e,#57c7ff1f);border:1px solid #a78bfa59;color:#e4dcff;font-size:12px;font-weight:700;white-space:nowrap}
   .ph-entry::after{content:"";position:absolute;inset:-4px 0}

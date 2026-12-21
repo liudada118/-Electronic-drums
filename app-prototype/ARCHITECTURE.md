@@ -4,7 +4,7 @@
 
 ## 1. 项目概述与技术栈
 
-本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖原创短节奏跟练、整曲演奏、闯关课程（五章 25 关，按顺序解锁）、自由演奏及本机记录。公开曲库包含 6 首原创短节奏和 2 首 CC BY 4.0 完整配乐。两首配乐均支持带鼓点提示的跟练和自由跟打。当前除了键盘和触控，也可以接传感器鼓演奏：USB 串口（本机服务或浏览器直连）和蓝牙（FFF0/FFF1 通知）都已接进页面；实机延迟与听感尚未验收。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
+本项目是传感器电子鼓配套 App 的可运行浏览器原型，覆盖原创短节奏跟练、整曲演奏、闯关课程（五章 25 关，按顺序解锁）、自由演奏及本机记录。公开曲库包含 50 首原创短节奏（架子鼓）、50 首钢琴曲和 2 首 CC BY 4.0 完整配乐。两首配乐均支持带鼓点提示的跟练和自由跟打。当前除了键盘和触控，也可以接传感器鼓演奏：USB 串口（本机服务或浏览器直连）和蓝牙（FFF0/FFF1 通知）都已接进页面；实机延迟与听感尚未验收。账号是可选的：登录后收藏、成绩和录音跟随账号，由独立的账号服务提供（见第 3 节「账号」）；不登录时一切照旧。
 
 使用原生 HTML、CSS、JavaScript，无框架、打包步骤或 npm 运行依赖；`serve.py` 使用 Python 标准库提供本机页面与 MP3 字节范围响应。Canvas 2D 绘制谱面，Web Audio 在本机合成声音，`localStorage` 保存少量用户记录。独立的 HIFIVE 本机联调台使用 8766 端口，由开发人员单独访问。原型本身没有数据库；账号和云端的练习记录由独立的账号服务（`../account-service`，本机 8767 端口）提供，只有用户登录之后页面才会访问它。
 
@@ -31,6 +31,7 @@ app-prototype/
 ├── app.js                页面、来源切换、交互、会话和持久化
 ├── audio.js              BeatAudio 鼓声引擎：八个鼓，原声采样与合成
 ├── engine.js             BeatEngine 谱面生成与判定
+├── drum-songs.js         BeatDrumSongs：架子鼓「原创跟练」的 50 首短曲（曲名、风格、速度、小节数、节奏型）
 ├── follow.js             BeatFollow：「跟手」的谱面时钟——谱面停在下一个目标等玩家，没有漏击、不计分
 ├── follow.css            「这一遍怎么跟」开关、等待中的鼓区、跟手结果页的样式
 ├── course-data.js        BeatCourse：闯关课程表（五章 25 关）、后 19 关的谱面、完成与顺序解锁规则
@@ -95,7 +96,7 @@ flowchart LR
 
 ### app.js
 
-`app.js` 定义 6 首原创短节奏（闯关课程表在 `course-data.js`），同时维护曲库筛选、收藏、音量、音色、模拟力度、输入开关及演奏和录制状态。
+`app.js` 读取 `drum-songs.js` 的 50 首原创短节奏（闯关课程表在 `course-data.js`），同时维护曲库筛选、收藏、音量、音色、模拟力度、输入开关及演奏和录制状态。
 
 原创曲库支持搜索和收藏。`state.favorites` 保存收藏的曲目 ID，收藏计数只包括当前列表中的曲目。
 
@@ -117,7 +118,7 @@ flowchart LR
 
 ### 曲库来源
 
-首页与 `?source=curated` 展示 6 首原创短节奏，`?source=full` 展示完整配乐。旧链接 `?source=hifive` 会回到原创曲库。HIFIVE 接口的凭据、额度和返回结果可在独立本机联调台查看。[联调台架构](../hifive-integration/ARCHITECTURE.md)
+首页与 `?source=curated` 展示 50 首原创短节奏，`?source=full` 展示完整配乐。旧链接 `?source=hifive` 会回到原创曲库。HIFIVE 接口的凭据、额度和返回结果可在独立本机联调台查看。[联调台架构](../hifive-integration/ARCHITECTURE.md)
 
 ### full-tracks.js 与完整音乐自由跟打
 
@@ -265,6 +266,8 @@ learn 模式与 start 的区别：不创建演奏会话，不写「已看过」�
 ### engine.js
 
 `BeatEngine.createChart(options)` 根据 BPM、小节数、难度、节奏类型或练习类型生成 `{ notes, duration }`。音符结构为 `{ id, pad, time, velocity }`，时间单位为秒；鼓区取 `kick / snare / hat / tomHi / tomMid / tomLo / crash / ride`（`BeatEngine.PADS`），其他名称（包括四鼓版本的 `tom`）一律丢弃。六首示范短曲在底鼓、军鼓之外各有分工：安静的两种风格（jazz、lofi）用叮叮镲计拍、不用碎音镲，其余用踩镲计拍并在每四小节的第一拍加碎音镲；入门谱里碎音镲顶替那一拍的底鼓，保持一次只敲一个鼓，进阶谱里碎音镲顶替那一拍的计拍镲，保持最多两个鼓同时敲。“加花”练习依次敲军鼓和高、中、低三个通鼓。
+
+另外 22 种节奏型（disco、techno、breakbeat、halftime、boombap、trap、rockers、bossa、habanera、dembow、shuffle、swing、triplet、punk、motown、tribal、linear、gallop、train、chillhop、neosoul、ballad，全部列表见 `BeatEngine.PATTERNS`）在 `engine.js` 的 `GROOVES` 里逐小节写出：入门谱和进阶谱各一到两小节轮换，进阶谱叠加计拍镲（踩镲或叮叮镲），每第四小节以过门收尾，每四小节第一拍是碎音镲（安静的风格用叮叮镲、没有碎音镲）。规则与原来六种相同：入门谱一次只敲一个鼓，进阶谱最多两个鼓同时敲；`tests/drum-songs.test.cjs` 逐一检查。新增或修改短曲后运行 `node tools/export-charts.cjs` 重新导出账号服务的谱面（`node tools/make-covers.cjs` 为还没有封面的短曲画封面）。
 
 `BeatEngine.createLessonChart(steps, options)` 为课程里写好谱面的关卡生成同样结构的谱面：`steps` 是 `[从第一拍起的拍位置, 鼓区, 强弱]`（拍位置可以是三分之一拍，三连音和 Shuffle 用到）（由 `BeatCourse.notesFor(关卡, 难度, 小节数)` 展开），按 `options.bpm` 换成秒，超出 `bars` 小节、鼓区不认识或重复的提示丢弃。第 1 章的六关仍由 `createChart` 按 lesson id 生成。
 
@@ -530,4 +533,8 @@ node tests/e2e/account.cjs             # 14 项：注册、登录、记录跟随
 | 2026-12-09 | 功能调整 | 演奏设置弹窗（架子鼓与钢琴）精简：去掉「演奏速度」（一律原速开始，`result-slow` 仍可降速）；「这一遍怎么跟」改为两张并排卡片，各写怎么跟和留下什么（`followFieldHTML()`，钢琴弹窗同样使用，手机上上下排列）；排行榜从弹窗中部的前三名加筛选（本周/总榜、难度、速度）改为封面右边的第一名小卡片，下面写我的名次，手机上排到封面下方（`itemBoardHTML()`，去掉 `itemBoardControls()` 与 `dialogBoardPeriod`）；标题由「找到舒服的速度」改为「选一种舒服的跟法」。样式在 `styles.css` 末尾与 `follow.css`，删去只服务旧榜单的样式。`tests/e2e/follow-mode.cjs`、`full-songs.cjs`、`play-guide.cjs` 随之改为读卡片文字、按原速开局 |
 | 2026-12-09 | 功能调整 | 跟手改为主打的跟法：两张卡片里跟手排第一、带「新手推荐」、未选中时也有薄荷底色，跟拍写「练熟了再来」；默认选跟手，选择记在本机（`beatlab-follow-mode`，`readFollowMode()` / `setFollowMode()`，点卡片或以某种跟法开局都会记，回放作品不记）。钢琴弹窗同样去掉「演奏速度」，标题同为「选一种舒服的跟法」。删除 NEW 标记与 `beatlab-follow-tried`。`tests/e2e/lib.cjs` 的页面默认以跟拍开局（`followMode`），`follow-mode.cjs` 传 `null` 从真正的第一次访问查默认 |
 | 2026-12-17 | 功能调整 | 鼓的击打识别换成 HITLAB 的算法：新增 `hitlab-algorithm.js`（原样），`drum-sensor.js` 的 `createDetector` 改为调用它（新增 `stepsFor`、`createFrameClock`、`HITLAB_FULL`、`KEY_QUIET_MS`，去掉串扰），击打的 `time` 改为起点那一帧的时刻；连击间隔默认 55 改 30 毫秒、面板范围改 20–150，旧存的值不再读取（`retriggerVersion: 2`）；鼓区横条不再画门槛线。`index.html`、`drum-3d-demo.html`、`drum-3d-rhythm.html` 加载新文件，`tools/build-web.cjs` 收入它；`tests/drum-sensor.test.cjs` 改写鼓的部分 |
-| 2026-12-18 | 功能调整 | 只用原速：`boardSpeeds`/`songSpeeds` 只有 1，结算页去掉降速再练，排行榜（`leaderboard.js`）只有一档时不画速度筛选；演奏页头部加音量滑条和「关闭音乐」（`setMusic`，存 `beatlab-music`，整曲音乐静音、`audio.setAccompaniment(false)` 静掉伴奏，鼓声琴声和节拍器照常）；`audio.js` 钢琴和伴奏和弦降到一半（`PIANO_LEVEL`，同一音量下与鼓声响度相当）；手机横屏闯关：点章节在路线图上就地展开这一章的关卡（`phone-course.js` 的 `toggleChapter` 动画），架子鼓和钢琴各记各的展开章节；我的 → 使用指导直接选架子鼓或钢琴；手机上点歌未登录时弹出与电脑相同的「游客继续 / 去登录」；去掉点按时的蓝色高亮和文字选中；演奏指导（`guide.js`、`piano-guide.js`、`guide.css`）第 1、3 步垫子图和 3D 鼓/琴分开摆放（横屏和宽屏一左一右，竖屏一上一下，`kitBox`/`fitKit` 把整套鼓框进垫子旁的空位）；手机横屏第 2 步也留着缩小变淡的垫子，鼓在左边，标签用短名（`LAND_SIDE` 中通标签放右边）；手机横屏钢琴与垫子多留 44px，键盘右端不再被垫子盖住；手机竖屏演奏页头部换成两行 |
+| 2026-12-18 | 功能调整 | 只用原速：`boardSpeeds`/`songSpeeds` 只有 1，结算页去掉降速再练，排行榜（`leaderboard.js`）只有一档时不画速度筛选；演奏页头部加音量滑条和「关闭音乐」（`setMusic`，存 `beatlab-music`，整曲音乐静音、`audio.setAccompaniment(false)` 静掉伴奏，鼓声琴声和节拍器照常）；`audio.js` 钢琴和伴奏和弦降到一半（`PIANO_LEVEL`，同一音量下与鼓声响度相当）；手机横屏闯关：点章节在路线图上就地展开这一章的关卡（`phone-course.js` 的 `toggleChapter` 动画），架子鼓和钢琴各记各的展开章节；我的 → 使用指导直接选架子鼓或钢琴；手机上点歌未登录时弹出与电脑相同的「游客继续 / 去登录」；去掉点按时的蓝色高亮和文字选中；演奏指导（`guide.js`、`piano-guide.js`、`guide.css`）第 1、3 步垫子图和 3D 鼓/琴分开摆放（横屏和宽屏一左一右，竖屏一上一下，`kitBox`/`fitKit` 把整套鼓框进垫子旁的空位）；手机横屏第 2 步也留着缩小变淡的垫子，鼓在左边，标签用短名（`LAND_SIDE` 中通标签放右边）；手机横屏钢琴与垫子多留 44px，键盘右端不再被垫子盖住；手机横屏曲库的「排序」不再用系统下拉框（安卓上是白底列表），改成按钮下方的深色菜单（`phone-ui.js` 的 `openSort`/`pickSort`，三种排序各带一行说明，当前项打勾，点外面、返回键、滚动都会收起）；手机横屏屏幕最上面多空 6px（`--ph-safe-top`，曲面屏边缘会裁掉一点：顶栏、演奏页、结算页、自由演奏、演奏指导都往下让）；左侧导航栏加宽到 72px，图标 20px、字 11.5px，五栏之间留空（间距随屏高，最矮 322px 也整列放下）；手机竖屏演奏页头部换成两行 |
+| 2026-12-21 | 新增功能 | 钢琴排在前面：曲库/闯关左上角的乐器开关、自由演奏的「琴 · 鼓」和「今天想弹什么？」都是钢琴在左，第一次打开默认钢琴（`readInstrument`，选过一次就记住）；歌曲面板（鼓和钢琴、手机和电脑）没有圈子时都推荐加入「矩侨工业」，游客显示「登录加入」，登录后回到这首歌；第一次打开歌曲面板有新手引导（新增 `panel-tour.js` / `panel-tour.css`，`window.BeatPanelTour.start`）：其余地方变暗变模糊，亮圈依次圈住推荐圈子、跟手、跟拍，跟手跟拍各带一段小动画图例，1/3 → 3/3 点「下一步」，看过记在 `beatlab-panel-tour-seen-1`，安卓返回键先关引导；页面「使用指导」不再算作弹过，鼓和琴各自第一次点「开始演奏」仍先进鼓位引导/琴键引导 |
+| 2026-12-21 | 新增功能 | 曲库扩充：架子鼓「原创跟练」从 6 首增加到 50 首，曲目表移到新文件 `drum-songs.js`（`app.js` 和 `tools/export-charts.cjs` 共用），`engine.js` 新增 22 种逐小节写出的节奏型（`GROOVES`、`PATTERNS`），`tools/make-covers.cjs` 画出 44 张新封面，账号服务谱面重新导出（原有 76 个谱面校验值不变）；钢琴曲目从 6 首增加到 50 首（`piano.js`，公版旋律与原创练习曲）。新增 `tests/drum-songs.test.cjs` |
+| 2026-12-21 | 功能调整 | 鼓位引导/琴键引导第 2 步「拆开看看」放慢：每块飞 1.6 秒、一块接一块相隔 110ms（原来 1 秒、55ms），返回第 2 步也放慢；两个引导的飞行和镜头移动改用自己的时钟（`clock`/`tickClock`，每帧最多走 40ms），3D 还在加载、卡一下时不再一帧跳到终点（以前偶尔像琴键砸到琴上） |
+| 2026-12-21 | 功能调整 | 排行榜：钢琴曲也上榜（`app.js` 的 `boardItems`/`boardId` 加入钢琴曲，每项带 `instrument`；`tools/export-charts.cjs` 导出钢琴谱面，共 640 个；账号服务 `validation.py` 的击打可以是琴键 `do … doHi`）。选歌改为「架子鼓 / 钢琴」开关加一个折叠按钮（`leaderboard.js` 的 `instrumentsHTML`、`songsHTML`），展开后是搜索框和这一面的歌曲网格，搜索在原地过滤、回车选第一首、Esc 或点外面收起；手机横屏的选歌面板（`phone-board.js`）头部也加了开关和搜索。新增 `tests/piano-songs.test.cjs` |

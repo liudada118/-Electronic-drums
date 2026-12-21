@@ -17,6 +17,159 @@
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   }
 
+  // More original grooves for the short songs (drum-songs.js), written out one bar at a time as
+  // [positionInBeats, pad, velocity?]. easy / normal: one bar, or several that take turns.
+  // time: the cymbal 进阶 keeps time with on top of its figure (TIME below; none when left out).
+  // fill: the end of every fourth bar; the figure and the time-keeping stop at `from`.
+  // Every four-bar phrase opens on the crash (进阶 from the first bar, 基础 from the fifth, where the
+  // crash takes the place of whatever was on that beat) except in the soft styles, which keep time on
+  // the ride and have no crash. Neither difficulty ever asks for more than two pads at once, and 基础
+  // for more than one.
+  var K = 'kick', S = 'snare', H = 'hat', T1 = 'tomHi', T2 = 'tomMid', T3 = 'tomLo', R = 'ride';
+  function every(start, step) {
+    var list = [];
+    for (var i = 0; start + i * step < 4 - 1e-6; i += 1) list.push(start + i * step);
+    return list;
+  }
+  var TIME = {
+    quarters: every(0, 1), offbeats: every(0.5, 1), eighths: every(0, 0.5), sixteenths: every(0, 0.25),
+    triplets: every(0, 1 / 3), shuffle: [0, 2 / 3, 1, 5 / 3, 2, 8 / 3, 3, 11 / 3], swing: [0, 1, 5 / 3, 2, 3, 11 / 3]
+  };
+  var GROOVES = {
+    disco: { time: 'offbeats',
+      easy: [[[0, K], [1, S], [2, K], [2.5, H], [3, S]]],
+      normal: [[[0, K], [1, K], [1, S], [2, K], [3, K], [3, S]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, T1], [3.5, T2]] } },
+    techno: { time: 'offbeats',
+      easy: [[[0, K], [1, K], [2, K], [2.5, H], [3, K]]],
+      normal: [[[0, K], [1, K], [2, K], [3, K], [3.5, S, 0.5]], [[0, K], [1, K], [1, S], [2, K], [3, K], [3, S]]],
+      fill: { from: 2, easy: [[2, S], [3, T2]], normal: [[2, S], [2.5, S], [3, T2], [3.5, T3]] } },
+    breakbeat: { time: 'eighths',
+      easy: [[[0, K], [1, S], [2.5, K], [3, S]]],
+      normal: [[[0, K], [1, S], [2.5, K], [3, S]], [[0, K], [0.5, K], [1, S], [2.5, K], [3, S], [3.5, S, 0.5]]],
+      fill: { from: 2, easy: [[2, S], [3, T1]], normal: [[2, S], [2.5, T1], [3, T2], [3.5, T3]] } },
+    halftime: { time: 'eighths',
+      easy: [[[0, K], [1.5, K], [2, S]]],
+      normal: [[[0, K], [1.5, K], [2, S]], [[0, K], [1.5, K], [2, S], [3.5, K]]],
+      fill: { from: 3, easy: [[3, T3]], normal: [[3, T2], [3.5, T3]] } },
+    boombap: { time: 'eighths',
+      easy: [[[0, K], [1, S], [1.5, K], [3, S]]],
+      normal: [[[0, K], [1, S], [1.5, K], [2, K], [3, S]], [[0, K], [0.5, K], [1, S], [2.5, K], [3, S]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, S], [3.5, T2]] } },
+    trap: { time: 'sixteenths',
+      easy: [[[0, K], [1, H], [1.5, K], [2, S], [3, H]]],
+      normal: [[[0, K], [1.5, K], [2, S], [2.75, K]], [[0, K], [0.75, K], [2, S], [3.25, K], [3.5, K]]],
+      fill: { from: 3, easy: [[3, S], [3.5, S]], normal: [[3, S], [3.25, S], [3.5, T1], [3.75, T2]] } },
+    rockers: { time: 'offbeats',
+      easy: [[[0, K], [1, K], [2, S], [3, K]]],
+      normal: [[[0, K], [1, K], [2, K], [2, S], [3, K]], [[0, K], [1, K], [2, K], [2, S], [3, K], [3, T1, 0.6]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, T1], [3.5, T3]] } },
+    bossa: { soft: true, time: 'eighths',
+      easy: [[[0, K], [1.5, K], [2, K], [3, S]]],
+      normal: [[[0, K], [1, S], [1.5, K], [2, K], [3, S], [3.5, K]], [[0, K], [1.5, K], [2, K], [2.5, S], [3.5, K]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, T2], [3.5, T3]] } },
+    habanera: { time: 'quarters',
+      easy: [[[0, K], [1.5, S], [2, K], [3, S]]],
+      normal: [[[0, K], [0.75, K], [1.5, S], [2, K], [3, S], [3.5, K]]],
+      fill: { from: 2, easy: [[2, K], [3, T2]], normal: [[2, T1], [2.5, T1], [3, T2], [3.5, T3]] } },
+    dembow: { time: 'quarters',
+      easy: [[[0, K], [1.5, S], [2, K], [3.5, S]]],
+      normal: [[[0, K], [0.75, S], [1, K], [1.5, S], [2, K], [2.75, S], [3, K], [3.5, S]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, T1], [3.5, T2]] } },
+    shuffle: { time: 'shuffle',
+      easy: [[[0, K], [1, S], [2, K], [2 + 2 / 3, K], [3, S]]],
+      normal: [[[0, K], [1, S], [2, K], [2 + 2 / 3, K], [3, S]], [[0, K], [2 / 3, K], [1, S], [2, K], [3, S], [3 + 2 / 3, S, 0.5]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, T1], [3 + 1 / 3, T2], [3 + 2 / 3, T3]] } },
+    swing: { soft: true, time: 'swing',
+      easy: [[[0, K], [1, R], [2, K], [3, S]]],
+      normal: [[[0, K], [1 + 2 / 3, S, 0.5], [2, K], [3 + 2 / 3, S, 0.5]], [[0, K], [2, K], [2 + 2 / 3, S, 0.6], [3, K]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, S], [3 + 1 / 3, T2], [3 + 2 / 3, T3]] } },
+    triplet: { time: 'triplets',
+      easy: [[[0, K], [1, S], [2, K], [3, S], [3 + 2 / 3, H]]],
+      normal: [[[0, K], [1, S], [2, K], [2 + 2 / 3, K], [3, S]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, T1], [3 + 1 / 3, T1], [3 + 2 / 3, T2]] } },
+    punk: { time: 'quarters',
+      easy: [[[0, K], [1, S], [2, K], [3, S]]],
+      normal: [[[0, K], [0.5, S], [1, K], [1.5, S], [2, K], [2.5, S], [3, K], [3.5, S]]],
+      fill: { from: 2, easy: [[2, S], [3, T3]], normal: [[2, S], [2.5, S], [3, T2], [3.5, T3]] } },
+    motown: { time: 'offbeats',
+      easy: [[[0, K], [1, S], [1.5, K], [2, S], [3, S]]],
+      normal: [[[0, K], [0, S, 0.6], [1, S], [1.5, K], [2, K], [2, S, 0.6], [3, S], [3.5, K]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, T1], [3.5, T2]] } },
+    tribal: {
+      easy: [[[0, K], [1, T3], [2, K], [3, T2]]],
+      normal: [[[0, K], [0.5, T3], [1, S], [1.5, T3], [2, K], [2.5, T2], [3, S], [3.5, T2]],
+        [[0, K], [0.5, T3], [1, S], [1.5, T3], [2, K], [2.5, K], [3, T1], [3.5, T2]]],
+      fill: { from: 2, easy: [[2, T1], [3, T3]], normal: [[2, T1], [2.5, T1], [3, T2], [3.5, T3]] } },
+    linear: {
+      easy: [[[0, K], [0.5, H], [1, S], [2, K], [2.5, H], [3, S]]],
+      normal: [[[0, K], [0.5, H], [0.75, K], [1, S], [1.5, H], [2, H], [2.5, K], [3, S], [3.5, H]],
+        [[0, K], [0.5, H], [1, S], [1.5, K], [2, H], [2.5, K], [3, S], [3.5, H], [3.75, S, 0.35]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, S], [3.25, T1], [3.5, T2], [3.75, T3]] } },
+    gallop: { time: 'quarters',
+      easy: [[[0, K], [0.5, K], [1, S], [2, K], [2.5, K], [3, S]]],
+      normal: [[[0, K], [0.5, K], [0.75, K], [1, S], [2, K], [2.5, K], [2.75, K], [3, S]]],
+      fill: { from: 2, easy: [[2, T1], [3, T3]], normal: [[2, T1], [2.5, T2], [3, T3], [3.5, T3]] } },
+    train: {
+      easy: [[[0, K], [1, S], [1.5, S], [2, K], [3, S], [3.5, S]]],
+      normal: [[[0, K], [0, S, 0.4], [0.5, S, 0.4], [1, S, 0.8], [1.5, S, 0.4], [2, K], [2, S, 0.4], [2.5, S, 0.4], [3, S, 0.8], [3.5, S, 0.4]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, T1], [3.5, T3]] } },
+    chillhop: { soft: true, time: 'quarters',
+      easy: [[[0, K], [1, S], [1.5, K], [2.5, K], [3, S]]],
+      normal: [[[0, K], [1, S], [1.5, K], [2.5, K], [3, S], [3.75, S, 0.35]], [[0, K], [0.5, K], [1, S], [2.5, K], [3, S]]],
+      fill: { from: 3, easy: [[3, T2]], normal: [[3, T2], [3.5, T3]] } },
+    neosoul: { time: 'eighths',
+      easy: [[[0, K], [1, S], [2, K], [2.5, K], [3, S]]],
+      normal: [[[0, K], [0.75, S, 0.35], [1, S], [1.5, K], [2.5, K], [3, S], [3.25, S, 0.35]],
+        [[0, K], [1, S], [1.75, S, 0.35], [2, K], [2.5, K], [3, S]]],
+      fill: { from: 3, easy: [[3, T1]], normal: [[3, S], [3.25, S, 0.4], [3.5, T1], [3.75, T2]] } },
+    ballad: { time: 'eighths',
+      easy: [[[0, K], [1, S], [2.5, K], [3, S]]],
+      normal: [[[0, K], [1, S], [2.5, K], [3, S]], [[0, K], [1, S], [1.5, K], [2, K], [3, S]]],
+      fill: { from: 2, easy: [[2, T1], [3, T3]], normal: [[2, T1], [2.5, T1], [3, T2], [3.5, T3]] } }
+  };
+  // The patterns createChart knows: the six it builds in code, then the written-out grooves.
+  var PATTERNS = ['pop', 'electro', 'funk', 'lofi', 'rock', 'jazz'].concat(Object.keys(GROOVES));
+
+  function grooveChart(groove, bars, beat, normal) {
+    var notes = [];
+    var occupied = new Set();
+    var cymbal = groove.soft ? 'ride' : 'hat';
+    function add(pad, position, velocity) {
+      var time = Math.round(position * beat * 1e6) / 1e6;
+      var key = pad + ':' + time;
+      if (occupied.has(key)) return;
+      occupied.add(key);
+      notes.push({ pad: pad, time: time, velocity: velocity });
+    }
+    function strength(step) {
+      if (step[2] != null) return step[2];
+      var onBeat = Math.abs(step[0] - Math.round(step[0])) < 1e-6;
+      if (step[1] === 'hat' || step[1] === 'ride') return onBeat ? 0.5 : 0.42;
+      return step[0] < 1e-6 ? 0.9 : onBeat ? 0.75 : 0.62;
+    }
+    var bodies = normal ? groove.normal : groove.easy;
+    for (var bar = 0; bar < bars; bar += 1) {
+      var fill = bar % 4 === 3 && groove.fill ? groove.fill : null;
+      var until = fill ? fill.from - 1e-6 : 4;
+      var steps = bodies[bar % bodies.length].filter(function (step) { return step[0] < until; });
+      if (normal && groove.time) {
+        TIME[groove.time].forEach(function (at) { if (at < until) steps.push([at, cymbal]); });
+      }
+      if (fill) steps = steps.concat(normal ? fill.normal : fill.easy);
+      if (bar % 4 === 0 && !groove.soft && (normal || bar > 0)) {
+        steps = steps.filter(function (step) { return step[0] > 1e-6 || (normal && step[1] === 'kick'); });
+        steps.push([0, 'crash', 0.85]);
+      }
+      steps.forEach(function (step) { add(step[1], bar * 4 + step[0], strength(step)); });
+    }
+    notes.sort(function (a, b) {
+      return a.time - b.time || PADS.indexOf(a.pad) - PADS.indexOf(b.pad);
+    });
+    notes.forEach(function (note, index) { note.id = 'n' + index; });
+    return { notes: notes, duration: bars * 4 * beat };
+  }
+
   // These short patterns are original demonstration material, not song transcriptions.
   function createChart(options) {
     options = options || {};
@@ -26,6 +179,7 @@
     var pattern = options.pattern || 'pop';
     var lesson = options.lesson;
     var beat = 60 / bpm;
+    if (!lesson && Object.prototype.hasOwnProperty.call(GROOVES, pattern)) return grooveChart(GROOVES[pattern], bars, beat, normal);
     var notes = [];
     var occupied = new Set();
     // The quieter styles keep time on the ride and have no crash; the others use the hi-hat.
@@ -393,7 +547,7 @@
   }
 
   return {
-    PADS: PADS.slice(), createChart: createChart, createLessonChart: createLessonChart, createSongChart: createSongChart, createJudge: createJudge,
+    PADS: PADS.slice(), PATTERNS: PATTERNS.slice(), createChart: createChart, createLessonChart: createLessonChart, createSongChart: createSongChart, createJudge: createJudge,
     beatTime: beatTime, beatIndex: beatIndex, startsBar: startsBar
   };
 });

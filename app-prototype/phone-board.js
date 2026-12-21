@@ -55,6 +55,7 @@
     // presses the 关闭 of any open dialog), and its buttons carry the data-lb-* of the buttons they stand for:
     // leaderboard.js changes the board as it does on a computer.
     const PICKS = { songs: '选择歌曲', scopes: '选择榜单' };
+    const FINDS = { songs: '搜索歌曲名', scopes: '搜索圈子名' };
     let pick = null;   // { el, name }
     function closePicker() {
       if (!pick || !pick.el.isConnected || !pick.el.open) { pick = null; return false; }
@@ -75,7 +76,7 @@
     }
     // 全站榜 and every circle, then 加入 / 新建圈子 (and 重新加载 when the circles could not be read).
     function scopeOptions(region) {
-      return [...region.querySelectorAll('button')].map((b) => {
+      return [...region.querySelectorAll('.lb-chip')].map((b) => {
         const chosen = b.classList.contains('active'), extra = b.matches('.lb-chip-add, .lb-chip-retry');
         const marks = [...b.attributes].filter((a) => a.name.startsWith('data-lb-')).map((a) => ` ${a.name}="${esc(a.value)}"`).join('');
         const svg = b.querySelector('svg'), name = b.querySelector('span'), small = b.querySelector('small');
@@ -83,8 +84,40 @@
           + `<span>${esc((name || b).textContent.trim())}</span>${small && !extra ? `<small>${esc(small.textContent.trim())}</small>` : ''}</button>`;
       }).join('');
     }
+    // 架子鼓 / 钢琴 in the song picker: copies of leaderboard.js's own switch, whose presses it answers.
+    function sidesHTML(region) {
+      const sides = [...region.querySelectorAll('[data-lb-instrument]')];
+      if (sides.length < 2) return '';
+      return `<div class="ph-lb-pick-seg" role="group" aria-label="选择乐器">${sides.map((b) => {
+        const on = b.classList.contains('on');
+        return `<button type="button" class="${on ? 'on' : ''}" data-lb-instrument="${esc(b.dataset.lbInstrument)}" aria-pressed="${on}">${esc(b.textContent.trim())}</button>`;
+      }).join('')}</div>`;
+    }
+    // The search keeps to the songs (or boards) whose name holds what was typed; nothing found says so. 加入 / 新建圈子
+    // and 重新加载 are always there.
+    function filterOptions(el) {
+      const field = el.querySelector('.ph-lb-pick-search input'), grid = el.querySelector('.ph-lb-pick-grid');
+      if (!field || !grid) return;
+      const query = field.value.trim().toLowerCase();
+      let shown = 0;
+      grid.querySelectorAll('.ph-lb-opt:not(.extra)').forEach((b) => { const hit = !query || b.textContent.toLowerCase().includes(query); b.hidden = !hit; if (hit) shown += 1; });
+      let none = grid.querySelector('.ph-lb-pick-none');
+      if (!none) { none = document.createElement('p'); none.className = 'ph-lb-pick-none'; grid.appendChild(none); }
+      none.hidden = shown > 0;
+      none.textContent = `没有找到「${field.value.trim()}」`;
+    }
+    // After 架子鼓 / 钢琴: the side that is on now, and its songs (leaderboard.js has drawn them into the strip).
+    function refreshSongs(el, region) {
+      if (!el.isConnected || !region.isConnected) return;
+      const seg = el.querySelector('.ph-lb-pick-seg'), grid = el.querySelector('.ph-lb-pick-grid');
+      if (seg) seg.outerHTML = sidesHTML(region);
+      if (grid) { grid.innerHTML = songOptions(region); grid.scrollTop = 0; }
+      filterOptions(el);
+      const on = el.querySelector('.ph-lb-pick-seg .on');
+      if (on) on.focus({ preventScroll: true });
+    }
     // The pill of a strip: its chosen button, else (a board not among them yet) the first one.
-    const pillOf = (strip) => (strip ? strip.querySelector('.active') || strip.querySelector('button') : null);
+    const pillOf = (strip) => (strip ? strip.querySelector('.lb-song.active, .lb-chip.active') || strip.querySelector('.lb-song, .lb-chip') : null);
     function openPicker(name, trigger) {
       const board = trigger.closest('.lb-board'), region = board && board.querySelector(`[data-lb-region="${name}"]`);
       const open = pick && pick.el.isConnected && pick.el.open ? pick.name : '';
@@ -94,11 +127,29 @@
       el.className = 'ph-lb-pick';
       el.id = `ph-lb-pick-${name}`;
       el.setAttribute('aria-label', PICKS[name]);
-      el.innerHTML = `<div class="ph-lb-pick-head"><strong>${PICKS[name]}</strong><button type="button" class="ph-lb-pick-x" aria-label="关闭">${icon('close')}</button></div>`
-        + `<div class="ph-lb-pick-grid${name === 'scopes' ? ' scopes' : ''}">${name === 'songs' ? songOptions(region) : scopeOptions(region)}</div>`;
+      const songs = name === 'songs';
+      el.innerHTML = `<div class="ph-lb-pick-head"><strong>${PICKS[name]}</strong>${songs ? sidesHTML(region) : ''}<label class="ph-lb-pick-search">${icon('search')}<input type="search" placeholder="${FINDS[name]}" aria-label="${FINDS[name]}" autocomplete="off" enterkeyhint="search"></label>`
+        + `<button type="button" class="ph-lb-pick-x" aria-label="关闭">${icon('close')}</button></div>`
+        + `<div class="ph-lb-pick-grid${name === 'scopes' ? ' scopes' : ''}">${songs ? songOptions(region) : scopeOptions(region)}</div>`;
+      filterOptions(el);
       // Any button closes it; the press goes on to leaderboard.js (the dialog stays in the page until it has closed).
-      el.addEventListener('click', (event) => { if (event.target.closest('button')) el.close(); });
-      el.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); el.close(); } });
+      // 架子鼓 / 钢琴 does not: leaderboard.js draws the other side's songs, and the picker shows them in its place.
+      el.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.dataset.lbInstrument) { setTimeout(() => refreshSongs(el, region), 0); return; }
+        el.close();
+      });
+      el.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); el.close(); return; }
+        // Enter in the search field takes the first song that matches.
+        if (event.key === 'Enter' && event.target.matches('.ph-lb-pick-search input') && !event.isComposing) {
+          event.preventDefault();
+          const first = [...el.querySelectorAll('.ph-lb-opt:not(.extra)')].find((b) => !b.hidden);
+          if (first) first.click();
+        }
+      });
+      el.addEventListener('input', (event) => { if (event.target.matches('.ph-lb-pick-search input')) filterOptions(el); });
       // The scope picker is as tall as its few rows: the board stays in sight under it, dimmed (phone-board.css), and is
       // out of reach and out of the reading order until the picker closes. The song picker covers the board.
       const under = name === 'scopes' ? board.querySelector('[data-lb-region="board"]') : null;

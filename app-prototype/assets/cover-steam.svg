@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Steam engine, geometric record cover</title>
+  <rect width="480" height="480" fill="#e58f8f"/>
+  <circle cx="315" cy="210" r="140" fill="#4d1c1c"/><path d="M335 90L255 230h60l-40 140 120-170h-64l44-110z" fill="#fbe0d6"/><circle cx="315" cy="210" r="170" fill="none" stroke="#4d1c1c" stroke-width="3"/>
+  <g fill="#4d1c1c" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#4d1c1c" stroke-width="1"/>
+  <text x="30" y="450" fill="#4d1c1c" font-family="Arial,sans-serif" font-size="46" font-weight="700">31</text>
+  <g fill="#4d1c1c"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

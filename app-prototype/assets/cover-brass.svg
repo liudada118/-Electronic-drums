@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Brass corner, geometric record cover</title>
+  <rect width="480" height="480" fill="#85d6c3"/>
+  <circle cx="360" cy="140" r="70" fill="#e6efd6"/><rect x="40" y="140" width="68" height="240" rx="40" fill="#123f36"/><rect x="120" y="140" width="68" height="240" rx="40" fill="#347965"/><rect x="200" y="145" width="68" height="235" rx="40" fill="#123f36"/><rect x="280" y="146" width="68" height="234" rx="40" fill="#347965"/><rect x="360" y="129" width="68" height="251" rx="40" fill="#123f36"/><path d="M0 380h480" stroke="#123f36" stroke-width="4"/>
+  <g fill="#123f36" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#123f36" stroke-width="1"/>
+  <text x="30" y="450" fill="#123f36" font-family="Arial,sans-serif" font-size="46" font-weight="700">22</text>
+  <g fill="#123f36"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

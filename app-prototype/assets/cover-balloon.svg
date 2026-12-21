@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Balloon party, geometric record cover</title>
+  <rect width="480" height="480" fill="#a8d98a"/>
+  <circle cx="257" cy="204" r="130" fill="#effadf"/><clipPath id="c"><circle cx="257" cy="204" r="130"/></clipPath><g clip-path="url(#c)" fill="#a8d98a"><rect y="214" width="480" height="6"/><rect y="240" width="480" height="10"/><rect y="266" width="480" height="14"/><rect y="292" width="480" height="18"/></g><path d="M0 330c80-46 160-46 240 0s160 46 240 0v150H0z" fill="#23401b"/>
+  <g fill="#23401b" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#23401b" stroke-width="1"/>
+  <text x="30" y="450" fill="#effadf" font-family="Arial,sans-serif" font-size="46" font-weight="700">12</text>
+  <g fill="#effadf"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

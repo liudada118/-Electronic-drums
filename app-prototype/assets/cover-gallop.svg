@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Prairie gallop, geometric record cover</title>
+  <rect width="480" height="480" fill="#ff805b"/>
+  <circle cx="252" cy="210" r="140" fill="#70352e"/><path d="M272 90L192 230h60l-40 140 120-170h-64l44-110z" fill="#f7d578"/><circle cx="252" cy="210" r="170" fill="none" stroke="#70352e" stroke-width="3"/>
+  <g fill="#70352e" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#70352e" stroke-width="1"/>
+  <text x="30" y="450" fill="#70352e" font-family="Arial,sans-serif" font-size="46" font-weight="700">30</text>
+  <g fill="#70352e"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

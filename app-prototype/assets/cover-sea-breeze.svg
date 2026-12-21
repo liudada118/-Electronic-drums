@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Sea breeze, geometric record cover</title>
+  <rect width="480" height="480" fill="#d7a6ef"/>
+  <circle cx="205" cy="191" r="130" fill="#f6e6fd"/><clipPath id="c"><circle cx="205" cy="191" r="130"/></clipPath><g clip-path="url(#c)" fill="#d7a6ef"><rect y="201" width="480" height="6"/><rect y="227" width="480" height="10"/><rect y="253" width="480" height="14"/><rect y="279" width="480" height="18"/></g><path d="M0 330c80-46 160-46 240 0s160 46 240 0v150H0z" fill="#3b1a4d"/>
+  <g fill="#3b1a4d" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#3b1a4d" stroke-width="1"/>
+  <text x="30" y="450" fill="#f6e6fd" font-family="Arial,sans-serif" font-size="46" font-weight="700">11</text>
+  <g fill="#f6e6fd"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

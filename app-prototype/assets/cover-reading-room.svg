@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Quiet reading room, geometric record cover</title>
+  <rect width="480" height="480" fill="#d7a6ef"/>
+  <circle cx="315" cy="160" r="96" fill="#f6e6fd"/><path d="M0 229c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#3b1a4d" stroke-width="6"/><path d="M0 263c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#3b1a4d" stroke-width="4"/><path d="M0 291c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#3b1a4d" stroke-width="3"/><path d="M0 315c60-30 120-30 180 0s120 30 180 0 90-24 120-12" fill="none" stroke="#3b1a4d" stroke-width="2"/><rect y="339" width="480" height="31" fill="#3b1a4d" opacity=".9"/>
+  <g fill="#3b1a4d" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#3b1a4d" stroke-width="1"/>
+  <text x="30" y="450" fill="#3b1a4d" font-family="Arial,sans-serif" font-size="46" font-weight="700">25</text>
+  <g fill="#3b1a4d"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

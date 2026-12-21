@@ -466,7 +466,7 @@ async function onTime(page, pad) {
         });
         // step 2: every key cap lands on its own key, left to right, each with its name and key under it
         await press(page, next, touch);
-        await sleep(2400);
+        await sleep(3400);   // eight caps, 110 ms apart, 1.6 s each (piano-guide.js)
         const caps = await page.evaluate(() => {
           const stage = document.querySelector('#piano-guide .pgk-stage').getBoundingClientRect();
           const tops = BeatPianoKit.tops();

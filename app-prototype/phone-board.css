@@ -68,6 +68,12 @@
   .ph-shell .lb-board>.lb-controls{grid-column:4;grid-row:1;display:flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;min-width:0}
   .ph-shell .lb-controls>[data-lb-region]{display:contents}
   /* 歌和榜：只摆出选中的那一个，一枚带 ▾ 的小胶囊；点开是选择面板（phone-board.js） */
+  /* leaderboard.js 在电脑上的折叠按钮、架子鼓 / 钢琴开关和搜索不画在这里：开关和搜索在选歌、选榜面板里（phone-board.js），
+     这一行只要选中的那首歌（.lb-song）和那个榜（.lb-chip），它们外面两层包装不占位置 */
+  .ph-shell .lb-songs>.lb-instruments,.ph-shell .lb-board .lb-fold,.ph-shell .lb-board .lb-fold-tools,.ph-shell .lb-board .lb-fold-none{display:none}
+  .ph-shell .lb-board .lb-fold-panel,.ph-shell .lb-songs .lb-song-list,.ph-shell .lb-scopes .lb-scope-list{display:contents}
+  .ph-shell .lb-songs .lb-song img{display:none}
+  .ph-shell .lb-songs .lb-song span{display:inline}
   .ph-shell .lb-songs .lb-song:not(.active),.ph-shell .lb-scopes .lb-chip:not(.active){display:none}
   .ph-shell .lb-songs:not(:has(.active)) .lb-song:first-child,.ph-shell .lb-scopes:not(:has(.active)) .lb-chip:first-child{display:inline-flex}
   .ph-shell .lb-songs .lb-song,.ph-shell .lb-scopes .lb-chip{position:relative;flex:0 1 auto;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;
@@ -202,7 +208,22 @@
   .ph-shell .lb-board>[data-lb-region="board"]{transition:opacity .2s}
   .ph-shell .lb-board:has(>#ph-lb-pick-scopes[open])>[data-lb-region="board"]{visibility:visible;opacity:.3;pointer-events:none}
   .ph-lb-pick-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;height:var(--ph-ctl-sm)}
-  .ph-lb-pick-head strong{font-size:var(--ph-fs-body);font-weight:700;color:var(--muted);letter-spacing:.5px}
+  .ph-lb-pick-head strong{flex:none;font-size:var(--ph-fs-body);font-weight:700;color:var(--muted);letter-spacing:.5px}
+  /* 选歌面板的头：选择歌曲 · 架子鼓 | 钢琴 · 搜索 …… × */
+  .ph-lb-pick-head:has(.ph-lb-pick-search){justify-content:flex-start}
+  .ph-lb-pick-head .ph-lb-pick-x{margin-left:auto}
+  .ph-lb-pick-seg{flex:none;display:flex;align-items:stretch;gap:2px;height:100%;padding:2px;border-radius:var(--ph-r-ctl);border:1px solid var(--ph-line);background:#ffffff06}
+  .ph-lb-pick-seg button{position:relative;min-height:0;padding:0 10px;border:0;border-radius:var(--ph-r-ctl);background:none;color:var(--muted);font-size:12px;font-weight:600;line-height:1}
+  .ph-lb-pick-seg button::after{content:"";position:absolute;inset:-6px 0}
+  .ph-lb-pick-seg button.on{background:var(--ph-lb-thumb);color:#fff;font-weight:700;box-shadow:inset 0 0 0 1px var(--ph-lb-thumb-line)}
+  .ph-lb-pick-search{flex:0 1 220px;min-width:90px;display:flex;align-items:center;gap:6px;height:100%;padding:0 10px;border-radius:var(--ph-r-ctl);border:1px solid var(--ph-line);background:#ffffff08;color:var(--subtle)}
+  .ph-lb-pick-search:focus-within{border-color:var(--ph-lb-thumb-line)}
+  .ph-lb-pick-search .icon{flex:none;width:13px;height:13px}
+  .ph-lb-pick-search input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:var(--text);font-size:12.5px}
+  .ph-lb-pick-search input::placeholder{color:var(--subtle)}
+  .ph-lb-opt[hidden]{display:none}
+  .ph-lb-pick-none{grid-column:1 / -1;align-self:center;color:var(--subtle);font-size:var(--ph-fs-body);text-align:center}
+  .ph-lb-pick-none[hidden]{display:none}
   .ph-lb-pick-x{position:relative;flex:none;display:grid;place-items:center;width:var(--ph-ctl-sm);height:var(--ph-ctl-sm);padding:0;border-radius:50%;background:none;border:1px solid var(--ph-line);color:var(--muted)}
   .ph-lb-pick-x::after{content:"";position:absolute;inset:-5px}
   .ph-lb-pick-x .icon{width:14px;height:14px}

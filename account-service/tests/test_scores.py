@@ -190,6 +190,21 @@ def test_a_verified_score_is_stored_with_the_server_judgment(env):
     assert row == ("sunset", 100, "easy", 1.0, SUNSET["hash"])
 
 
+def test_a_piano_song_is_ranked_like_a_drum_song(env):
+    # The mat's piano side: its strikes name keys, and its charts are exported at the same three speeds.
+    chart = judge.get_chart("piano-twinkle", "easy", 1.0)
+    assert chart is not None and judge.get_chart("piano-twinkle", "normal", 1.25) is not None
+    assert {note["pad"] for note in chart["notes"]} <= set(validation.PIANO_KEYS)
+    response = submit(env, env.login(ALICE), submission("piano-twinkle", "easy", 1.0, chart))
+    assert response.status_code == 200, response.text
+    assert response.json()["score"]["score"] == 100
+    assert [entry["score"] for entry in entries(board(env, "piano-twinkle"))] == [100]
+    # a drum strike on a piano chart finds no key of its own
+    drums = [{**event, "pad": "kick"} for event in full_run(chart)]
+    assert judge.rejudge(chart, validation.score_submission(submission("piano-twinkle", "easy", 1.0, chart, events=drums))["events"],
+                         1.0, "piano-twinkle")["hits"] == 0
+
+
 @pytest.mark.parametrize("claimed", [0, 80, 98])
 def test_a_score_the_replay_does_not_confirm_is_refused(env, claimed):
     response = submit(env, env.login(ALICE), submission("sunset", "easy", 1.0, SUNSET, score=claimed))

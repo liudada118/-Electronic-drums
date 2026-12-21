@@ -805,8 +805,8 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         for (const query of ['', '?source=curated', '?source=hifive']) {
           await page.goto(base + '/' + query);
           const s = await page.evaluate(() => BeatLab.getState());
-          expect(s.librarySource === 'curated' && s.readyCount === 6 && s.catalogCount === 6 && s.previewCount === 0, 'expected a playable catalog at ' + query);
-          expect(await page.locator('.catalog-row').count() === 6, 'expected six original songs at ' + query);
+          expect(s.librarySource === 'curated' && s.readyCount === 50 && s.catalogCount === 50 && s.previewCount === 0, 'expected a playable catalog at ' + query);
+          expect(await page.locator('.catalog-row').count() === 50, 'expected fifty original songs at ' + query);
           expect(!/试听|Apple Music|HIFIVE|待接入/i.test(await page.locator('main').innerText()), 'a retired source is still being offered');
           if (query === '?source=hifive') expect(new URL(page.url()).searchParams.get('source') === 'curated', 'retired link was not replaced');
         }
@@ -825,7 +825,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
         for (const id of ['carefree', 'funkorama']) expect(await page.locator('[data-full-guided="' + id + '"]').isVisible(), id + ' is missing');
         expect(!previewRequests.length, 'obsolete catalog requests: ' + previewRequests.join(', '));
         expect(!problems.length, 'page problems: ' + problems.join('; '));
-        return 'six originals, legacy link, search, favorites and both public tracks';
+        return 'fifty originals, legacy link, search, favorites and both public tracks';
       } finally { await context.close(); }
     });
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Laser floor, geometric record cover</title>
+  <rect width="480" height="480" fill="#91bdde"/>
+  <rect y="230" width="480" height="150" fill="#1d3d54"/><path d="M240 380L240 230M240 380L240 230M168 380L230 230M312 380L250 230M96 380L220 230M384 380L260 230M24 380L210 230M456 380L270 230M-48 380L200 230M528 380L280 230M-120 380L190 230M600 380L290 230M-192 380L180 230M672 380L300 230M-264 380L170 230M744 380L310 230M-336 380L160 230M816 380L320 230M0 244h480M0 262h480M0 288h480M0 324h480M0 372h480" stroke="#4d7fa3" stroke-width="2"/><circle cx="308" cy="150" r="84" fill="#e6f0e6"/><path d="M180 150h240M196 128h208M212 106h176" stroke="#91bdde" stroke-width="6"/>
+  <g fill="#1d3d54" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#1d3d54" stroke-width="1"/>
+  <text x="30" y="450" fill="#1d3d54" font-family="Arial,sans-serif" font-size="46" font-weight="700">13</text>
+  <g fill="#1d3d54"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

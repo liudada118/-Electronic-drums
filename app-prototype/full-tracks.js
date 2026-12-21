@@ -21,9 +21,14 @@
     const name = track.licenseName || track.license || '开放许可';
     return `<span>“${esc(track.title)}” ${esc(track.artist)}${track.creditSite ? ` (${esc(track.creditSite)})` : ''}</span>${license ? `<a href="${esc(license)}" target="_blank" rel="noopener noreferrer" aria-label="Licensed under ${esc(name)}（许可说明，新标签页打开）">Licensed under ${esc(name)}</a>` : `<span>${esc(name)}</span>`}${source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(track.title)} 作品来源（新标签页打开）">作品来源</a>` : ''}<span>音频文件未改动</span>`;
   }
-  function libraryHTML() {
-    const items = tracks();
-    return `<div class="page-heading"><div><div class="eyebrow catalog-eyebrow">FULL SONGS / FREE PLAY</div><h1>这一首，从头敲到尾。</h1><p>完整音乐配上你的鼓声。选一首，看着鼓点提示跟着敲。</p></div></div><div class="ft-library-intro"><span>免费整曲</span><p>无需账号，播放完整歌曲。鼓点方块落到判定线时敲对应的鼓，结束后查看命中情况；也可以不看提示自由跟打。</p></div><div class="ft-track-grid">${items.map(track => `<article class="ft-track-card"><span class="cover-wrap ft-cover-wrap"${track.internal ? '' : ` data-cover-id="full-${esc(track.id)}"`}><img class="ft-cover" src="${art(track)}" alt="" width="240" height="180"></span><div class="ft-track-copy"><span class="ft-genre">${esc(track.genre || '完整音乐')}</span><h2>${esc(track.title)}</h2><p class="ft-artist">${esc(track.artist)}</p><p class="ft-description">${esc(track.description || '听着音乐，自由加入你的鼓点。')}</p><div class="ft-track-meta"><span>${time(track.duration)} · 完整版</span><span>${esc(track.bpm)} BPM</span>${guided(track) ? '<span>基础 / 进阶鼓点</span>' : ''}</div><div class="ft-actions">${guided(track) ? `<button class="btn" data-full-guided="${esc(track.id)}" aria-label="看鼓点跟着打：${esc(track.title)}">看鼓点跟着打 <span aria-hidden="true">→</span></button><button class="btn secondary" data-full-track="${esc(track.id)}" aria-label="自由跟打：${esc(track.title)}">自由跟打</button>` : `<button class="btn" data-full-track="${esc(track.id)}" aria-label="自由跟打：${esc(track.title)}">自由跟打 <span aria-hidden="true">→</span></button>`}</div><div class="ft-credits">${credits(track)}</div></div></article>`).join('')}</div>${items.length ? `<p class="ft-library-note">${items.some(track => track.internal) ? '标有“内部演示”的歌曲未获版权方授权，只供团队内部体验，不得对外分发；其余' : ''}歌曲依照所标注的开放许可使用，署名和许可链接随歌曲保留。鼓点提示由 JQTempo 按录音的拍子编配，用于练习，不是原曲的官方鼓谱。自由跟打不评分。</p>` : '<p class="ft-library-note">完整歌曲正在准备中。</p>'}`;
+  // The search of the library (app.js keeps what was typed, state.query, the same field as 原创跟练's): a song matches
+  // when its title, artist or style holds it.
+  const matches = (track, query) => { const q = String(query || '').trim().toLowerCase(); return !q || `${track.title} ${track.artist} ${track.genre || ''}`.toLowerCase().includes(q); };
+  const SEARCH_ICON = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0"/></svg>';
+  const emptyText = query => `没有找到「${String(query || '').trim()}」，换个曲名或歌手试试`;
+  function libraryHTML(query = '') {
+    const items = tracks(), shown = items.filter(track => matches(track, query)).length;
+    return `<div class="page-heading"><div><div class="eyebrow catalog-eyebrow">FULL SONGS / FREE PLAY</div><h1>这一首，从头敲到尾。</h1><p>完整音乐配上你的鼓声。选一首，看着鼓点提示跟着敲。</p></div>${items.length ? `<label class="search">${SEARCH_ICON}<input id="song-search" type="search" aria-label="搜索曲名或歌手" placeholder="搜索曲名或歌手" value="${esc(query)}"></label>` : ''}</div><div class="ft-library-intro"><span>免费整曲</span><p>无需账号，播放完整歌曲。鼓点方块落到判定线时敲对应的鼓，结束后查看命中情况；也可以不看提示自由跟打。</p></div><div class="ft-track-grid">${items.map(track => `<article class="ft-track-card" data-ft-id="${esc(track.id)}"${matches(track, query) ? '' : ' hidden'}><span class="cover-wrap ft-cover-wrap"${track.internal ? '' : ` data-cover-id="full-${esc(track.id)}"`}><img class="ft-cover" src="${art(track)}" alt="" width="240" height="180"></span><div class="ft-track-copy"><span class="ft-genre">${esc(track.genre || '完整音乐')}</span><h2>${esc(track.title)}</h2><p class="ft-artist">${esc(track.artist)}</p><p class="ft-description">${esc(track.description || '听着音乐，自由加入你的鼓点。')}</p><div class="ft-track-meta"><span>${time(track.duration)} · 完整版</span><span>${esc(track.bpm)} BPM</span>${guided(track) ? '<span>基础 / 进阶鼓点</span>' : ''}</div><div class="ft-actions">${guided(track) ? `<button class="btn" data-full-guided="${esc(track.id)}" aria-label="看鼓点跟着打：${esc(track.title)}">看鼓点跟着打 <span aria-hidden="true">→</span></button><button class="btn secondary" data-full-track="${esc(track.id)}" aria-label="自由跟打：${esc(track.title)}">自由跟打</button>` : `<button class="btn" data-full-track="${esc(track.id)}" aria-label="自由跟打：${esc(track.title)}">自由跟打 <span aria-hidden="true">→</span></button>`}</div><div class="ft-credits">${credits(track)}</div></div></article>`).join('')}</div><div class="empty ft-empty"${items.length && !shown ? '' : ' hidden'}><h3>${esc(emptyText(query))}</h3><button class="btn secondary" data-action="reset-search">查看全部歌曲</button></div>${items.length ? `<p class="ft-library-note">${items.some(track => track.internal) ? '标有“内部演示”的歌曲未获版权方授权，只供团队内部体验，不得对外分发；其余' : ''}歌曲依照所标注的开放许可使用，署名和许可链接随歌曲保留。鼓点提示由 JQTempo 按录音的拍子编配，用于练习，不是原曲的官方鼓谱。自由跟打不评分。</p>` : '<p class="ft-library-note">完整歌曲正在准备中。</p>'}`;
   }
   const find = selector => root?.querySelector(selector);
   function listen(target, event, callback) { target.addEventListener(event, callback); listeners.push(() => target.removeEventListener(event, callback)); }
@@ -207,5 +212,17 @@
     else root.innerHTML = '<p class="ft-player-status">完整歌曲正在准备中。</p>';
   }
   function getState() { return {trackId:currentTrack?.id || null, paused:player?.paused ?? true, currentTime:player?.currentTime || 0, duration:duration(), volume, ended:player?.ended ?? false, loading:starting, error:failed}; }
-  window.BeatFullTracks = {libraryHTML, mount, unmount, pause, play, getState};
+  // Typing in the search: the cards on the page are shown or hidden where they are (the field keeps its focus).
+  function filter(query) {
+    const byId = new Map(tracks().map(track => [track.id, track]));
+    let shown = 0;
+    document.querySelectorAll('.ft-track-card[data-ft-id]').forEach(card => {
+      const track = byId.get(card.dataset.ftId), hit = !!track && matches(track, query);
+      card.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    const empty = document.querySelector('.ft-empty');
+    if (empty) { empty.hidden = shown > 0; const title = empty.querySelector('h3'); if (title) title.textContent = emptyText(query); }
+  }
+  window.BeatFullTracks = {libraryHTML, filter, mount, unmount, pause, play, getState};
 })();

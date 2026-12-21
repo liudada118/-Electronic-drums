@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Morning runway, geometric record cover</title>
+  <rect width="480" height="480" fill="#7fd1e6"/>
+  <circle cx="241" cy="192" r="130" fill="#e2f7fb"/><clipPath id="c"><circle cx="241" cy="192" r="130"/></clipPath><g clip-path="url(#c)" fill="#7fd1e6"><rect y="202" width="480" height="6"/><rect y="228" width="480" height="10"/><rect y="254" width="480" height="14"/><rect y="280" width="480" height="18"/></g><path d="M0 330c80-46 160-46 240 0s160 46 240 0v150H0z" fill="#0f3a45"/>
+  <g fill="#0f3a45" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#0f3a45" stroke-width="1"/>
+  <text x="30" y="450" fill="#e2f7fb" font-family="Arial,sans-serif" font-size="46" font-weight="700">07</text>
+  <g fill="#e2f7fb"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

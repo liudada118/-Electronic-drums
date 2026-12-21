@@ -301,7 +301,7 @@
   .ph-shell .page:has(>.take-hero)>.footer-hint{display:none}
 
   /* ================================================================== 演奏：一屏，标题 · 数据 · 轨道 · 鼓区 */
-  .ph-shell .page.game-page{display:flex;flex-direction:column;gap:6px;padding:6px 12px 8px;overflow:hidden}
+  .ph-shell .page.game-page{display:flex;flex-direction:column;gap:6px;padding:calc(6px + var(--ph-safe-top)) 12px 8px;overflow:hidden}
   .ph-shell .game-page>*{flex:none;margin:0}
   .ph-shell .game-header{display:flex;align-items:center;gap:10px;min-width:0}
   .ph-shell .game-song{flex:1 1 auto;min-width:0;gap:8px}
@@ -351,7 +351,7 @@
   /* ================================================================== 结算 */
   /* 左边：这一段的成绩（评级、分数）和本次表现；右边：怎么处理 · 下一步 · 排行榜。
      每一块都在自己的一格里，不会在屏幕下沿被切掉半张卡片。 */
-  .ph-shell .page:has(>.result-page){display:flex;flex-direction:column;padding:6px 16px 8px;overflow:hidden}
+  .ph-shell .page:has(>.result-page){display:flex;flex-direction:column;padding:calc(6px + var(--ph-safe-top)) 16px 8px;overflow:hidden}
   .ph-shell .result-page{flex:1 1 auto;min-height:0;width:100%;margin:0;display:flex;flex-direction:column}
   .ph-shell .result-page>.page-heading{flex:none;display:flex;align-items:center;gap:10px;margin:0 0 6px;min-height:30px}
   .ph-shell .result-page>.page-heading>div{min-width:0}

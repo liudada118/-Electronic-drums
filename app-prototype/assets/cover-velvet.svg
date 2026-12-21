@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Velvet groove, geometric record cover</title>
+  <rect width="480" height="480" fill="#f0d68a"/>
+  <circle cx="360" cy="140" r="70" fill="#fff0bc"/><rect x="40" y="169" width="45" height="211" rx="29" fill="#30302b"/><rect x="97" y="153" width="45" height="227" rx="29" fill="#b2a05e"/><rect x="154" y="191" width="45" height="189" rx="29" fill="#30302b"/><rect x="211" y="129" width="45" height="251" rx="29" fill="#b2a05e"/><rect x="269" y="183" width="45" height="197" rx="29" fill="#30302b"/><rect x="326" y="147" width="45" height="233" rx="29" fill="#b2a05e"/><rect x="383" y="141" width="45" height="239" rx="29" fill="#30302b"/><path d="M0 380h480" stroke="#30302b" stroke-width="4"/>
+  <g fill="#30302b" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#30302b" stroke-width="1"/>
+  <text x="30" y="450" fill="#30302b" font-family="Arial,sans-serif" font-size="46" font-weight="700">20</text>
+  <g fill="#30302b"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

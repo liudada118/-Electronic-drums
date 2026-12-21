@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Boogie time, geometric record cover</title>
+  <rect width="480" height="480" fill="#a8d98a"/>
+  <circle cx="244" cy="210" r="160" fill="#effadf"/><circle cx="244" cy="210" r="150" fill="none" stroke="#23401b" stroke-width="10"/><circle cx="244" cy="210" r="118" fill="none" stroke="#5f9442" stroke-width="8"/><circle cx="244" cy="210" r="86" fill="none" stroke="#23401b" stroke-width="6"/><circle cx="244" cy="210" r="54" fill="none" stroke="#5f9442" stroke-width="4"/><circle cx="244" cy="210" r="16" fill="#23401b"/><path d="M394 90l40 -30" stroke="#23401b" stroke-width="6" stroke-linecap="round"/>
+  <g fill="#23401b" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#23401b" stroke-width="1"/>
+  <text x="30" y="450" fill="#23401b" font-family="Arial,sans-serif" font-size="46" font-weight="700">43</text>
+  <g fill="#23401b"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

@@ -192,6 +192,7 @@ async function playToEnd(page, keys) {
       // ---- six cues missed in a row: 跟拍 offers the mode that has no clock -------------------------
       await page.goto(base);
       await page.waitForFunction(() => window.BeatLab);
+      await page.click('[data-instrument="drum"]');   // the side picked last (the piano) is the one a reload opens on
       await page.waitForSelector('[data-song="sunset"]');
       await page.click('[data-song="sunset"]');
       await passPlayPrompts(page);

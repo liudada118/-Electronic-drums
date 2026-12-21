@@ -71,8 +71,8 @@
 .free-stage-bar .mode-switch button{position:relative;z-index:1;min-height:36px;padding:6px 15px;border:0;border-radius:999px;background:none;color:#bdb5d6;transition:color .35s}
 .free-stage-bar .mode-switch button:hover{background:none;color:#fff}
 .free-stage-bar .mode-switch button.on{color:#fff}
-.mode-thumb{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:linear-gradient(100deg,#ff6b57,#ff5e9c);box-shadow:0 0 20px #ff5e9c8c,inset 0 1px 0 #ffffff59;transition:transform .55s cubic-bezier(.68,-.5,.27,1.5),background .55s,box-shadow .55s}
-.mode-switch.is-piano .mode-thumb{transform:translateX(100%);background:linear-gradient(100deg,#8b5cf6,#57c7ff);box-shadow:0 0 20px #57c7ff8c,inset 0 1px 0 #ffffff59}
+.mode-thumb{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);transform:translateX(100%);border-radius:999px;background:linear-gradient(100deg,#ff6b57,#ff5e9c);box-shadow:0 0 20px #ff5e9c8c,inset 0 1px 0 #ffffff59;transition:transform .55s cubic-bezier(.68,-.5,.27,1.5),background .55s,box-shadow .55s}
+.mode-switch.is-piano .mode-thumb{transform:none;background:linear-gradient(100deg,#8b5cf6,#57c7ff);box-shadow:0 0 20px #57c7ff8c,inset 0 1px 0 #ffffff59}
 @media (min-width:900px){.free-stage-bar .mode-switch{position:absolute;left:50%;top:var(--stage-top);transform:translateX(-50%)}}
 
 /* The switch itself: the old stage flares and blurs away, eight bars in the colours of what is coming sweep

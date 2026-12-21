@@ -16,23 +16,23 @@
 }
 .instrument-switch::after{
   content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(70% 130% at 16% 50%,var(--inst-glow-drum),transparent 70%);
+  background:radial-gradient(70% 130% at 84% 50%,var(--inst-glow-drum),transparent 70%);
   opacity:.55;transition:background .22s var(--ease-out),opacity .22s var(--ease-out);
 }
 .instrument-switch[data-active="piano"]::after{
-  background:radial-gradient(70% 130% at 84% 50%,var(--inst-glow-piano),transparent 70%);
+  background:radial-gradient(70% 130% at 16% 50%,var(--inst-glow-piano),transparent 70%);
 }
 
 .instrument-thumb{
   position:absolute;z-index:0;top:4px;left:4px;
   width:calc((100% - 10px)/2);bottom:4px;border-radius:999px;
-  background:var(--inst-drum);
+  background:var(--inst-drum);transform:translateX(calc(100% + 2px));   /* 钢琴在左，架子鼓在右 */
   box-shadow:0 6px 18px #ff5e9c4d,inset 0 1px 0 #ffffff59;
   transition:transform .22s var(--ease-out),background .22s var(--ease-out),box-shadow .22s var(--ease-out);
   will-change:transform;
 }
 .instrument-switch[data-active="piano"] .instrument-thumb{
-  transform:translateX(calc(100% + 2px));
+  transform:none;
   background:var(--inst-piano);
   box-shadow:0 6px 18px #57c7ff47,inset 0 1px 0 #ffffff59;
 }

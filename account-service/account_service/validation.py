@@ -15,7 +15,10 @@ WORD = re.compile(r"[A-Za-z]{1,12}")
 HASH = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"[0-9T:.Z+-]{10,35}")   # an ISO moment, as app.js writes them
 INVITE = re.compile(r"[A-Za-z0-9]{12}")
-PADS = frozenset(("kick", "snare", "hat", "tomHi", "tomMid", "tomLo", "crash", "ride"))
+# The drum's eight zones and, on the mat's other side, the piano's eight keys (piano.js KEYS): a strike names one of them.
+DRUM_PADS = ("kick", "snare", "hat", "tomHi", "tomMid", "tomLo", "crash", "ride")
+PIANO_KEYS = ("do", "re", "mi", "fa", "sol", "la", "si", "doHi")
+PADS = frozenset(DRUM_PADS + PIANO_KEYS)
 RATINGS = frozenset(("perfect", "good", "wrong", "extra", "miss"))
 DIFFICULTIES = frozenset(("easy", "normal"))   # the page calls them 基础 and 进阶
 SPEEDS = (0.75, 1.0, 1.25)

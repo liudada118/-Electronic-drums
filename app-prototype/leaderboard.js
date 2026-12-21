@@ -16,6 +16,8 @@
   const LIST = 100;                   // a board lists its first hundred places; my own place below them comes with my best
   // Every song has a board per difficulty and speed: a score only meets scores played the same way.
   const DIFFICULTIES = [['easy', '基础'], ['normal', '进阶']];
+  // The two sides of the mat: every song belongs to one of them (app.js gives each item its instrument).
+  const INSTRUMENTS = [['drum', '架子鼓'], ['piano', '钢琴']];
   const SPEEDS = [1];   // one speed only (原速): the speed switch is not drawn
   const FIRST_DIFFICULTY = 'easy', FIRST_SPEED = 1;   // the board shown until a run of mine picks another: 基础 · 1× (the cover's key too)
   const CAP_MIN = 2, CAP_MAX = 200, CAP_FIRST = 50;   // a circle open to recommendations takes a set number of people
@@ -39,7 +41,8 @@
     star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
     chevron: 'm9 5 7 7-7 7',
     info: 'M12 8v1M12 12v5M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
-    close: 'm6 6 12 12M18 6 6 18'
+    close: 'm6 6 12 12M18 6 6 18',
+    search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'
   };
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
   const crown = rank => `<svg class="lb-crown" viewBox="-6 -8 76 62" aria-hidden="true"><path d="M7 43 1 13l16.5 12L32 2l14.5 23L63 13l-6 30z"/><rect x="7" y="45" width="50" height="7" rx="2.5"/><circle cx="1" cy="12" r="5"/><circle cx="32" cy="1" r="5.5"/><circle cx="63" cy="12" r="5"/><circle class="lb-gem" cx="32" cy="31" r="${rank === 1 ? 5.5 : 4.5}"/></svg>`;
@@ -66,8 +69,9 @@
   // card unfolded although I already have circles; circleDraft: { id, visibility, memberCap } changed but not saved;
   // confirm: a press that waits for its second press ('quit', 'kick:<id>'), armed at armedAt; notice: { where, kind,
   // text }; lastRun: the id of my latest run when the page was last drawn; circlesFailed / membersFailed: a list that
-  // could not be read.
-  const view = { owner: null, onBoard: null, scope: 'public', item: '', period: 'week', difficulty: FIRST_DIFFICULTY, speed: FIRST_SPEED, dialog: null,
+  // could not be read. instrument: the side whose songs the song picker offers; picked: the song last chosen on each
+  // side; open: the picker unfolded ('songs' or 'scopes', at most one), find: what each picker's search field holds.
+  const view = { owner: null, onBoard: null, scope: 'public', item: '', instrument: 'drum', picked: {}, open: '', find: { songs: '', scopes: '' }, period: 'week', difficulty: FIRST_DIFFICULTY, speed: FIRST_SPEED, dialog: null,
     lastRun: undefined, circles: null, circle: null, recommend: null, recFailed: false, recBusy: false, joinOpen: false, circleDraft: null,
     circleSaving: 0, confirm: '', armedAt: 0, notice: null, drafts: {}, focusCircles: false, highlight: false, circlesFailed: false, membersFailed: 0 };
   const cache = new Map();            // `${scope}|${item}|${difficulty}|${speed}|${period}` -> { at, board, best, animate }
@@ -79,6 +83,11 @@
   const myId = () => (signedIn() ? account().user.id : 0);
   const items = () => (opts && Array.isArray(opts.items) ? opts.items : []);
   const itemOf = id => items().find(item => item.id === id) || null;
+  const instrumentOf = item => (item && item.instrument === 'piano' ? 'piano' : 'drum');
+  const shelf = side => items().filter(item => instrumentOf(item) === side);
+  // A title matches when it contains what was typed (letters in any case).
+  const songHit = (item, query) => !query || String(item.title).toLowerCase().includes(query);
+  const findOf = name => view.find[name].trim().toLowerCase();
   const circleId = scope => (typeof scope === 'string' && scope.startsWith('circle:') ? Number(scope.slice(7)) : 0);
   const circleOf = id => (view.circle && view.circle.id === id ? view.circle : (view.circles || []).find(c => c.id === id) || null);
   const keyOf = () => `${view.scope}|${view.item}|${view.difficulty}|${view.speed}|${view.period}`;
@@ -94,17 +103,39 @@
       <div class="lb-reset"><span>本周榜</span><strong data-lb-countdown>${countdown(Date.now())}</strong><small>后结算</small></div>
     </header>`;
   }
-  function chip(scope, label) {
-    const on = view.scope === scope;
-    return `<button class="lb-chip${on ? ' active' : ''}" type="button" data-lb-scope="${esc(scope)}" aria-pressed="${on}">${label}</button>`;
-  }
+  // The board's scope (全站榜, my circles), folded like the song into one button; unfolded, a search over the circles.
+  // 加入 / 新建圈子 and 重新加载 are not searched: they are always there. On a phone in landscape phone-board.js shows
+  // the chips in its own picker.
   function scopesHTML() {
-    const circles = (view.circles || []).map(c => chip('circle:' + c.id, `${icon('users')}<span>${esc(c.name)}</span><small style="width:47px">${c.memberCount} 人</small>`));
+    const query = findOf('scopes'), open = view.open === 'scopes';
+    const named = [['public', '全站榜', icon('globe'), '']].concat((view.circles || []).map(c => ['circle:' + c.id, c.name, icon('users'), `<small style="width:47px">${c.memberCount} 人</small>`]));
+    const chips = named.map(([scope, name, mark, extra]) => {
+      const on = view.scope === scope;
+      return `<button class="lb-chip${on ? ' active' : ''}" type="button" data-lb-scope="${esc(scope)}" data-lb-find="${esc(name)}" aria-pressed="${on}"${hitName(name, query) ? '' : ' hidden'}>${mark}<span>${esc(name)}</span>${extra}</button>`;
+    });
     // Not read (no network): the circles are not shown as if I had none.
-    const failed = view.circlesFailed ? `<button class="lb-chip lb-chip-retry" type="button" data-lb-circles>${icon('retry')}<span>圈子列表没有加载出来</span><small>重新加载</small></button>` : '';
-    return [chip('public', `${icon('globe')}<span>全站榜</span>`), ...circles, failed,
-      `<button class="lb-chip lb-chip-add" type="button" data-lb-manage>${icon('plus')}<span>加入 / 新建圈子</span></button>`].join('');
+    if (view.circlesFailed) chips.push(`<button class="lb-chip lb-chip-retry" type="button" data-lb-circles>${icon('retry')}<span>圈子列表没有加载出来</span><small>重新加载</small></button>`);
+    chips.push(`<button class="lb-chip lb-chip-add" type="button" data-lb-manage>${icon('plus')}<span>加入 / 新建圈子</span></button>`);
+    const circle = circleOf(circleId(view.scope)), shown = named.filter(([, name]) => hitName(name, query)).length;
+    const label = view.scope === 'public' ? '全站榜' : circle ? circle.name : '圈子榜';
+    return foldHTML('scopes', `<span class="lb-fold-mark">${icon(view.scope === 'public' ? 'globe' : 'users')}</span>`, label,
+      `<div class="lb-scope-list">${chips.join('')}</div>`, shown, named.length);
   }
+  // One folded picker: the button that holds the choice, and under it (unfolded) the search, the choices and a line
+  // for a search that finds nothing.
+  const FOLDS = { songs: ['选择歌曲', '搜索歌曲名', '首'], scopes: ['选择榜单', '搜索圈子名', '个'] };
+  function foldHTML(name, mark, label, list, shown, total) {
+    const [title, find, unit] = FOLDS[name], open = view.open === name, query = view.find[name].trim();
+    return `<button type="button" class="lb-fold" data-lb-fold="${name}" aria-expanded="${open}" aria-controls="lb-${name}-panel">`
+      + `${mark}<span class="lb-fold-text"><small>${title}</small><strong>${esc(label)}</strong></span>${icon('chevron')}</button>`
+      + `<div class="lb-fold-panel" id="lb-${name}-panel"${open ? '' : ' hidden'}>`
+      + `<div class="lb-fold-tools"><strong>${title}</strong><label class="lb-fold-search">${icon('search')}<input type="search" data-lb-find-input="${name}" value="${esc(view.find[name])}" placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="search"></label>`
+      + `<span class="lb-fold-count">${countText(query, shown, total, unit)}</span></div>${list}`
+      + `<p class="lb-fold-none"${shown ? ' hidden' : ''}>${esc(noneText(query))}</p></div>`;
+  }
+  const hitName = (text, query) => !query || String(text).toLowerCase().includes(query);
+  const countText = (query, shown, total, unit) => (query ? `${shown} / ${total} ${unit}` : `${total} ${unit}`);
+  const noneText = query => `没有找到「${query}」，换个字试试`;
   function periodsHTML() {
     return `<div class="lb-periods" role="group" aria-label="榜单周期">${[['week', '本周榜'], ['all', '总榜']].map(([id, label]) =>
       `<button type="button" data-lb-period="${id}" class="${view.period === id ? 'active' : ''}" aria-pressed="${view.period === id}">${label}</button>`).join('')}</div>`;
@@ -118,12 +149,37 @@
     return group('难度', 'difficulty', view.difficulty, DIFFICULTIES)
       + (SPEEDS.length > 1 ? group('速度', 'speed', view.speed, SPEEDS.map(speed => [speed, speedLabel(speed), `${speed} 倍速`])) : '');
   }
-  // The song is the board's selector, not the page's biggest picture: a row of plain text tabs.
+  // The song is the board's selector, not the page's biggest picture: 架子鼓 / 钢琴, then the chosen song folded into
+  // one button. Unfolded, it shows a search field over the songs of that side. On a phone in landscape the folded
+  // button, the switch and the search are not drawn: phone-board.js offers the .lb-song buttons in its own picker.
+  function instrumentsHTML() {
+    const offered = INSTRUMENTS.filter(([id]) => shelf(id).length);
+    if (offered.length < 2) return '';
+    return `<div class="lb-instruments" role="group" aria-label="选择乐器">${offered.map(([id, label]) => {
+      const on = id === view.instrument;
+      return `<button type="button" class="lb-instrument${on ? ' on' : ''}" data-lb-instrument="${id}" aria-pressed="${on}">${label}</button>`;
+    }).join('')}</div>`;
+  }
   function songsHTML() {
-    return items().map(item => {
+    const list = shelf(view.instrument), chosen = itemOf(view.item), query = findOf('songs');
+    const shown = list.filter(item => hitName(item.title, query)).length;
+    const cover = item => (item && item.cover ? `<img src="${esc(item.cover)}" alt="" width="28" height="28" loading="lazy">` : '');
+    const songs = list.map(item => {
       const on = item.id === view.item;
-      return `<button class="lb-song${on ? ' active' : ''}" type="button" data-lb-item="${esc(item.id)}" aria-pressed="${on}">${esc(item.title)}</button>`;
+      return `<button class="lb-song${on ? ' active' : ''}" type="button" data-lb-item="${esc(item.id)}" data-lb-find="${esc(item.title)}" aria-pressed="${on}"${hitName(item.title, query) ? '' : ' hidden'}>${cover(item)}<span>${esc(item.title)}</span></button>`;
     }).join('');
+    return instrumentsHTML() + foldHTML('songs', cover(chosen), chosen ? chosen.title : '还没有歌曲', `<div class="lb-song-list">${songs}</div>`, shown, list.length);
+  }
+  // The search filters the drawn choices in place: typing (an IME composition too) is never interrupted by a repaint.
+  function filterFold(name) {
+    const region = host && host.querySelector(`[data-lb-region="${name}"]`);
+    if (!region) return;
+    const query = findOf(name), choices = [...region.querySelectorAll('[data-lb-find]')];
+    let shown = 0;
+    choices.forEach(button => { const hit = hitName(button.dataset.lbFind, query); button.hidden = !hit; if (hit) shown += 1; });
+    const none = region.querySelector('.lb-fold-none'), count = region.querySelector('.lb-fold-count');
+    if (none) { none.hidden = shown > 0; none.textContent = noneText(view.find[name].trim()); }
+    if (count) count.textContent = countText(query, shown, choices.length, FOLDS[name][2]);
   }
 
   function seatHTML(entry, rank, me) {
@@ -410,23 +466,19 @@
     if (host) host.querySelectorAll('[data-lb-draft]').forEach(el => { view.drafts[el.dataset.lbDraft] = el.value; });
   }
   // ---- the strips that scroll rather than grow ------------------------------------------------------------------
-  // The switch for the board's scope (全站榜 and every circle) is one line: past the width it scrolls sideways instead
-  // of wrapping onto a second line, and a fade at the edge with more beyond it says so when no scrollbar shows. The two
-  // lists in the side column show three rows at a time and scroll the rest.
-  const STRIPS = { scopes: '.lb-scopes', circle: '.lb-circle-list', recommend: '.lb-rec-list' };
+  // The two lists in the side column show three rows at a time and scroll the rest; a fade at the edge with more
+  // beyond it says so when no scrollbar shows. (The board's scope is folded like the song: see scopesHTML.)
+  const STRIPS = { circle: '.lb-circle-list', recommend: '.lb-rec-list' };
   const ANY_STRIP = Object.values(STRIPS).join(',');
   const SHOWN = 3;   // rows a side list shows before it scrolls
-  // The scope switch is its region itself, and keeps its place across repaints; a list is drawn anew inside its region.
+  // A list is drawn anew inside its region.
   function stripIn(name) {
     const region = host && host.querySelector(`[data-lb-region="${name}"]`);
-    return region && (region.matches(STRIPS[name]) ? region : region.querySelector(STRIPS[name]));
+    return region && region.querySelector(STRIPS[name]);
   }
   function edges(el) {
-    const across = el.classList.contains('lb-scopes');
-    const at = across ? el.scrollLeft : el.scrollTop;
-    const room = across ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
-    el.classList.toggle('has-start', at > 1);
-    el.classList.toggle('has-end', at < room - 1);
+    el.classList.toggle('has-start', el.scrollTop > 1);
+    el.classList.toggle('has-end', el.scrollTop < el.scrollHeight - el.clientHeight - 1);
   }
   // Three rows at a time, measured from the rows themselves: the two lists' rows differ, and a suggestion card grows
   // when its text wraps in a narrower column. offsetTop: not moved by the list's scroll or a card lifted on hover.
@@ -438,24 +490,19 @@
       list.classList.toggle('lb-scrolls', more);
     });
   }
-  // Moves only the strip, never the page, and only when the item is out of sight in it.
-  function reveal(strip, item, across) {
-    const box = strip.getBoundingClientRect(), at = item.getBoundingClientRect();
-    const start = across ? at.left - box.left : at.top - box.top;
-    const size = across ? at.width : at.height, room = across ? strip.clientWidth : strip.clientHeight;
-    if (start >= 0 && start + size <= room) return;
-    const by = start < 0 ? start - 8 : start + size - room + 8, behavior = reducedMotion() ? 'auto' : 'smooth';
-    strip.scrollBy(across ? { left: by, behavior } : { top: by, behavior });
+  // Moves only the list, never the page, and only when the row is out of sight in it.
+  function reveal(strip, item) {
+    const start = item.getBoundingClientRect().top - strip.getBoundingClientRect().top, size = item.getBoundingClientRect().height;
+    if (start >= 0 && start + size <= strip.clientHeight) return;
+    strip.scrollBy({ top: start < 0 ? start - 8 : start + size - strip.clientHeight + 8, behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
-  // The chosen board's chip (and its row in 我的圈子) is brought into view when the board changes, not at every
-  // repaint: a scroll of my own stays where I left it. Not marked as shown before the chip is there to show.
+  // The chosen board's row in 我的圈子 is brought into view when the board changes, not at every repaint: a scroll of
+  // my own stays where I left it. Not marked as shown before the row is there to show.
   function showChosen() {
-    [['scopes', '.lb-chip.active', true], ['circle', '.lb-circle-row.on', false]].forEach(([name, chosen, across]) => {
-      const strip = stripIn(name), region = strip && strip.closest('[data-lb-region]'), item = strip && strip.querySelector(chosen);
-      if (!strip || region.dataset.shown === view.scope || (!item && circleId(view.scope))) return;
-      region.dataset.shown = view.scope;
-      if (item) reveal(strip, item, across);
-    });
+    const strip = stripIn('circle'), region = strip && strip.closest('[data-lb-region]'), item = strip && strip.querySelector('.lb-circle-row.on');
+    if (!strip || region.dataset.shown === view.scope || (!item && circleId(view.scope))) return;
+    region.dataset.shown = view.scope;
+    if (item) reveal(strip, item);
   }
   // After a repaint of any of them, a resize or a font arriving. kept: the lists' scroll from before their repaint.
   function settle(kept) {
@@ -468,14 +515,6 @@
   function onScroll(event) {
     const el = event.target;
     if (el && el.nodeType === 1 && el.matches(ANY_STRIP)) edges(el);
-  }
-  // A vertical wheel over the scope switch moves it sideways, up to its ends: past them the page scrolls as usual.
-  function onWheel(event) {
-    const strip = event.target && event.target.closest && event.target.closest('.lb-scopes');
-    if (!strip || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-    const was = strip.scrollLeft;
-    strip.scrollLeft = was + event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? strip.clientWidth : 1);
-    if (strip.scrollLeft !== was) event.preventDefault();
   }
   const onResize = () => settle();
 
@@ -492,7 +531,7 @@
     names.forEach(name => {
       const el = host.querySelector(`[data-lb-region="${name}"]`);
       if (!el) return;
-      const strip = name !== 'scopes' && STRIPS[name] && stripIn(name);
+      const strip = STRIPS[name] && stripIn(name);
       if (strip && strip.scrollTop) kept[name] = strip.scrollTop;
       el.innerHTML = REGIONS[name]();
       if (name === 'board') el.classList.remove('lb-animate');
@@ -659,19 +698,75 @@
   // ---- what is done ---------------------------------------------------------------------------------------------
 
   function selectScope(scope) {
-    if (scope === view.scope) return;
+    const fold = view.open === 'scopes';
+    if (fold) { view.open = ''; view.find.scopes = ''; }
+    if (scope === view.scope) { if (fold) { paint('scopes'); focusFold('scopes'); } return; }
     view.scope = scope; view.confirm = ''; view.notice = null; view.membersFailed = 0; view.circleDraft = null;
     const id = circleId(scope);
     if (id && (!view.circle || view.circle.id !== id)) view.circle = null;
     paint('scopes', 'circle', 'join');
+    if (fold) focusFold('scopes');
     loadBoard();
     if (id) loadCircle(id);
   }
   function selectItem(id) {
-    if (id === view.item || !itemOf(id)) return;
-    view.item = id;
+    const item = itemOf(id);
+    if (!item) return;
+    const fold = view.open === 'songs';
+    if (fold) { view.open = ''; view.find.songs = ''; }
+    if (id === view.item) { if (fold) { paint('songs'); focusFold('songs'); } return; }
+    view.item = id; view.instrument = instrumentOf(item); view.picked[view.instrument] = id;
+    paint('songs');
+    if (fold) focusFold('songs');
+    loadBoard();
+  }
+  // The other side of the mat: the song last chosen there, else the latest one I played there, else its first song.
+  function selectInstrument(side) {
+    if (side === view.instrument || !INSTRUMENTS.some(([id]) => id === side)) return;
+    const ids = shelf(side).map(item => item.id);
+    if (!ids.length) return;
+    const recent = (opts && opts.recent) || [];
+    view.instrument = side;
+    const id = ids.includes(view.picked[side]) ? view.picked[side] : recent.find(each => ids.includes(each)) || ids[0];
+    view.item = id; view.picked[side] = id;
     paint('songs');
     loadBoard();
+  }
+  function toggleFold(name, open) {
+    if (open === (view.open === name)) return;
+    const other = view.open && view.open !== name ? view.open : '';
+    view.open = open ? name : '';
+    view.find[name] = open ? view.find[name] : '';
+    if (other) view.find[other] = '';
+    paint(...[name, other].filter(Boolean));
+    const field = open && host && host.querySelector(`[data-lb-find-input="${name}"]`);
+    if (field && field.offsetParent) field.focus({ preventScroll: true });
+    else if (!open) focusFold(name);
+  }
+  // The keyboard goes back to the folded button when the picker folds under it.
+  function focusFold(name) {
+    const button = host && host.querySelector(`[data-lb-fold="${name}"]`);
+    const active = root.document.activeElement;
+    if (button && button.offsetParent && (!active || active === root.document.body || !active.isConnected || button.closest('[data-lb-region]').contains(active))) button.focus({ preventScroll: true });
+  }
+  // A press anywhere outside the open picker folds it. The event's path was fixed when it was sent, so a press on a
+  // button the picker drew anew since still counts as inside.
+  function onOutside(event) {
+    if (!view.open || !host) return;
+    const region = host.querySelector(`[data-lb-region="${view.open}"]`);
+    if (!region || (event.composedPath ? event.composedPath() : []).includes(region)) return;
+    toggleFold(view.open, false);
+  }
+  function onKey(event) {
+    const field = event.target, name = view.open;
+    if (!name || !host || !field || !field.closest || !field.closest(`[data-lb-region="${name}"]`)) return;
+    if (event.key === 'Escape') { event.preventDefault(); toggleFold(name, false); return; }
+    // Enter in the search field takes the first choice that matches.
+    if (event.key === 'Enter' && field.matches('[data-lb-find-input]') && !event.isComposing) {
+      event.preventDefault();
+      const first = [...host.querySelectorAll(`[data-lb-region="${name}"] [data-lb-find]`)].find(button => !button.hidden);
+      if (first) first.click();
+    }
   }
   function selectPeriod(period) {
     if (period === view.period) return;
@@ -819,6 +914,13 @@
   // A cap being typed survives the card being drawn again (members arriving, a switch pressed).
   function onInput(event) {
     const field = event.target;
+    if (field && field.matches && field.matches('[data-lb-find-input]') && host && host.contains(field)) {
+      const name = field.dataset.lbFindInput;
+      if (!FOLDS[name]) return;
+      view.find[name] = field.value.slice(0, 40);
+      filterFold(name);
+      return;
+    }
     if (!field || !field.matches || !field.matches('[data-lb-cap]') || !host || !host.contains(field)) return;
     const circle = circleOf(circleId(view.scope));
     if (!circle) return;
@@ -949,10 +1051,12 @@
     if ('lbOpenJoin' in data) { openCircleDialog('join'); return; }
     if (data.lbScope) selectScope(data.lbScope);
     else if (data.lbItem) selectItem(data.lbItem);
+    else if (data.lbInstrument) selectInstrument(data.lbInstrument);
+    else if (data.lbFold && FOLDS[data.lbFold]) toggleFold(data.lbFold, view.open !== data.lbFold);
     else if (data.lbPeriod) selectPeriod(data.lbPeriod);
     else if (data.lbDifficulty) selectDifficulty(data.lbDifficulty);
     else if (data.lbSpeed) selectSpeed(data.lbSpeed);
-    else if ('lbManage' in data) openCircleDialog('join');
+    else if ('lbManage' in data) { if (view.open === 'scopes') toggleFold('scopes', false); openCircleDialog('join'); }
     else if ('lbCollapse' in data) { view.joinOpen = false; paint('join'); }
     else if ('lbPlay' in data) { if (opts.play && view.item) opts.play(view.item); }
     else if ('lbRetry' in data) { loadBoard(true); if (view.circlesFailed) loadCircles(); }
@@ -1019,13 +1123,13 @@
     opts = options || {};
     const owner = myId();
     if (view.owner !== owner) {   // another person: nothing of the previous one stays
-      Object.assign(view, { owner, scope: 'public', item: '', difficulty: FIRST_DIFFICULTY, speed: FIRST_SPEED, lastRun: undefined, circles: null,
+      Object.assign(view, { owner, scope: 'public', item: '', instrument: 'drum', picked: {}, difficulty: FIRST_DIFFICULTY, speed: FIRST_SPEED, lastRun: undefined, circles: null,
         circle: null, recommend: null, recBusy: false, circleSaving: 0, drafts: {}, highlight: false, dialog: null });
       cache.clear();
     }
     // A press still waiting for its confirmation, a notice, a failed read, a folded-out card or an unsaved setting
     // belongs to the visit it happened in.
-    Object.assign(view, { confirm: '', notice: null, circlesFailed: false, membersFailed: 0, recFailed: false, joinOpen: false, circleDraft: null, dialog: null });
+    Object.assign(view, { open: '', find: { songs: '', scopes: '' }, confirm: '', notice: null, circlesFailed: false, membersFailed: 0, recFailed: false, joinOpen: false, circleDraft: null, dialog: null });
     // Taking part in the public board or not, changed on another page since the last visit: the public boards I saw
     // then are read again before they count as fresh.
     const onBoard = signedIn() ? account().user.onBoard : null;
@@ -1043,17 +1147,22 @@
       }
     }
     if (!itemOf(view.item)) {
-      const ids = items().map(item => item.id);
-      view.item = recent.find(id => ids.includes(id)) || ids[0] || '';
+      // Nothing chosen yet: the side of the mat the app is on (app.js), its latest song of mine, else its first.
+      const side = opts.instrument === 'piano' || opts.instrument === 'drum' ? opts.instrument : 'drum';
+      const ids = items().map(item => item.id), mine = shelf(side).map(item => item.id);
+      view.item = recent.find(id => mine.includes(id)) || mine[0] || recent.find(id => ids.includes(id)) || ids[0] || '';
     }
+    view.instrument = instrumentOf(itemOf(view.item));
+    if (view.item) view.picked[view.instrument] = view.item;
     view.focusCircles = opts.focus === 'circles';   // only for this visit: never left over for a later one
     current = cache.get(keyOf()) || null;
     host.addEventListener('click', onClick);
     host.addEventListener('submit', onSubmit);
     host.addEventListener('close', onDialogClosed, true);
     host.addEventListener('input', onInput);
+    host.addEventListener('keydown', onKey);
+    root.document.addEventListener('click', onOutside);
     host.addEventListener('scroll', onScroll, true);   // a strip's own scroll does not bubble
-    host.addEventListener('wheel', onWheel, { passive: false });
     root.addEventListener('resize', onResize);
     const acct = account();
     unsubscribe = acct && typeof acct.onChange === 'function' ? acct.onChange(onAccount) : null;
@@ -1076,8 +1185,9 @@
     host.removeEventListener('submit', onSubmit);
     host.removeEventListener('close', onDialogClosed, true);
     host.removeEventListener('input', onInput);
+    host.removeEventListener('keydown', onKey);
+    root.document.removeEventListener('click', onOutside);
     host.removeEventListener('scroll', onScroll, true);
-    host.removeEventListener('wheel', onWheel, { passive: false });
     root.removeEventListener('resize', onResize);
     if (typeof unsubscribe === 'function') unsubscribe();
     unsubscribe = null;

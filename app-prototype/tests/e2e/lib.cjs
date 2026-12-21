@@ -75,6 +75,13 @@ async function newFirstVisitPage(browser, viewport = { width: 1440, height: 1000
   const { followMode = 'tap', ...contextOptions } = extra || {};
   const context = await browser.newContext(Object.assign({ viewport }, contextOptions));
   const page = await context.newPage();
+  // A first visit opens on the piano and shows a tour over the first song panel (panel-tour.js); the checks were
+  // written for the drums' side and a bare panel, so they start there unless they choose otherwise.
+  await page.addInitScript(() => {
+    if (location.hostname !== '127.0.0.1') return;
+    if (!localStorage.getItem('beatlab-instrument')) localStorage.setItem('beatlab-instrument', 'drum');
+    if (!localStorage.getItem('beatlab-panel-tour-seen-1')) localStorage.setItem('beatlab-panel-tour-seen-1', '1');
+  });
   if (followMode) {
     await page.addInitScript(mode => {
       if (location.hostname === '127.0.0.1' && !localStorage.getItem('beatlab-follow-mode')) localStorage.setItem('beatlab-follow-mode', mode);

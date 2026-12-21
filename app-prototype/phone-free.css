@@ -5,7 +5,7 @@
   body.free-stage,.free-stage-view,.free-kit,.free-kit.free-piano{background:#07060e}
   /* 舞台是 fixed 的，body 自己没有高度：撑满一屏，量布局的工具才不会把整页当成被 body 裁掉 */
   body.free-stage{min-height:100vh;min-height:100dvh}
-  .free-stage-view{--stage-left:max(10px,env(safe-area-inset-left));--stage-right:max(10px,env(safe-area-inset-right));--stage-top:8px;--stage-bottom:8px}
+  .free-stage-view{--stage-left:max(10px,env(safe-area-inset-left));--stage-right:max(10px,env(safe-area-inset-right));--stage-top:calc(8px + var(--ph-safe-top));--stage-bottom:8px}
 
   /* ---- 顶上：角落里的小玻璃按钮，鼓 / 琴开关在正中；不放品牌字（标题留给读屏） ---- */
   .free-stage-bar{gap:var(--ph-gap);padding:var(--stage-top) var(--stage-right) 0 var(--stage-left);background:none}

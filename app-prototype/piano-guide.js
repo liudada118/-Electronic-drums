@@ -71,11 +71,16 @@
   const G = {
     open: false, step: 0, root: null, stage: null, card: null, layer: null,
     eyebrow: null, title: null, text: null, noteEl: null, next: null, back: null, steps: [],
-    chips: [], raf: 0, sweepTimer: 0, opener: null, opts: null, cardBox: null, copy: null, stageBox: null, boxSig: '',
+    chips: [], raf: 0, sweepTimer: 0, opener: null, t: 0, last: 0, opts: null, cardBox: null, copy: null, stageBox: null, boxSig: '',
     // play mode: {mode, song}, the road canvas, the step-4 state (lane), the verdict over the road, the song and status
     play: null, road: null, roadCtx: null, roadSize: { w: 0, h: 0, dpr: 1 }, lane: null,
     judgeEl: null, songEl: null, statusEl: null, skip: null, brand: null, closeEl: null, mark: null,
   };
+  // The guide's own clock for its flights and camera moves: it follows the screen's frames and moves at most 40 ms a
+  // frame, so a stall (the 3D scene still loading, a shader compiling) holds a flight where it is instead of letting it
+  // jump the rest of the way in one frame — the zones came down all at once, as if thrown, now and then.
+  const clock = () => G.t;
+  function tickClock(now) { G.t += clamp(now - (G.last || now), 0, 40); G.last = now; }
   const padById = (id) => PADS.find((p) => p.id === id);
   const playing = () => !!G.play;
   const steps = () => (playing() ? PLAY_STEPS : STEPS);
@@ -251,7 +256,7 @@
       // Back from the merge: the key caps go out to the keys again.
       G.chips.forEach((c, i) => {
         c.mode = 'key'; c.anims = []; c.land = null; c.tA = 1; c.tS = 1; c.dA = 0; c.pA = 1;
-        c.fly = { from: { x: c.x, y: c.y, w: c.w, h: c.h }, at: performance.now() + dur(60 + 45 * i), ms: dur(950) };
+        c.fly = { from: { x: c.x, y: c.y, w: c.w, h: c.h }, at: clock() + dur(80 + 90 * i), ms: dur(1500) };
       });
     } else if (n === 2) {
       // The eight key caps lift out of the artwork and fly onto their keys.
@@ -260,14 +265,15 @@
         c.mode = 'key'; c.anims = []; c.land = null;
         c.x = x; c.y = y; c.tS = 1; c.tA = 0; c.pA = 0; c.dA = 0;
         sizeChip(c, w, h);
-        anim(c, 'tA', 1, 170, 30 + 30 * i);
-        c.fly = { from: { x, y, w, h }, at: performance.now() + dur(360 + 55 * i), ms: dur(1000) };
-        anim(c, 'dA', 1, 220, 950 + 55 * i);
-        anim(c, 'pA', 1, 280, 970 + 55 * i);
+        // one after the other and slowly (1.6 s each, 110 ms apart), so the eye can follow each cap to its key
+        anim(c, 'tA', 1, 200, 30 + 40 * i);
+        c.fly = { from: { x, y, w, h }, at: clock() + dur(420 + 110 * i), ms: dur(1600) };
+        anim(c, 'dA', 1, 350, 1360 + 110 * i);
+        anim(c, 'pA', 1, 420, 1400 + 110 * i);
         c.land = () => lit(c.pad, 0.75);
       });
     } else if (n === 3) {
-      const now = performance.now();
+      const now = clock();
       G.chips.forEach((c, i) => {
         c.anims = []; c.land = null; c.mode = 'mat';
         c.tA = 1; c.tS = 1; c.dA = 0; c.pA = 0;
@@ -303,7 +309,7 @@
 
   function anim(chip, key, to, ms, delay) {
     chip.anims.push({
-      key, to, ms: Math.max(30, dur(ms || 200)), at: performance.now() + dur(delay || 0), from: null,
+      key, to, ms: Math.max(30, dur(ms || 200)), at: clock() + dur(delay || 0), from: null,
     });
   }
 
@@ -545,7 +551,7 @@
     placeCard(4);
     G.lane.geo = roadGeometry();
     placeJudge();
-    const now = performance.now();
+    const now = clock();
     // The key caps fly from where they are (the mat) down under their lanes, left to right.
     G.chips.forEach((c, i) => {
       c.anims = []; c.land = null; c.mode = 'lane';
@@ -778,8 +784,9 @@
   function frame(now) {
     if (!G.open) return;
     G.raf = requestAnimationFrame(frame);
+    tickClock(now);
     if (window.BeatPianoKit?.tick) window.BeatPianoKit.tick();   // the key positions follow the 3D keyboard
-    updateChips(now);
+    updateChips(clock());
     if (playing()) drawRoad(now);
   }
 
@@ -835,6 +842,7 @@
       G.fromPageTimer = setTimeout(() => G.root.classList.remove('from-page'), 450);
     }
     resize();
+    G.last = 0;
     setStep(1, true);
     G.raf = requestAnimationFrame(frame);
     G.next.focus({ preventScroll: true });

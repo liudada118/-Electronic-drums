@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Canyon echo, geometric record cover</title>
+  <rect width="480" height="480" fill="#85d6c3"/>
+  <circle cx="325" cy="130" r="56" fill="#e6efd6"/><path d="M0 380L107 170l90 120 60-70 148 160 195-60v60z" fill="#123f36"/><path d="M107 170l-34 46h20l14-18 18 24 16-12z" fill="#e6efd6"/><path d="M0 380h480" stroke="#347965" stroke-width="4"/>
+  <g fill="#123f36" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE A</text></g>
+  <path d="M30 54h420" stroke="#123f36" stroke-width="1"/>
+  <text x="30" y="450" fill="#123f36" font-family="Arial,sans-serif" font-size="46" font-weight="700">47</text>
+  <g fill="#123f36"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

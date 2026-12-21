@@ -96,12 +96,17 @@
   const G = {
     open: false, step: 0, root: null, canvas: null, card: null, layer: null,
     eyebrow: null, title: null, text: null, noteEl: null, next: null, back: null, steps: [],
-    chips: [], raf: 0, audio: undefined, sweepTimer: 0, opener: null,
+    chips: [], raf: 0, audio: undefined, sweepTimer: 0, opener: null, t: 0, last: 0,
     // play mode: mode 'play', its options and song line ({opts, song}), the road canvas, the step-4 state (lane),
     // the verdict over the road, the song and status lines
     mode: 'free', play: null, road: null, roadCtx: null, roadSize: { w: 0, h: 0, dpr: 1 }, lane: null,
     judgeEl: null, songEl: null, statusEl: null, skip: null, brand: null, closeEl: null, copy: null,
   };
+  // The guide's own clock for its flights and camera moves: it follows the screen's frames and moves at most 40 ms a
+  // frame, so a stall (the 3D scene still loading, a shader compiling) holds a flight where it is instead of letting it
+  // jump the rest of the way in one frame — the zones came down all at once, as if thrown, now and then.
+  const clock = () => G.t;
+  function tickClock(now) { G.t += clamp(now - (G.last || now), 0, 40); G.last = now; }
   const playing = () => G.mode === 'play';
   const padById = (id) => PADS.find((p) => p.id === id);
   const steps = () => (playing() ? PLAY_STEPS : STEPS);
@@ -310,26 +315,27 @@
       G.chips.forEach((c, i) => {
         c.mode = 'pad'; c.anims = []; c.land = null; c.tA = 0; c.tS = 1; c.dA = 1;
         anim(c, 'pA', 1, 200);
-        c.fly = { from: { x: c.x, y: c.y }, at: performance.now() + dur(60 + 45 * i), ms: dur(950) };
+        c.fly = { from: { x: c.x, y: c.y }, at: clock() + dur(80 + 90 * i), ms: dur(1500) };
       });
     } else if (n === 2) {
       // The eight zones lift out of the artwork and fly to their pieces.
       G.chips.forEach((c, i) => {
         const { x, y, w, h } = cropRect(c.pad, source);
         c.mode = 'pad'; c.anims = []; c.land = null;
-        // Start on the artwork: the flight begins a little later, so it takes the zone as its start.
+        // Start on the artwork: the flight begins a little later, so it takes the zone as its start. One after the
+        // other and slowly (1.6 s each, 110 ms apart), so the eye can follow each zone to its piece.
         c.x = x; c.y = y; c.tS = 1; c.tA = 0; c.pA = 0; c.dA = 0;
         sizeChip(c, w, h);
-        anim(c, 'tA', 1, 170, 30 + 30 * i);
-        c.fly = { from: { x, y }, at: performance.now() + dur(360 + 55 * i), ms: dur(1000) };
-        anim(c, 'tS', 0.32, 460, 620 + 55 * i);
-        anim(c, 'tA', 0, 260, 900 + 55 * i);
-        anim(c, 'dA', 1, 220, 950 + 55 * i);
-        anim(c, 'pA', 1, 280, 970 + 55 * i);
+        anim(c, 'tA', 1, 200, 30 + 40 * i);
+        c.fly = { from: { x, y }, at: clock() + dur(420 + 110 * i), ms: dur(1600) };
+        anim(c, 'tS', 0.32, 700, 840 + 110 * i);
+        anim(c, 'tA', 0, 400, 1290 + 110 * i);
+        anim(c, 'dA', 1, 350, 1360 + 110 * i);
+        anim(c, 'pA', 1, 420, 1400 + 110 * i);
         c.land = () => lit(c.pad, 0.75);
       });
     } else if (n === 3) {
-      const now = performance.now();
+      const now = clock();
       G.chips.forEach((c, i) => {
         c.anims = []; c.land = null; c.mode = 'mat';
         c.tA = 1; c.tS = 1; c.dA = 0; c.pA = 0;
@@ -363,7 +369,7 @@
   function anim(chip, key, to, ms, delay) {
     chip.anims.push({
       key, to, ms: Math.max(30, dur(ms || 200)),
-      at: performance.now() + dur(delay || 0), from: null,
+      at: clock() + dur(delay || 0), from: null,
     });
   }
 
@@ -579,7 +585,7 @@
     placeCard(4);
     G.lane.geo = roadGeometry();
     placeJudge();
-    const now = performance.now();
+    const now = clock();
     // The patterns fly from where they are (the mat) down to their lanes, in lane order.
     G.chips.forEach((c, i) => {
       c.anims = []; c.land = null; c.mode = 'lane';
@@ -893,7 +899,7 @@
     }
     const from = K.camera.view && K.camera.view.enabled ? K.camera.view : { offsetX: 0, offsetY: 0 };
     K.move = {
-      at: performance.now(), ms: dur(1100),
+      at: clock(), ms: dur(1100),
       fromPos: K.camera.position.clone(), fromTarget: K.controls.target.clone(), fromFov: K.camera.fov,
       fromX: from.offsetX, fromY: from.offsetY,
       pos: new T.Vector3().fromArray(place.pos), target: new T.Vector3().fromArray(place.target), fov: place.fov,
@@ -1765,13 +1771,14 @@
   function frame(now) {
     if (!G.open) return;
     G.raf = requestAnimationFrame(frame);
+    tickClock(now);
     if (K && K.ready) {
       K.controls.update();
-      stepCameraMove(now);
+      stepCameraMove(clock());
       update3D(now);
       K.renderer.render(K.scene, K.camera);
     }
-    updateChips(now);
+    updateChips(clock());
     if (playing()) drawRoad(now);
   }
 
@@ -1821,6 +1828,7 @@
     G.root.classList.toggle('has3d', !!(K && K.ready));
     note(noteText);
     resize();
+    G.last = 0;
     setStep(1, true);
     if (!K) start3D();
     G.raf = requestAnimationFrame(frame);

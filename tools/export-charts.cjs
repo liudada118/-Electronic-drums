@@ -7,6 +7,7 @@ const vm = require('vm');
 const REPO = path.resolve(__dirname, '..');
 const BeatEngine = require(path.join(REPO, 'app-prototype', 'engine.js'));
 const BeatFullTrackCharts = require(path.join(REPO, 'app-prototype', 'full-track-charts.js'));
+const BeatPiano = require(path.join(REPO, 'app-prototype', 'piano.js'));
 
 // full-tracks-data.js sets window.BeatFullTrackCatalog; run it in a vm context
 const catalogSrc = fs.readFileSync(path.join(REPO, 'app-prototype', 'full-tracks-data.js'), 'utf8');
@@ -15,15 +16,8 @@ vm.createContext(catalogCtx);
 vm.runInContext(catalogSrc, catalogCtx);
 const BeatFullTrackCatalog = catalogCtx.window.BeatFullTrackCatalog;
 
-// Static data from app.js (lines 44 and 61)
-const songs = [
-  { id: 'sunset', bpm: 90,  bars: 8, pattern: 'pop'    },
-  { id: 'neon',   bpm: 110, bars: 8, pattern: 'electro' },
-  { id: 'city',   bpm: 100, bars: 8, pattern: 'funk'    },
-  { id: 'moon',   bpm: 75,  bars: 8, pattern: 'lofi'    },
-  { id: 'pulse',  bpm: 120, bars: 8, pattern: 'rock'    },
-  { id: 'blue',   bpm: 85,  bars: 8, pattern: 'jazz'    }
-];
+// The drum side's short songs, the list app.js shows (drum-songs.js).
+const songs = require(path.join(REPO, 'app-prototype', 'drum-songs.js'));
 
 const lessons = [
   { id: 'pulse',       bpm: 75 },
@@ -48,6 +42,7 @@ function computeHash(notes) {
 const output = {};
 let songCount = 0;
 let lessonCount = 0;
+let pianoCount = 0;
 let fullCount = 0;
 
 // Short songs: key "<itemId>:<difficulty>:<speed>"
@@ -64,6 +59,20 @@ songs.forEach(function (song) {
       const key = song.id + ':' + difficulty + ':' + SPEED_STRS[speed];
       output[key] = { notes: chart.notes, duration: chart.duration, hash: computeHash(chart.notes) };
       songCount += 1;
+    });
+  });
+});
+
+// Piano songs (piano.js): key "<itemId>:<difficulty>:<speed>", built as the page builds them (Piano.createChart
+// takes the speed and rounds the tempo itself). Their notes name keys ('do' … 'doHi') instead of drums.
+BeatPiano.SONGS.forEach(function (song) {
+  DIFFICULTIES.forEach(function (difficulty) {
+    SPEEDS.forEach(function (speed) {
+      const chart = BeatPiano.createChart(song, { difficulty: difficulty, speed: speed });
+      const notes = chart.notes.map(function (n) { return { pad: n.pad, time: n.time, velocity: n.velocity, id: n.id }; });
+      const key = song.id + ':' + difficulty + ':' + SPEED_STRS[speed];
+      output[key] = { notes: notes, duration: chart.duration, hash: computeHash(notes) };
+      pianoCount += 1;
     });
   });
 });
@@ -111,6 +120,7 @@ fs.writeFileSync(outPath, JSON.stringify(output, null, 2));
 const total = Object.keys(output).length;
 console.log('导出完成: 共 ' + total + ' 个谱面（唯一 key）');
 console.log('  短曲 (songs):        ' + songCount + ' 个');
+console.log('  钢琴 (piano):        ' + pianoCount + ' 个');
 console.log('  练习 (lessons):      ' + lessonCount + ' 个');
 console.log('  完整曲目 (full):     ' + fullCount + ' 个');
 console.log('示例 key:', Object.keys(output).slice(0, 6));

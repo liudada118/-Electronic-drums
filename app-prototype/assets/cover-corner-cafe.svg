@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Corner cafe, geometric record cover</title>
+  <rect width="480" height="480" fill="#ffd36e"/>
+  <circle cx="313" cy="170" r="90" fill="#fff4cf"/><path d="M173 170q20 110 -10 210h24q24-100 -2-210z" fill="#3d2c06"/><path d="M173 170q57 -52 124 -21q-57 -20 -124 21z" fill="#3d2c06"/><path d="M173 170q50 -17 107 40q-50 -20 -107 -40z" fill="#3d2c06"/><path d="M173 170q-48 -16 -104 42q48 -20 104 -42z" fill="#3d2c06"/><path d="M173 170q-58 -50 -126 -18q58 -20 126 18z" fill="#3d2c06"/><path d="M0 360c120-20 240-20 480 0v20H0z" fill="#d39b1c"/>
+  <g fill="#3d2c06" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#3d2c06" stroke-width="1"/>
+  <text x="30" y="450" fill="#3d2c06" font-family="Arial,sans-serif" font-size="46" font-weight="700">38</text>
+  <g fill="#3d2c06"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

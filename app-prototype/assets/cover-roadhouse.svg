@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">Roadhouse, geometric record cover</title>
+  <rect width="480" height="480" fill="#f7a072"/>
+  <circle cx="245" cy="210" r="160" fill="#fde3d3"/><circle cx="245" cy="210" r="150" fill="none" stroke="#4b2212" stroke-width="10"/><circle cx="245" cy="210" r="118" fill="none" stroke="#c4643a" stroke-width="8"/><circle cx="245" cy="210" r="86" fill="none" stroke="#4b2212" stroke-width="6"/><circle cx="245" cy="210" r="54" fill="none" stroke="#c4643a" stroke-width="4"/><circle cx="245" cy="210" r="16" fill="#4b2212"/><path d="M395 90l40 -30" stroke="#4b2212" stroke-width="6" stroke-linecap="round"/>
+  <g fill="#4b2212" font-family="Arial,sans-serif" font-size="12" letter-spacing="3"><text x="30" y="36">JQTempo</text><text x="350" y="36">SIDE B</text></g>
+  <path d="M30 54h420" stroke="#4b2212" stroke-width="1"/>
+  <text x="30" y="450" fill="#4b2212" font-family="Arial,sans-serif" font-size="46" font-weight="700">44</text>
+  <g fill="#4b2212"><circle cx="400" cy="438" r="3"/><circle cx="416" cy="438" r="3"/><circle cx="432" cy="438" r="3"/></g>
+</svg>

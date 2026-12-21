@@ -44,7 +44,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .btn.acct-danger,.btn.lb-danger{background:#e5484d;color:#fff;box-shadow:none}
 .icon-btn{background:var(--glass);border-color:var(--glass-line);border-radius:14px}
 .icon-btn:hover{background:#ffffff14}
-.search,.catalog-selects select,.control-card select,.acct-field input,.lb-inline input,.ft-select select{background:#ffffff08;border-color:var(--glass-line)}
+.search,.control-card select,.acct-field input,.lb-inline input,.ft-select select{background:#ffffff08;border-color:var(--glass-line)}
 .chip{color:var(--muted)}
 .chip:hover{background:#ffffff0d}
 .chip.active{background:#fff;color:#0b0a14;border-color:#fff;font-weight:700}
