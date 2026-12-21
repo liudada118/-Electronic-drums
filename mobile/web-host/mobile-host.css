@@ -234,7 +234,8 @@ html[data-drum] [data-library-source="hifive"]{display:none}
 @media (max-height:500px) and (min-width:571px){
   /* overflow-y: on a screen too small for even this, the panel scrolls rather than cutting off 高级设置 */
   #drum-host{width:min(820px,calc(100% - 16px));max-width:calc(100% - 16px);max-height:calc(100dvh - 12px);overflow:hidden auto;border-radius:20px}
-  #drum-host .dh-body{display:flex;flex-direction:column;height:100%;padding:12px 14px 14px}
+  /* height:auto, not 100%: the dialog has no set height, and iOS WebKit resolves the percentage to ~0, collapsing the panel to its title bar. */
+  #drum-host .dh-body{display:flex;flex-direction:column;height:auto;padding:12px 14px 14px}
   #drum-host .dh-top{flex:none;margin-bottom:8px}
   #drum-host h2{font-size:16px}
   #drum-host .dh-close{width:var(--ph-ctl,32px);height:var(--ph-ctl,32px)}
