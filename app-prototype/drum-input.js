@@ -52,7 +52,9 @@
   const GRID_COLS = sensor.COLS + 1;
   const GRID_ROWS = sensor.ROWS + 1;
   // Zones as the player sees them on the drum side of the mat: the sensor's own picture mirrored.
-  const ZONE_ROWS = [[2, 1, 0], [4, 3], [7, 6, 5]];
+  // The zones in the order the player meets them on the drum side, left to right: hi-hat, crash, snare, high tom, kick,
+  // middle tom, floor tom, ride (the lanes of the game; zone 01 is the ride at the far right).
+  const ZONE_ORDER = [7, 6, 5, 4, 3, 2, 1, 0];
   const PAD_INFO = {
     crash: ['碎音镲', '碎镲', '#e8ebf0'], tomHi: ['高音通鼓', '高通', '#f0a8cf'], ride: ['叮叮镲', '叮镲', '#86cdea'], snare: ['军鼓', '军鼓', '#a5dbca'],
     tomMid: ['中音通鼓', '中通', '#bdacf0'], hat: ['踩镲', '踩镲', '#e7cf90'], kick: ['底鼓', '底鼓', '#ff8968'], tomLo: ['低音通鼓', '低通', '#8fa4ee'],
@@ -714,10 +716,10 @@
     return FACE_HINT;
   }
 
-  // The eight cards of the side being read: the drum's 3-2-3, or the piano's eight keys in a row.
+  // The eight cards of the side being read: the drum's eight zones from the player's left to right, or the piano's keys.
   function zoneCardsHTML() {
     if (piano()) return layout().pads.map((_, zone) => `<div class="sp-zone key" data-zone="${zone}"><span>${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`).join('');
-    return ZONE_ROWS.map((row) => row.map((zone) => `<div class="sp-zone${row.length === 2 ? ' wide' : ''}" data-zone="${zone}"><span>${zoneLabel(zone)} ${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`).join('')).join('');
+    return ZONE_ORDER.map((zone) => `<div class="sp-zone" data-zone="${zone}"><span>${zoneLabel(zone)} ${escapeHtml(zoneInfo(zone).name)}</span><div class="sp-meter"><i></i><b></b></div></div>`).join('');
   }
 
   function build() {
@@ -896,7 +898,7 @@
     if (!previewAudio) { previewAudio = new Voices(); previewAudio.setVolume(0.65); }
     try { await previewAudio.unlock(); } catch (_) { toast('声音没有启动，请再点一次“试听”。'); return; }
     const side = layout();
-    const order = side.name === 'piano' ? side.pads.map((_, zone) => zone) : ZONE_ROWS.flat();
+    const order = side.name === 'piano' ? side.pads.map((_, zone) => zone) : ZONE_ORDER;
     const start = previewAudio.now + 0.05;
     order.forEach((zone, index) => {
       const pad = side.pads[zone];

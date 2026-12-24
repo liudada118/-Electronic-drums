@@ -1,0 +1,101 @@
+/* JQTempo · the play page fills the screen (2026-12-23)
+
+   The stage (lanes over the 3D kit) takes every pixel the screen has left: the more lane there is above the judging
+   line, the more of what is coming shows (app.js drawKitChart, the notes keep their speed). So:
+   - 电脑 / 平板: the page is exactly one screen high and the stage grows into all of it (it used to stop at 430 px and
+     leave the foot of the window empty); the footer's two lines of hints go (the volume of a whole song stays); the top
+     bar is lower; on a wide screen the title, the numbers and the buttons share one row.
+   - 全屏演奏 (the ⛶ button, html.play-focus, app.js setPlayFocus): no side bar, no top bar, one thin row for the title,
+     the numbers and the buttons; on a phone the volume, the connection and the guide button step aside for it.
+   Loaded after every other style sheet. */
+
+/* ---------------------------------------------------------------- 电脑、平板、手机竖屏 (the ordinary shell) */
+@media not all and (max-height:500px) and (min-width:571px){
+  .shell:not(.ph-shell) .main-wrap:has(>.game-page){display:flex;flex-direction:column;height:100vh;height:100dvh}
+  .shell:not(.ph-shell) .main-wrap:has(>.game-page)>.topbar{flex:none;height:60px}
+  .shell:not(.ph-shell) .page.game-page{flex:1 1 auto;min-height:0;width:100%;margin-inline:auto;display:flex;flex-direction:column;
+    padding-top:14px;padding-bottom:14px;overflow:hidden}
+  .shell:not(.ph-shell) .game-page>*{flex:none}
+  .shell:not(.ph-shell) .game-page>.stage,.shell:not(.ph-shell) .game-page>.stage.kit-stage{flex:1 1 auto;height:auto;min-height:240px}
+  .shell:not(.ph-shell) .game-header{margin-bottom:12px}
+  .shell:not(.ph-shell) .game-song>div{min-width:0}
+  .shell:not(.ph-shell) .game-song h1,.shell:not(.ph-shell) .game-song p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .shell:not(.ph-shell) .game-stats{padding-top:7px;padding-bottom:7px;margin-bottom:10px}
+  .shell:not(.ph-shell) .game-stats .stat-pair strong{font-size:21px}
+  .shell:not(.ph-shell) .game-progress{margin-bottom:10px}
+  /* the footer: only a whole song's music volume is left of it, at the right under the stage */
+  .shell:not(.ph-shell) .game-page .game-bottom{margin-top:8px;justify-content:flex-end}
+  .shell:not(.ph-shell) .game-page .game-bottom>span{display:none}
+  .shell:not(.ph-shell) .game-page .game-bottom:not(:has(.game-music)){display:none}
+  .shell:not(.ph-shell) .game-page .game-credit{margin-top:4px}
+}
+
+/* one row for the title, the numbers and the buttons: a wide screen, or any screen in 全屏演奏 that has room for it */
+@media (min-width:1400px) and (min-height:501px){
+  .shell:not(.ph-shell) .page.game-page{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);
+    column-gap:22px;align-items:center}
+  .shell:not(.ph-shell) .game-page>.game-header{display:contents}
+  .shell:not(.ph-shell) .game-song{grid-area:1/1;margin-bottom:12px;min-width:0}
+  .shell:not(.ph-shell) .game-page>.game-stats{grid-area:1/2;margin-bottom:12px;padding:7px 20px;justify-content:space-around}
+  .shell:not(.ph-shell) .game-stats .stat-pair{flex-direction:column;align-items:flex-start;gap:1px;line-height:1.3}
+  .shell:not(.ph-shell) .game-stats .stat-pair strong{font-size:20px!important;white-space:nowrap}
+  .shell:not(.ph-shell) .game-stats .stat-pair small{white-space:nowrap}
+  .shell:not(.ph-shell) .game-actions{grid-area:1/3;margin-bottom:12px}
+  .shell:not(.ph-shell) .game-page>.game-progress{grid-area:2/1/3/-1}
+  .shell:not(.ph-shell) .game-page>.stage{grid-area:3/1/4/-1;align-self:stretch}
+  .shell:not(.ph-shell) .game-page>:not(.game-header,.game-stats,.game-progress,.stage){grid-column:1/-1}
+}
+
+/* ---------------------------------------------------------------- 全屏演奏 */
+html.play-focus .shell>.sidebar,html.play-focus .rail-handle,html.play-focus .shell .topbar{display:none!important}
+html.play-focus .shell{display:block}
+html.play-focus .shell .main-wrap{margin-left:0!important;padding-bottom:0!important;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+html.play-focus .shell .page.game-page{max-width:none;padding:10px 22px 12px}
+
+@media not all and (max-height:500px) and (min-width:571px){
+  @media (min-width:960px){
+    html.play-focus .shell:not(.ph-shell) .page.game-page{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);
+      column-gap:20px;align-items:center}
+    html.play-focus .shell:not(.ph-shell) .game-page>.game-header{display:contents}
+    html.play-focus .shell:not(.ph-shell) .game-song{grid-area:1/1;margin-bottom:10px;min-width:0}
+    html.play-focus .shell:not(.ph-shell) .game-song img{width:44px;height:44px}
+    html.play-focus .shell:not(.ph-shell) .game-page>.game-stats{grid-area:1/2;margin-bottom:10px;padding:6px 18px;justify-content:space-around}
+    html.play-focus .shell:not(.ph-shell) .game-stats .stat-pair{flex-direction:column;align-items:flex-start;gap:1px;line-height:1.3}
+    html.play-focus .shell:not(.ph-shell) .game-stats .stat-pair strong{font-size:19px!important;white-space:nowrap}
+    html.play-focus .shell:not(.ph-shell) .game-stats .stat-pair small{white-space:nowrap}
+    html.play-focus .shell:not(.ph-shell) .game-actions{grid-area:1/3;margin-bottom:10px}
+    html.play-focus .shell:not(.ph-shell) .game-page>.game-progress{grid-area:2/1/3/-1;margin-bottom:8px}
+    html.play-focus .shell:not(.ph-shell) .game-page>.stage{grid-area:3/1/4/-1;align-self:stretch}
+    html.play-focus .shell:not(.ph-shell) .game-page>:not(.game-header,.game-stats,.game-progress,.stage){grid-column:1/-1}
+  }
+}
+
+/* 手机横屏 (the phone shell, and a phone browser held sideways): one thin row over the stage */
+@media (max-height:500px) and (min-width:571px){
+  html.play-focus .shell .page.game-page{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);
+    column-gap:10px;row-gap:5px;height:auto;flex:1 1 auto;min-height:0;padding:calc(5px + var(--ph-safe-top,0px)) 12px 8px;overflow:hidden;align-items:center}
+  html.play-focus .shell .game-page>*{margin:0}
+  html.play-focus .shell .game-page>.game-header{display:contents}
+  html.play-focus .shell .game-song{grid-area:1/1;min-width:0;gap:8px}
+  html.play-focus .shell .game-song .icon-btn{width:30px;height:30px;min-width:0;min-height:0}
+  html.play-focus .shell .game-song img{width:28px;height:28px;border-radius:7px}
+  html.play-focus .shell .game-song>div{min-width:0}
+  html.play-focus .shell .game-song h1{font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html.play-focus .shell .game-song p{display:none}
+  html.play-focus .shell .game-page>.game-stats{grid-area:1/2;display:flex;justify-content:center;gap:16px;min-width:0;padding:0;border:0;background:none;backdrop-filter:none}
+  html.play-focus .shell .game-stats .stat-pair{flex-direction:row;align-items:baseline;gap:5px;min-width:0}
+  html.play-focus .shell .game-stats .stat-pair small{font-size:10px;white-space:nowrap}
+  html.play-focus .shell .game-stats .stat-pair strong{font-size:15px!important;line-height:1.2;white-space:nowrap}
+  html.play-focus .shell .game-actions{grid-area:1/3;gap:6px;flex-wrap:nowrap}
+  html.play-focus .shell .game-actions .icon-btn{width:30px;height:30px;min-width:0;min-height:0}
+  html.play-focus .shell .game-actions .game-volume,html.play-focus .shell .game-actions .connection-pill,
+  html.play-focus .shell .game-actions .play-guide-btn,html.play-focus .shell .game-actions .music-toggle{display:none}
+  html.play-focus .shell .game-page>.game-progress{grid-area:2/1/3/-1;height:3px}
+  html.play-focus .shell .game-page>.stage,html.play-focus .shell .game-page>.stage.kit-stage{grid-area:3/1/4/-1;align-self:stretch;height:auto;min-height:0}
+  html.play-focus .shell .game-page>:not(.game-header,.game-stats,.game-progress,.stage){grid-column:1/-1}
+  html.play-focus .shell .game-page .game-bottom:not(:has(.game-music)),html.play-focus .shell .game-page .game-credit{display:none}
+}
+/* 手机竖屏: the bar of pages at the foot goes too */
+@media (max-width:570px){
+  html.play-focus .shell .page.game-page{padding:10px 12px 12px}
+}

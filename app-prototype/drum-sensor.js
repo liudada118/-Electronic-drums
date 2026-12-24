@@ -19,8 +19,9 @@
   var ROWS = 22, COLS = 32, CELLS = ROWS * COLS, FRAME = 1024, ZONES = 8;
   var MARKER = [0xaa, 0x55, 0x03, 0x99];
   var WIRE = FRAME + MARKER.length;
-  // Zones 01 ... 08 run left to right on the sensor face. Each row is mirrored on the playing side.
-  var ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
+  // Zones 01 ... 08 run left to right on the sensor face, so right to left on the playing side (the face mirrored):
+  // zone 01 is the ride at the player's far right, zone 08 the hi-hat at the far left.
+  var ZONE_PADS = ['ride', 'tomLo', 'tomMid', 'kick', 'tomHi', 'snare', 'crash', 'hat'];
   // noiseFloor 8: HITLAB looks at every point on its own, so a point that flickers between 0 and a few
   // readings at rest could start a strike; 8 is taken off every reading first, as before.
   // sensitivity 0.6 gives HITLAB's own quantizationSteps (2), retriggerMs 30 its minRetriggerMs (see stepsFor).
@@ -35,19 +36,19 @@
 
   // ---------- the surface ----------
 
+  // The drum side (鼓面改造, 2026-12-22): eight strips side by side, like the keys of the piano side, one drum each:
+  // zone z is the four columns 4z to 4z + 3, all 22 rows. Zones 01 ... 08 run left to right on the sensor's face, so
+  // right to left on the playing side, where the strips read hat, crash, snare, tomHi, kick, tomMid, tomLo, ride: the
+  // order of the lanes of the game and of the keys A S D F H J K L, so a strike lights the lane straight above it. The
+  // printed face (assets/drums/drums-face.webp) has the same strips: sensing column c sits at its pixel
+  // x = 437 + 50.1 (32 - c) (2048 x 1176), and the rows span its full height.
+  var ZONE_COLUMNS = [];
+  for (var stripZone = 0; stripZone < ZONES; stripZone += 1) ZONE_COLUMNS.push([4 * stripZone, 4 * stripZone + 3]);
   // Outlines of the eight zones in sensing coordinates (x along the 32 columns, y down the 22 rows).
-  var SHAPES = [
-    [1.8, 1.6, 10.2, 1.6, 10.2, 4.6, 4.3, 4.6, 4.3, 5.3, 1.8, 5.3],
-    [12.0, 1.6, 20.3, 1.6, 20.3, 4.6, 18.6, 4.6, 18.6, 5.3, 13.6, 5.3, 13.6, 4.6, 12.0, 4.6],
-    [22.2, 1.6, 30.5, 1.6, 30.5, 5.3, 28.2, 5.3, 28.2, 4.6, 22.2, 4.6],
-    [6.0, 6.2, 12.0, 6.2, 12.0, 7.2, 13.1, 7.2, 13.1, 8.2, 14.2, 8.2, 14.2, 13.9, 13.1, 13.9, 13.1, 14.9, 12.0, 14.9,
-      12.0, 15.9, 6.0, 15.9, 6.0, 14.9, 4.9, 14.9, 4.9, 13.9, 3.8, 13.9, 3.8, 8.2, 4.9, 8.2, 4.9, 7.2, 6.0, 7.2],
-    [20.3, 6.2, 26.3, 6.2, 26.3, 7.2, 27.4, 7.2, 27.4, 8.2, 28.5, 8.2, 28.5, 13.9, 27.4, 13.9, 27.4, 14.9, 26.3, 14.9,
-      26.3, 15.9, 20.3, 15.9, 20.3, 14.9, 19.2, 14.9, 19.2, 13.9, 18.1, 13.9, 18.1, 8.2, 19.2, 8.2, 19.2, 7.2, 20.3, 7.2],
-    [1.8, 17.1, 4.3, 17.1, 4.3, 17.8, 10.2, 17.8, 10.2, 20.6, 1.8, 20.6],
-    [13.5, 17.1, 18.5, 17.1, 18.5, 17.8, 20.3, 17.8, 20.3, 20.6, 11.9, 20.6, 11.9, 17.8, 13.5, 17.8],
-    [28.2, 17.1, 30.5, 17.1, 30.5, 20.6, 22.1, 20.6, 22.1, 17.8, 28.2, 17.8]
-  ];
+  var SHAPES = ZONE_COLUMNS.map(function (columns) {
+    var left = columns[0], right = columns[1] + 1;
+    return [left, 0, right, 0, right, ROWS, left, ROWS];
+  });
 
   function inShape(x, y, points) {
     var count = points.length / 2, inside = false;
@@ -638,7 +639,7 @@
 
   return {
     ROWS: ROWS, COLS: COLS, CELLS: CELLS, FRAME: FRAME, ZONES: ZONES,
-    MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), DEFAULTS: Object.assign({}, DEFAULTS), HITLAB_FULL: HITLAB_FULL, KEY_QUIET_MS: KEY_QUIET_MS,
+    MARKER: MARKER.slice(), ZONE_PADS: ZONE_PADS.slice(), ZONE_COLUMNS: ZONE_COLUMNS.map(function (columns) { return columns.slice(); }), DEFAULTS: Object.assign({}, DEFAULTS), HITLAB_FULL: HITLAB_FULL, KEY_QUIET_MS: KEY_QUIET_MS,
     RAW_INDEX: RAW_INDEX, ZONE_OF_CELL: ZONE_OF_CELL, ZONE_CELLS: ZONE_CELLS, LAYOUTS: LAYOUTS,
     KEY: { SPILL: KEY_SPILL, CORE: KEY_CORE, PACE: KEY_PACE, RELEASE: KEY_RELEASE, REPRESS: KEY_REPRESS, AGAIN: KEY_AGAIN, CREEP: KEY_CREEP, FALL: KEY_FALL, FULL: KEY_FULL },
     thresholdFor: thresholdFor, velocityOf: velocityOf, stepsFor: stepsFor, createFrameClock: createFrameClock, encodeFrame: encodeFrame, channelOf: channelOf, locate: locate,

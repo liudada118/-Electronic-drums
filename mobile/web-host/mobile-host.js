@@ -8,20 +8,22 @@
   // The eight pads in the native module's order, with the names and colours used until the pages'
   // own list (BeatLab.pads) is there.
   const PADS = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo'];
-  // Pad of each zone (01 … 08), as ZONE_PADS in the pages' drum-sensor.js. The zones run left to right
-  // on the sensor face and each row is mirrored on the playing side: top hat, crash, ride (A S D),
-  // middle tomHi, tomMid (F H), bottom snare, kick, tomLo (J K L).
-  const ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
-  // The default before the mirroring: a saved copy of it is the old default, not a choice.
-  const OLD_ZONE_PADS = PADS;
+  // Pad of each zone (01 … 08), as ZONE_PADS in the pages' drum-sensor.js. Eight strips of four columns side by
+  // side, like the keys of the piano side; they run left to right on the sensor face, so right to left on the
+  // playing side, where they read hat, crash, snare, tomHi, kick, tomMid, tomLo, ride (A S D F H J K L), the order
+  // of the game's lanes.
+  const ZONE_PADS = ['ride', 'tomLo', 'tomMid', 'kick', 'tomHi', 'snare', 'crash', 'hat'];
+  // The zones' layout the saved choices belong to. Choices saved for an earlier mat (three rows, then round zones
+  // laid out like a kit) name zones that are now elsewhere on the mat, so they are dropped for the new defaults.
+  const ZONE_VERSION = 3;
   // The eight keys on the piano side of the mat, as the pages name them (piano.js KEYS), key 0 … 7.
   const PIANO_KEYS = ['do', 're', 'mi', 'fa', 'sol', 'la', 'si', 'doHi'];
   const PAD_INFO = {
     crash: ['碎音镲', '碎镲', '#e8ebf0'], tomHi: ['高音通鼓', '高通', '#f0a8cf'], ride: ['叮叮镲', '叮镲', '#86cdea'], snare: ['军鼓', '军鼓', '#a5dbca'],
     tomMid: ['中音通鼓', '中通', '#bdacf0'], hat: ['踩镲', '踩镲', '#e7cf90'], kick: ['底鼓', '底鼓', '#ff8968'], tomLo: ['低音通鼓', '低通', '#8fa4ee'],
   };
-  // Zones as the player sees them on the drum side of the mat: three on top, two large ones, three below.
-  const ZONE_ROWS = [[2, 1, 0], [4, 3], [7, 6, 5]];
+  // Zones as the player sees them on the drum side of the mat, left to right (zone 08 first).
+  const ZONE_ORDER = [7, 6, 5, 4, 3, 2, 1, 0];
   const FRAME_MODES = [['auto', '自动识别'], ['prefix', '帧头在前'], ['suffix', '帧尾在后']];
   const BAUD_RATES = [1000000, 921600, 460800, 230400, 115200];
   // The two ways in, one button each. The native module is always told which one: left to itself it
@@ -78,9 +80,8 @@
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (_) { saved = {}; }
     const settings = JSON.parse(JSON.stringify(defaults));
-    if (Array.isArray(saved.zonePads) && saved.zonePads.length === PADS.length && saved.zonePads.every((pad) => pad === 'off' || PADS.includes(pad))) {
-      const old = saved.zonePads.every((pad, zone) => pad === OLD_ZONE_PADS[zone]);
-      if (!old) settings.zonePads = saved.zonePads.slice();
+    if (saved.zoneVersion === ZONE_VERSION && Array.isArray(saved.zonePads) && saved.zonePads.length === PADS.length && saved.zonePads.every((pad) => pad === 'off' || PADS.includes(pad))) {
+      settings.zonePads = saved.zonePads.slice();
     }
     if (Number.isFinite(saved.sensitivity)) settings.sensitivity = clamp(saved.sensitivity, 0, 1);
     // 连击间隔 saved before the drums were read by HITLAB (30 - 150, default 55) belonged to the old detection: HITLAB's
@@ -95,7 +96,7 @@
   }
 
   const settings = loadSettings();
-  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign({}, settings, { retriggerVersion: 2 }))); } catch (_) { /* storage full or blocked */ } };
+  const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign({}, settings, { retriggerVersion: 2, zoneVersion: ZONE_VERSION }))); } catch (_) { /* storage full or blocked */ } };
   const sound = { kit: 'studio', volume: 0.68 };
   // The side of the mat the pages play, so the native module reads the drum zones or the piano keys.
   // Not saved: the pages say it again when they load.
@@ -293,7 +294,7 @@
     dialog.id = 'drum-host';
     dialog.setAttribute('aria-labelledby', 'drum-host-title');
     const padOptions = PADS.map((pad) => `<option value="${pad}">${padInfo(pad).name}</option>`).join('') + '<option value="off">关闭</option>';
-    const zoneCard = (zone, wide) => `<div class="dh-zone${wide ? ' wide' : ''}" data-zone="${zone}"><span class="dh-zone-number">${zoneLabel(zone)} 区</span><select aria-label="${zoneLabel(zone)} 区对应的鼓" data-zone-pad="${zone}">${padOptions}</select><div class="dh-meter"><i></i><b></b></div></div>`;
+    const zoneCard = (zone) => `<div class="dh-zone" data-zone="${zone}"><span class="dh-zone-number">${zoneLabel(zone)} 区</span><select aria-label="${zoneLabel(zone)} 区对应的鼓" data-zone-pad="${zone}">${padOptions}</select><div class="dh-meter"><i></i><b></b></div></div>`;
     const choice = (transport) => {
       const item = CHOICES[transport];
       return `<button type="button" class="dh-choice" data-host="connect" data-transport="${transport}"${transport === 'usb' ? ' id="dh-connect"' : ''} aria-pressed="false">`
@@ -327,7 +328,7 @@
             <div class="dh-face-slot" id="dh-mat-slot"></div>
             <div class="dh-field"><div class="dh-label"><label for="dh-noise">底噪扣除</label><output id="dh-noise-label"></output></div><input type="range" id="dh-noise" min="0" max="${NOISE_MAX}" step="1"></div>
             <p class="hint">鼓面每个点的读数（0–255）都先减去这个数，再用来显示和识别击打。不敲鼓时图里有点在闪、或者没敲也响，就往上调，调到图里没有亮点为止。现在鼓面最大读数（未扣除）：<span id="dh-noise-peak">—</span></p>
-            <div class="dh-zones" id="dh-zones">${ZONE_ROWS.map((row) => row.map((zone) => zoneCard(zone, row.length === 2)).join('')).join('')}</div>
+            <div class="dh-zones" id="dh-zones">${ZONE_ORDER.map(zoneCard).join('')}</div>
             <p class="hint">八个格子的位置和鼓面一一对应，默认已经配好。横条是这个区的压力。不想用的区可以选“关闭”。</p>
             <div class="dh-reset"><button type="button" class="btn ghost dh-small" data-host="reset-zones">恢复默认对应</button></div>
           </section>

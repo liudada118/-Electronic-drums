@@ -3,7 +3,7 @@ package expo.modules.beatlabdrum.detect
 /**
  * The drum's sensing surface, as the fabric drum workbench defines it (client/src/drum/mapping.ts
  * and layout.ts): 22 rows by 32 columns of crossing points inside a 1024-byte frame, and the eight
- * default drum zones of the printed artwork.
+ * drum zones of the printed artwork, strips of four columns.
  *
  * Cells are numbered row * 32 + column in the canonical view (the front of the mat): row 0 at the
  * top, column 0 on the left. The channel table of the hardware counts from one, so the cell at
@@ -28,28 +28,19 @@ object SensorMap {
   val RAW_INDEX: IntArray = IntArray(POINTS) { rawIndex(it / COLS, it % COLS) }
 
   /**
-   * Outlines of the eight zones in sensing coordinates (x along the 32 columns, y down the 22
-   * rows), copied from SHAPES in layout.ts. Zone order: top row left to right, the two large
-   * middle zones, bottom row left to right.
+   * The eight zones of the drum side (鼓面改造, 2026-12-22): strips side by side like the keys of the
+   * piano side, as ZONE_COLUMNS in the pages' drum-sensor.js. Zone z is columns 4z to 4z + 3, all 22
+   * rows. Zones 01 ... 08 run left to right on the sensor face, so right to left on the playing side,
+   * where they read hi-hat, crash, snare, high tom, kick, mid tom, floor tom, ride: the order of the
+   * game's lanes.
    */
-  private val SHAPES: Array<DoubleArray> = arrayOf(
-    doubleArrayOf(1.8, 1.6, 10.2, 1.6, 10.2, 4.6, 4.3, 4.6, 4.3, 5.3, 1.8, 5.3),
-    doubleArrayOf(12.0, 1.6, 20.3, 1.6, 20.3, 4.6, 18.6, 4.6, 18.6, 5.3, 13.6, 5.3, 13.6, 4.6, 12.0, 4.6),
-    doubleArrayOf(22.2, 1.6, 30.5, 1.6, 30.5, 5.3, 28.2, 5.3, 28.2, 4.6, 22.2, 4.6),
-    doubleArrayOf(
-      6.0, 6.2, 12.0, 6.2, 12.0, 7.2, 13.1, 7.2, 13.1, 8.2, 14.2, 8.2, 14.2, 13.9, 13.1, 13.9, 13.1, 14.9, 12.0, 14.9,
-      12.0, 15.9, 6.0, 15.9, 6.0, 14.9, 4.9, 14.9, 4.9, 13.9, 3.8, 13.9, 3.8, 8.2, 4.9, 8.2, 4.9, 7.2, 6.0, 7.2
-    ),
-    doubleArrayOf(
-      20.3, 6.2, 26.3, 6.2, 26.3, 7.2, 27.4, 7.2, 27.4, 8.2, 28.5, 8.2, 28.5, 13.9, 27.4, 13.9, 27.4, 14.9, 26.3, 14.9,
-      26.3, 15.9, 20.3, 15.9, 20.3, 14.9, 19.2, 14.9, 19.2, 13.9, 18.1, 13.9, 18.1, 8.2, 19.2, 8.2, 19.2, 7.2, 20.3, 7.2
-    ),
-    doubleArrayOf(1.8, 17.1, 4.3, 17.1, 4.3, 17.8, 10.2, 17.8, 10.2, 20.6, 1.8, 20.6),
-    doubleArrayOf(13.5, 17.1, 18.5, 17.1, 18.5, 17.8, 20.3, 17.8, 20.3, 20.6, 11.9, 20.6, 11.9, 17.8, 13.5, 17.8),
-    doubleArrayOf(28.2, 17.1, 30.5, 17.1, 30.5, 20.6, 22.1, 20.6, 22.1, 17.8, 28.2, 17.8)
-  )
+  private val SHAPES: Array<DoubleArray> = Array(ZONES) { zone ->
+    val left = 4.0 * zone
+    val right = 4.0 * zone + 4
+    doubleArrayOf(left, 0.0, right, 0.0, right, ROWS.toDouble(), left, ROWS.toDouble())
+  }
 
-  /** Even-odd test of mapping.ts inShape(), with the same arithmetic. `points` is x0, y0, x1, y1, ... */
+  /** Even-odd test of drum-sensor.js inShape(), with the same arithmetic. `points` is x0, y0, x1, y1, ... */
   fun inPolygon(x: Double, y: Double, points: DoubleArray): Boolean {
     val count = points.size / 2
     var inside = false
@@ -65,10 +56,10 @@ object SensorMap {
     return inside
   }
 
-  /** Whether the centre of a canonical cell lies inside a zone's outline (mapping.ts shapeCells()). */
+  /** Whether the centre of a canonical cell lies inside a zone's outline (drum-sensor.js shapeCells()). */
   fun inZone(cell: Int, zone: Int): Boolean = inPolygon((cell % COLS) + 0.5, (cell / COLS) + 0.5, SHAPES[zone])
 
-  /** Zone of every canonical cell, 0-7, or -1 for a cell that belongs to no zone. */
+  /** Zone of every canonical cell, 0-7 (the strips cover the whole surface; -1 would be a cell in no zone). */
   val ZONE_OF_CELL: IntArray = IntArray(POINTS) { cell -> (0 until ZONES).firstOrNull { inZone(cell, it) } ?: -1 }
 
   /** Frame offsets of the cells of each zone. */

@@ -5,7 +5,9 @@ import XCTest
 /// (samples/hitlab-golden.txt, made by the pages' copy with BeatSensor's zones) and through HitlabAlgorithm here.
 /// A port of HitlabParityTest.kt, with the same generator and the same golden file.
 final class HitlabParityTests: XCTestCase {
-  private let spots = [(2, 3), (2, 13), (2, 23), (9, 7), (9, 21), (18, 3), (18, 13), (18, 23), (5, 14), (16, 9)]
+  /// Where the generated strikes land: inside each of the eight strips (zone z is columns 4z to 4z + 3), then
+  /// two spots across the edge between two strips.
+  private let spots = [(9, 0), (4, 4), (12, 8), (7, 12), (14, 16), (3, 20), (10, 24), (16, 28), (10, 6), (11, 18)]
 
   /// MINSTD, exact in 64-bit integers; the same generator as the golden file.
   private struct Lcg {

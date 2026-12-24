@@ -24,50 +24,50 @@
    for play-guide.js; 'learn' is the 使用指导 button of a page, with no song: it ends on 完成 ('done'). app.js brings the sound and decides what closing means (onClose: 'start' 开始演奏, 'skip' 跳过,
    'close' ✕ / Esc, 'done' 回到演奏, 'leave' the page changed); hit(pad, velocity, at, silent) takes the sensor
    drum's hits; playOpen tells whether it is open. BeatGuide.isOpen stays the free page's guide alone. */
+// The kit itself (its pieces, where they stand, the logo) is drum-kit-3d.js, shared with the game.
+import { buildKit } from './drum-kit-3d.js?v=20261223.1';   // the same address in guide.js and game-kit.js: one module
+
 (() => {
   'use strict';
 
-  const MAT = { src: 'assets/drums/drums-face.webp', w: 2048, h: 1176 };
+  const MAT = { src: 'assets/drums/drums-face.webp?v=20261222.2', w: 2048, h: 1176 };
   // A phone held sideways (phone-landscape.css): the mat stands on the right, the words on the left, and the mat's
   // printed caption is never under them; on the steps that show the mat, the kit stands above the words, beside it.
   const land = () => innerWidth >= 571 && innerHeight <= 500;
-  // Each crop encloses one complete printed pattern in the original image's pixel coordinates.
-  const zones = [
-    { crop: [498, 54, 438, 225], outline: 'upper-left' },
-    { crop: [1011, 54, 451, 181] },
-    { crop: [1539, 54, 438, 225], outline: 'upper-right' },
-    { crop: [547, 264, 693, 650], outline: 'circular' },
-    { crop: [1265, 264, 689, 650], outline: 'circular' },
-    { crop: [498, 897, 438, 226], outline: 'lower-left' },
-    { crop: [1011, 943, 451, 180] },
-    { crop: [1539, 897, 438, 226], outline: 'lower-right' },
-  ];
-  const PADS = window.BeatLab.pads.map((pad, index) => ({
-    ...pad, ...zones[index],
-  }));
+  // Where each strip is printed on the mat (app.js MAT_ZONES: left, top, width, height as shares of the picture), in
+  // the original image's pixels. zone is the whole strip, with room for its outline (what the mat marks); crop is the
+  // strip's head with the drawing of its instrument (the pattern that flies to the 3D kit and stands under a lane).
+  const MAT_ZONES = window.BeatLab.mat || {};
+  const ICON = { y: 366, h: 166 };   // the drawings' centre line and the height of a crop, in the image's pixels
+  const zoneOf = (id) => {
+    const [x, y, w, h] = MAT_ZONES[id] || [0.45, 0.03, 0.09, 0.94];
+    return [Math.round(x * MAT.w - 8), Math.round(y * MAT.h - 8), Math.round(w * MAT.w + 16), Math.round(h * MAT.h + 16)];
+  };
+  const cropOf = (id) => {
+    const [x, , w] = zoneOf(id);
+    return [x + 2, ICON.y - ICON.h / 2, w - 4, ICON.h];
+  };
+  const PADS = window.BeatLab.pads.map((pad) => ({ ...pad, crop: cropOf(pad.id), zone: zoneOf(pad.id) }));
   const STEPS = [
     { eyebrow: 'STEP 1 / 3 · 实物鼓垫', title: '先看一眼你的电子鼓垫。',
-      text: '上排 3 个、中排 2 个、下排 3 个，一共八个击打区。下一步，把它们一个个对应到 3D 鼓组上。', next: '下一步 · 拆开看看' },
+      text: '八条竖着的击打区，像琴键一样从左到右排开：踩镲、碎音镲、军鼓、高音通鼓、底鼓、中音通鼓、低音通鼓、叮叮镲，每条都标着名字和键盘按键。下一步，把它们一个个对应到 3D 鼓组上。', next: '下一步 · 拆开看看' },
     { eyebrow: 'STEP 2 / 3 · 一一对应', title: '八个区域，各自对应一个鼓位。',
-      text: '看鼓垫上的蓝色图案飞到对应的乐器旁。点一下图案，听听这件乐器的声音。', next: '下一步 · 合并回去' },
+      text: '看每条击打区上的图案飞到对应的乐器旁。点一下图案，听听这件乐器的声音。', next: '下一步 · 合并回去' },
     { eyebrow: 'STEP 3 / 3 · 合并记住', title: '回到一张图，把八个位置记下来。',
       text: '八块图案归位后会依次亮起。亮完后，点图案可以再听一次，准备好了就开始演奏。', next: '开始演奏' },
   ];
   // Play mode: the same first steps, the third leading on to the lanes, and the lanes.
   const PLAY_STEPS = [
-    { ...STEPS[0], eyebrow: 'STEP 1 / 4 · 实物鼓垫', text: '上排 3 个、中排 2 个、下排 3 个，一共八个击打区。先把它们一个个对应到 3D 鼓组上，再看演奏时它们在哪条鼓轨。' },
+    { ...STEPS[0], eyebrow: 'STEP 1 / 4 · 实物鼓垫', text: '八条竖着的击打区，像琴键一样从左到右排开。先把它们一个个对应到 3D 鼓组上，再看演奏时它们在哪条鼓轨。' },
     { ...STEPS[1], eyebrow: 'STEP 2 / 4 · 一一对应' },
     { ...STEPS[2], eyebrow: 'STEP 3 / 4 · 合并记住', text: '八块图案归位后会依次亮起。亮完后，点图案可以再听一次；下一步把它们排到演奏的鼓轨上。', next: '下一步 · 对应鼓轨' },
-    { eyebrow: 'STEP 4 / 4 · 对应鼓轨', title: '八个鼓区，排成八条鼓轨。',
-      text: '鼓轨从左到右，就是鼓垫上、中、下三排从左往右读。演奏时音符顺着鼓轨落下，落到白线时敲它的鼓区。先从左到右，把八个鼓区挨个过一遍：音符停在哪条鼓轨，就敲哪个鼓区。', next: '开始演奏' },
+    { eyebrow: 'STEP 4 / 4 · 对应鼓轨', title: '八条鼓区，就是八条鼓轨。',
+      text: '鼓轨从左到右，就是鼓垫上从左到右的八条击打区，每条鼓轨正下方就是它的鼓。演奏时音符顺着鼓轨直直落下，落到白线时敲它的鼓区。先从左到右，把八个鼓区挨个过一遍：音符停在哪条鼓轨，就敲哪个鼓区。', next: '开始演奏' },
   ];
-  // Step 4: the waiting notes take the lanes in their own order, left to right — the mat read row by row — so
-  // every drum is gone through once, in the order the lanes are laid out.
+  // Step 4: the waiting notes take the lanes in their own order, left to right — the mat read from left to right —
+  // so every drum is gone through once, in the order the lanes are laid out.
   const LANE_ORDER = PADS.map((pad) => pad.id);
-  const ROAD_FAR = 1.45, ROAD_TRAVEL = 1.3;   // the road's perspective (app.js drawChart) and a note's fall in seconds
-  // The mat's rows, as lane numbers (app.js MAT_ROWS): the lanes read the mat row by row, left to right.
-  const MAT_ROWS = (window.BeatLab.matRows || [[0, 1, 2], [3, 4], [5, 6, 7]]).map((row) => [...row]);
-  const ROW_NAMES = ['上排', '中排', '下排'];
+  const ROAD_TRAVEL = 1.3;   // a note's fall in seconds; the lanes are straight, as in the game (app.js drawKitChart)
   // Where the name pill sits around its piece, so that the eight labels do not cover each other.
   const SIDE = { ride: 'right', tomHi: 'up', crash: 'left', tomMid: 'up', snare: 'right', tomLo: 'right', kick: 'down', hat: 'left' };
   const PHONE_SIDE = { ...SIDE, hat: 'up', ride: 'up', tomMid: 'right', tomLo: 'up' };
@@ -75,19 +75,6 @@
   // label, so the snare's goes left; the two toms' labels side by side would cover each other, so the middle one's
   // goes right.
   const LAND_SIDE = { ...SIDE, snare: 'left', tomMid: 'right' };
-  // Where each piece of the built-in kit sits, in metres (drum-3d-demo.html): the playing surface
-  // centre and its normal. The drummer sits at +z looking towards -z.
-  const KIT = {
-    kick: { pos: [0, 0.29, 0.09], normal: [0, 0, 1], radius: 0.28, depth: 0.40 },
-    snare: { pos: [-0.31, 0.64, 0.17], normal: [0.06, 1, 0.1], radius: 0.18, depth: 0.14 },
-    hat: { pos: [-0.64, 0.94, 0.08], normal: [0.05, 1, 0.04], radius: 0.18 },
-    tomHi: { pos: [-0.16, 0.87, -0.05], normal: [-0.12, 1, 0.42], radius: 0.13, depth: 0.18 },
-    tomMid: { pos: [0.18, 0.87, -0.05], normal: [0.12, 1, 0.42], radius: 0.15, depth: 0.20 },
-    tomLo: { pos: [0.52, 0.56, 0.18], normal: [0, 1, 0.04], radius: 0.20, depth: 0.38 },
-    crash: { pos: [-0.50, 1.28, -0.28], normal: [0.22, 1, 0.32], radius: 0.23 },
-    ride: { pos: [0.74, 1.12, -0.14], normal: [-0.28, 1, 0.28], radius: 0.28 },
-  };
-
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const dur = (ms) => (reduced.matches ? Math.min(ms, 90) : ms);
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -137,7 +124,7 @@
         </filter>
       </defs></svg>
       <figure class="dg-card">
-        <img src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫示意图：上排三个、中排两个、下排三个击打区" draggable="false">
+        <img src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫示意图：八条竖着的击打区，从左到右依次是踩镲、碎音镲、军鼓、高音通鼓、底鼓、中音通鼓、低音通鼓、叮叮镲" draggable="false">
         <figcaption>实物鼓垫 · 08 PADS</figcaption>
         <span class="dg-mark" aria-hidden="true"></span>
       </figure>
@@ -527,12 +514,10 @@
 
   // ==================== step 4: the lanes (play mode) ====================
 
-  // Where a pad sits on the mat, e.g. 下排左.
+  // Where a pad sits on the mat, e.g. 从左数第 3 个: the zones stand from left to right in the order of the lanes.
   function where(pad) {
-    const i = PADS.indexOf(pad), r = MAT_ROWS.findIndex((cells) => cells.includes(i));
-    if (r < 0) return '';
-    const c = MAT_ROWS[r].indexOf(i), cols = MAT_ROWS[r].length === 3 ? ['左', '中', '右'] : ['左', '右'];
-    return ROW_NAMES[r] + (cols[c] || '');
+    const i = PADS.indexOf(pad);
+    return i < 0 ? '' : `从左数第 ${i + 1} 个`;
   }
 
   // The road's box on the screen: beside the mat on a wide screen, under it on a phone.
@@ -553,17 +538,18 @@
     return { left: Math.round(vw * 0.04), top, width: Math.round(vw * 0.92), height: Math.max(160, copyTop - 12 - top) };
   }
 
-  // The road's geometry, as app.js drawChart draws it: u is 0 at the judging line and 1 at the far end.
+  // The lanes' geometry, as app.js drawKitChart draws them: eight straight lanes side by side; u is 0 at the judging
+  // line and 1 at the far end.
   function roadGeometry() {
     const R = roadBox(), n = PADS.length;
     const label = clamp(R.height * 0.22, 52, 72);   // the room under the line for the patterns and their names
     const top = R.top, hitY = R.top + R.height - label, mid = R.left + R.width / 2, roadW = R.width * 0.96, span = hitY - top;
-    const halfAt = (u) => roadW / 2 / (1 + u * ROAD_FAR);
+    const halfAt = () => roadW / 2;
     return {
       R, n, label, top, hitY, mid, roadW, span, halfAt,
-      ln: (u) => roadW / n / (1 + u * ROAD_FAR),
-      lx: (i, u) => mid + (i - n / 2) / n * 2 * halfAt(u),
-      yAt: (u) => hitY - span * (1 - 1 / (1 + u * ROAD_FAR)) / (1 - 1 / (1 + ROAD_FAR)),
+      ln: () => roadW / n,
+      lx: (i) => mid + (i - n / 2) / n * roadW,
+      yAt: (u) => hitY - span * u,
     };
   }
 
@@ -632,13 +618,12 @@
     const pad = id && padById(id);
     G.mark.hidden = !pad;
     if (!pad) return;
-    const [x, y, w, h] = pad.crop;
+    const [x, y, w, h] = pad.zone;
     Object.assign(G.mark.style, {
       left: (x / MAT.w * 100).toFixed(2) + '%', top: (y / MAT.h * 100).toFixed(2) + '%',
       width: (w / MAT.w * 100).toFixed(2) + '%', height: (h / MAT.h * 100).toFixed(2) + '%',
     });
     G.mark.style.setProperty('--c', pad.color);
-    G.mark.classList.toggle('round', pad.outline === 'circular');
   }
 
   function laneSay(text, kind) {
@@ -706,11 +691,10 @@
     ctx.beginPath(); ctx.moveTo(mid - halfAt(0), hitY); ctx.lineTo(mid - halfAt(1), top); ctx.moveTo(mid + halfAt(0), hitY); ctx.lineTo(mid + halfAt(1), top); ctx.stroke();
     // each lane in its pad's colour, faintly; found lanes a little stronger, the wanted lane strongest
     PADS.forEach((p, i) => lane(i, p.color + (i === focus ? '30' : S.found.has(p.id) ? '16' : '0a')));
-    // lane lines; the rows of the mat get brighter ones
+    // lane lines
     ctx.lineWidth = 1;
     for (let i = 1; i < n; i++) {
-      const rowEdge = MAT_ROWS.some((cells) => cells[0] === i);
-      const lg = ctx.createLinearGradient(0, top, 0, hitY); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(1, rowEdge ? 'rgba(167,139,250,.45)' : 'rgba(255,255,255,.09)');
+      const lg = ctx.createLinearGradient(0, top, 0, hitY); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(255,255,255,.09)');
       ctx.strokeStyle = lg; ctx.beginPath(); ctx.moveTo(lx(i, 0), hitY); ctx.lineTo(lx(i, 1), top); ctx.stroke();
     }
     // a hit lights its lane for a moment
@@ -744,14 +728,6 @@
       ctx.strokeStyle = b.color; ctx.globalAlpha = 1 - k; ctx.lineWidth = 3 - 2 * k;
       ctx.beginPath(); ctx.ellipse(lx(b.i + 0.5, 0), hitY, r, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
     }
-    // the row names over the lanes, at the far end: 上排 · 中排 · 下排
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '700 11px "Noto Sans SC","Microsoft YaHei",sans-serif';
-    MAT_ROWS.forEach((cells, r) => {
-      const x = (lx(cells[0], 0.08) + lx(cells[cells.length - 1] + 1, 0.08)) / 2;
-      ctx.fillStyle = 'rgba(207,201,234,.7)';
-      ctx.fillText(ROW_NAMES[r], x, yAt(0.08) - 2);
-    });
   }
 
   // ==================== light and sound ====================
@@ -919,155 +895,6 @@
     if (k >= 1) K.move = null;
   }
 
-  function logoTexture(T) {
-    const size = 512, paint = document.createElement('canvas');
-    paint.width = paint.height = size;
-    const g = paint.getContext('2d');
-    g.fillStyle = '#121419'; g.fillRect(0, 0, size, size);
-    g.strokeStyle = '#ff8968'; g.lineWidth = 14;
-    g.beginPath(); g.arc(size / 2, size / 2, size * 0.36, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#ffffff'; g.font = '700 74px system-ui, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('JQTempo', size / 2, size / 2);
-    const texture = new T.CanvasTexture(paint);
-    texture.colorSpace = T.SRGBColorSpace;
-    return texture;
-  }
-
-  function buildKit(T, hasEnv) {
-    const UP = new T.Vector3(0, 1, 0);
-    const vec = (a) => new T.Vector3().fromArray(a);
-    const group = new T.Group();
-    const parts = {};
-
-    const chrome = new T.MeshStandardMaterial({ color: 0xd9dee8, metalness: hasEnv ? 0.95 : 0.35, roughness: hasEnv ? 0.22 : 0.4 });
-    const dark = new T.MeshStandardMaterial({ color: 0x16181e, roughness: 0.55, metalness: 0.2 });
-
-    const rod = (from, to, radius, material) => {
-      const length = from.distanceTo(to);
-      const mesh = new T.Mesh(new T.CylinderGeometry(radius, radius, length, 10), material);
-      mesh.position.copy(from).add(to).multiplyScalar(0.5);
-      mesh.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize());
-      return mesh;
-    };
-    const tripod = (x, z, top, spread, material) => {
-      for (let i = 0; i < 3; i += 1) {
-        const angle = i * Math.PI * 2 / 3 + 0.5;
-        group.add(rod(new T.Vector3(x, top, z), new T.Vector3(x + Math.cos(angle) * spread, 0.01, z + Math.sin(angle) * spread), 0.007, material));
-      }
-    };
-    const drum = (radius, depth, outerHead) => {
-      const g = new T.Group();
-      const shell = new T.Mesh(new T.CylinderGeometry(radius, radius, depth, 56, 1, true),
-        new T.MeshPhysicalMaterial({ color: 0x24355f, metalness: 0.35, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }));
-      const headMat = new T.MeshStandardMaterial({ color: 0xece8df, roughness: 0.6 });
-      const headGeo = new T.CircleGeometry(radius * 0.985, 56);
-      const top = new T.Mesh(headGeo, headMat);
-      top.rotation.x = -Math.PI / 2;
-      top.position.y = depth / 2;
-      const bottom = new T.Mesh(headGeo, outerHead || headMat);
-      bottom.rotation.x = Math.PI / 2;
-      bottom.position.y = -depth / 2;
-      g.add(shell, top, bottom);
-      const hoop = new T.TorusGeometry(radius * 1.01, 0.008, 8, 56);
-      for (const y of [depth / 2, -depth / 2]) {
-        const ring = new T.Mesh(hoop, chrome);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = y;
-        g.add(ring);
-      }
-      const lugs = Math.max(6, Math.round(radius * 40));
-      const lug = new T.BoxGeometry(0.014, Math.min(0.06, depth * 0.45), 0.018);
-      for (let i = 0; i < lugs; i += 1) {
-        const angle = i / lugs * Math.PI * 2;
-        const box = new T.Mesh(lug, chrome);
-        box.position.set(Math.cos(angle) * (radius + 0.008), 0, Math.sin(angle) * (radius + 0.008));
-        box.rotation.y = -angle;
-        g.add(box);
-      }
-      return { group: g, shell, top };
-    };
-    const cymbal = (radius) => {
-      // Include the centre of the bell so tapping the middle hits the cymbal at every pixel ratio.
-      const points = [[0, 0.022], [0.006, 0.022], [0.028, 0.02], [0.05, 0.012], [0.07, 0.006], [radius * 0.6, 0], [radius, -0.014]];
-      return new T.Mesh(new T.LatheGeometry(points.map(([x, y]) => new T.Vector2(x, y)), 72),
-        new T.MeshStandardMaterial({ color: 0xc8a052, metalness: 1, roughness: 0.4, side: T.DoubleSide }));
-    };
-
-    for (const id of ['kick', 'snare', 'tomHi', 'tomMid', 'tomLo']) {
-      const L = KIT[id], normal = vec(L.normal).normalize(), anchor = vec(L.pos);
-      const outer = id === 'kick' ? new T.MeshStandardMaterial({ map: logoTexture(T), roughness: 0.5 }) : null;
-      const b = drum(L.radius, L.depth, outer);
-      b.group.position.copy(anchor).addScaledVector(normal, -L.depth / 2);
-      b.group.quaternion.setFromUnitVectors(UP, normal);
-      group.add(b.group);
-      parts[id] = { group: b.group, mats: [b.shell.material, b.top.material], anchor, normal, radius: L.radius };
-    }
-    // The resonant head of the kick faces the audience; turn the logo upright.
-    parts.kick.group.children[2].rotation.z = Math.PI;
-
-    for (const id of ['crash', 'ride', 'hat']) {
-      const L = KIT[id], normal = vec(L.normal).normalize(), anchor = vec(L.pos);
-      const g = new T.Group();
-      const top = cymbal(L.radius);
-      g.add(top);
-      g.position.copy(anchor);
-      g.quaternion.setFromUnitVectors(UP, normal);
-      group.add(g);
-      if (id === 'hat') {
-        const lower = cymbal(L.radius);
-        lower.userData.pad = id;
-        lower.position.copy(anchor).addScaledVector(normal, -0.02);
-        lower.quaternion.copy(g.quaternion);
-        lower.scale.y = -1;
-        group.add(lower);
-      }
-      group.add(rod(new T.Vector3(anchor.x, 0.05, anchor.z), anchor.clone().addScaledVector(normal, -0.025), 0.009, chrome));
-      tripod(anchor.x, anchor.z, 0.34, 0.28, chrome);
-      parts[id] = { group: g, mats: [top.material], anchor, normal, radius: L.radius };
-    }
-
-    // Stands, mounts and the stool.
-    const snare = parts.snare.group.position;
-    group.add(rod(new T.Vector3(snare.x, 0.32, snare.z), snare.clone().setY(snare.y - 0.07), 0.009, chrome));
-    tripod(snare.x, snare.z, 0.32, 0.25, chrome);
-    for (const id of ['tomHi', 'tomMid']) {
-      const L = KIT[id];
-      const bottom = vec(L.pos).addScaledVector(vec(L.normal).normalize(), -L.depth - 0.01);
-      group.add(rod(new T.Vector3(L.pos[0] * 0.4, KIT.kick.pos[1] + 0.27, -0.12), bottom, 0.011, chrome));
-    }
-    const floorTom = parts.tomLo.group.position, floorRadius = KIT.tomLo.radius;
-    for (let i = 0; i < 3; i += 1) {
-      const angle = i * Math.PI * 2 / 3 + 0.3;
-      const side = new T.Vector3(floorTom.x + Math.cos(angle) * (floorRadius + 0.02), floorTom.y, floorTom.z + Math.sin(angle) * (floorRadius + 0.02));
-      group.add(rod(side, new T.Vector3(floorTom.x + Math.cos(angle) * (floorRadius + 0.07), 0.01, floorTom.z + Math.sin(angle) * (floorRadius + 0.07)), 0.007, chrome));
-    }
-    const seat = new T.Mesh(new T.CylinderGeometry(0.17, 0.16, 0.08, 40), dark);
-    seat.position.set(0, 0.5, 0.66);
-    group.add(seat, rod(new T.Vector3(0, 0.3, 0.66), new T.Vector3(0, 0.46, 0.66), 0.014, chrome));
-    tripod(0, 0.66, 0.3, 0.26, chrome);
-
-    group.traverse((object) => {
-      if (!object.isMesh) return;
-      object.castShadow = true;
-      object.receiveShadow = true;
-    });
-
-    const pads = {};
-    for (const pad of PADS) {
-      const part = parts[pad.id];
-      part.group.traverse((object) => { if (object.isMesh) object.userData.pad = pad.id; });
-      pads[pad.id] = {
-        id: pad.id, group: part.group, mats: part.mats,
-        anchor: part.anchor, normal: part.normal, radius: part.radius,
-        color: new T.Color(pad.color),
-        restPos: part.group.position.clone(), restQuat: part.group.quaternion.clone(),
-        world: new T.Vector3(), hitAt: -1e9, hitV: 0,
-      };
-    }
-    return { group, pads };
-  }
-
   function buildScene(T, OrbitControls, RoomEnvironment) {
     const canvas = G.canvas;
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -1143,22 +970,11 @@
     stageRing.position.y = 0.004;
     scene.add(stageRing);
 
-    const fx = new T.Group();
-    scene.add(fx);
-    const built = buildKit(T, !!env);
+    const built = buildKit(T, { pads: PADS, hasEnv: !!env });
     scene.add(built.group);
 
-    // Hit effects: a ring rising off the head and a light. A fixed pool of both: adding lights
-    // while playing would rebuild every shader.
-    const ringGeo = new T.RingGeometry(0.88, 1, 64);
-    const rings = Array.from({ length: 8 }, () => {
-      const mesh = new T.Mesh(ringGeo, new T.MeshBasicMaterial({
-        transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
-      }));
-      mesh.visible = false;
-      fx.add(mesh);
-      return { mesh, start: -1e9, radius: 0.1, strength: 0 };
-    });
+    // A hit: the piece moves (a cymbal sways, a drum head ripples: drum-kit-3d.js) and a soft light in its colour
+    // flashes over it. A fixed pool of lights: adding lights while playing would rebuild every shader.
     const flashes = Array.from({ length: 2 }, () => {
       const light = new T.PointLight(0xffffff, 0, 1.4, 2);
       scene.add(light);
@@ -1168,9 +984,9 @@
     const surfaces = [];
     built.group.traverse((object) => { if (object.userData.pad) surfaces.push(object); });
     K = {
-      THREE: T, renderer, scene, camera, controls, pads: built.pads, rings, flashes,
+      THREE: T, renderer, scene, camera, controls, kit: built, pads: built.pads, flashes,
       ray: new T.Raycaster(), surfaces,
-      points: {}, move: null, ready: false, Z: new T.Vector3(0, 0, 1),
+      points: {}, move: null, ready: false,
     };
     canvas.addEventListener('webglcontextlost', (event) => {
       if (canvas !== G.canvas || !K) return;
@@ -1195,42 +1011,24 @@
   function spot(id, v, now) {
     const p = K && K.pads[id];
     if (!p) return;
-    p.hitAt = now;
-    p.hitV = v;
-    const ring = K.rings.reduce((oldest, item) => (item.start < oldest.start ? item : oldest));
-    ring.start = now;
-    ring.radius = p.radius;
-    ring.strength = 0.35 + 0.65 * v;
-    ring.mesh.material.color.copy(p.color);
-    ring.mesh.position.copy(p.anchor).addScaledVector(p.normal, 0.008);
-    ring.mesh.quaternion.setFromUnitVectors(K.Z, p.normal);
-    ring.mesh.visible = true;
+    K.kit.strike(id, v, now);
     const flash = K.flashes.reduce((oldest, item) => (item.start < oldest.start ? item : oldest));
     flash.start = now;
-    flash.peak = 0.05 + 0.3 * v;
+    flash.peak = 0.04 + 0.2 * v;
     flash.light.color.copy(p.color);
     flash.light.position.copy(p.anchor).addScaledVector(p.normal, 0.22);
   }
 
   function update3D(now, width = innerWidth, height = innerHeight) {
+    K.kit.animate(now);
     for (const id in K.pads) {
       const p = K.pads[id];
       const e = now - p.hitAt;
-      const glow = e < 1200 ? p.hitV * Math.exp(-e / 240) : 0;
-      for (const m of p.mats) { m.emissive.copy(p.color); m.emissiveIntensity = glow * 1.35; }
-      const lift = e < 1400 ? 0.055 * p.hitV * Math.sin(Math.min(1, e / 220) * Math.PI / 2) * Math.exp(-Math.max(0, e - 220) / 620) : 0;
-      p.group.position.copy(p.restPos).addScaledVector(p.normal, lift);
-      p.world.copy(G.open ? p.restPos : p.anchor).addScaledVector(p.normal, lift + 0.012);
+      const glow = e < 1200 ? p.hitV * Math.exp(-e / 220) : 0;
+      for (const m of p.mats) { m.emissive.copy(p.color); m.emissiveIntensity = glow * 0.8; }
+      p.world.copy(G.open ? p.restPos : p.anchor).addScaledVector(p.normal, 0.012);
       const v = p.world.clone().project(K.camera);
       K.points[id] = { x: (v.x + 1) / 2 * width, y: (1 - v.y) / 2 * height, ok: v.z < 1 };
-    }
-    for (const r of K.rings) {
-      if (!r.mesh.visible) continue;
-      const t = (now - r.start) / 520;
-      if (t >= 1) { r.mesh.visible = false; continue; }
-      const grow = 1 - Math.pow(1 - t, 3);
-      r.mesh.scale.setScalar(r.radius * (0.5 + grow));
-      r.mesh.material.opacity = Math.pow(1 - t, 1.5) * r.strength;
     }
     for (const f of K.flashes) {
       const e = now - f.start;

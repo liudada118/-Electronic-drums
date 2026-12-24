@@ -14,7 +14,11 @@ import org.junit.Test
  * column. HitlabParityTests.swift checks the iOS port against the same file.
  */
 class HitlabParityTest {
-  private val spots = listOf(2 to 3, 2 to 13, 2 to 23, 9 to 7, 9 to 21, 18 to 3, 18 to 13, 18 to 23, 5 to 14, 16 to 9)
+  /**
+   * Where the generated strikes land: inside each of the eight strips (zone z is columns 4z to 4z + 3), then two
+   * spots across the edge between two strips.
+   */
+  private val spots = listOf(9 to 0, 4 to 4, 12 to 8, 7 to 12, 14 to 16, 3 to 20, 10 to 24, 16 to 28, 10 to 6, 11 to 18)
 
   /** MINSTD, exact in doubles; the same generator as the golden file. */
   private class Lcg(private var seed: Long) {

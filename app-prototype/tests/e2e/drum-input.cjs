@@ -38,8 +38,9 @@ function standIn() {
   const saved = JSON.parse(localStorage.getItem('beatlab-sensor') || '{}');
   localStorage.setItem('beatlab-sensor', JSON.stringify(Object.assign(saved, { transport: 'browser' })));
   const MARKER = [0xaa, 0x55, 0x03, 0x99];
-  // top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each zone
-  const SPOTS = [[2, 3], [2, 13], [2, 23], [9, 7], [9, 21], [18, 3], [18, 13], [18, 23]];
+  // top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each zone (strips: zone z is columns
+  // 4z to 4z + 3)
+  const SPOTS = [[9, 0], [4, 4], [12, 8], [7, 12], [14, 16], [3, 20], [10, 24], [16, 28]];
   class Port {
     constructor() { this.readable = null; this.options = null; this.controller = null; this.opens = 0; }
     stream() { this.readable = new ReadableStream({ start: (controller) => { this.controller = controller; } }); }
@@ -205,23 +206,23 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
     });
 
     await check('picture: every point of the mat with its reading, seen as the player sees it, and the noise slider takes its value off each', async () => {
-      // a mat that hums at 6 everywhere and is pressed to 230 in the mid tom zone: rows 9-11, columns 7-9 of the sensor
-      await page.evaluate(() => { window.__drum.hum = 6; window.__drum.hold(3, 230); });
-      await page.waitForFunction(() => BeatDrumInput.getState().levels[3] > 1500);
+      // a mat that hums at 6 everywhere and is pressed to 230 in the mid tom zone (03): rows 12-14, columns 8-10 of the sensor
+      await page.evaluate(() => { window.__drum.hum = 6; window.__drum.hold(2, 230); });
+      await page.waitForFunction(() => BeatDrumInput.getState().levels[2] > 1500);
       await sleep(150);
       // the drum side is the sensor's picture mirrored: its column 8 is drawn in column 23, the wiring band is on the left
       expect(await shownColumn(page, 8) === 23 && await shownColumn(page, 31) === 0, `column 8 drawn in column ${await shownColumn(page, 8)}`);
-      expect(lit(await spot(page, 10, 8)), `pressed point not lit: ${await spot(page, 10, 8)}`);
-      expect(!lit(await spot(page, 10, 23)), `the same spot not mirrored is lit: ${await spot(page, 10, 23)}`);
+      expect(lit(await spot(page, 13, 9)), `pressed point not lit: ${await spot(page, 13, 9)}`);
+      expect(!lit(await spot(page, 13, 22)), `the same spot not mirrored is lit: ${await spot(page, 13, 22)}`);
       expect((await spot(page, 0, 31)).join() === '21,24,28,255', `hum below the floor is drawn: ${await spot(page, 0, 31)}`);
       // the reading is written into the point; a point that reads nothing after the processing stays empty
-      expect(await written(page, 10, 8) > 12, `no number in the pressed point (${await written(page, 10, 8)} pixels)`);
+      expect(await written(page, 13, 9) > 12, `no number in the pressed point (${await written(page, 13, 9)} pixels)`);
       expect(await written(page, 0, 31) === 0, 'something is written into a point that reads nothing');
-      await page.waitForFunction(() => /最大原始读数\s*230 · 行 (9|10|11) · 列 (7|8|9) · 通道 CH \d+/.test(document.querySelector('#sp-now').innerText));
+      await page.waitForFunction(() => /最大原始读数\s*230 · 行 (12|13|14) · 列 (8|9|10) · 通道 CH \d+/.test(document.querySelector('#sp-now').innerText));
       const now = (await page.locator('#sp-now').innerText()).replace(/\s+/g, ' ');
-      expect(now.includes('有读数的点 704 个，处理后 9 个') && /压力中心（处理后） 行 10\.0 · 列 8\.0/.test(now), now);
-      const meter = await page.locator('.sp-zone[data-zone="3"] .sp-meter i').evaluate(el => parseFloat(el.style.width));
-      const tick = await page.locator('.sp-zone[data-zone="3"] .sp-meter b').evaluate(el => parseFloat(el.style.left));
+      expect(now.includes('有读数的点 704 个，处理后 9 个') && /压力中心（处理后） 行 13\.0 · 列 9\.0/.test(now), now);
+      const meter = await page.locator('.sp-zone[data-zone="2"] .sp-meter i').evaluate(el => parseFloat(el.style.width));
+      const tick = await page.locator('.sp-zone[data-zone="2"] .sp-meter b').evaluate(el => parseFloat(el.style.left));
       expect(Math.abs(meter - 9 * 222 / (236 * 12) * 100) < 0.5 && Math.abs(tick - 100 / 12) < 0.1, `meter ${meter}% tick ${tick}%`);
       // nothing taken off: the hum shows, with its number
       await page.locator('#sp-noise').fill('0');
@@ -231,22 +232,22 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       // more than the press: the processed picture is empty, the raw one is not
       await page.locator('#sp-noise').fill('240');
       await sleep(150);
-      expect(!lit(await spot(page, 10, 8)) && !lit(await spot(page, 0, 31)), 'something is still drawn above a floor of 240');
-      expect((await state(page)).levels[3] === 0, 'the zone still has energy above a floor of 240');
+      expect(!lit(await spot(page, 13, 9)) && !lit(await spot(page, 0, 31)), 'something is still drawn above a floor of 240');
+      expect((await state(page)).levels[2] === 0, 'the zone still has energy above a floor of 240');
       await page.locator('[data-sp-view="raw"]').click();
       await sleep(150);
-      expect(lit(await spot(page, 10, 8)) && lit(await spot(page, 0, 31)), 'the raw picture should not depend on the slider');
+      expect(lit(await spot(page, 13, 9)) && lit(await spot(page, 0, 31)), 'the raw picture should not depend on the slider');
       // the point under the mouse: where it is, its channel, both readings, its zone
-      await mouseTo(page, 10, 8);
-      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 10 · 列 8 · 通道 CH 268 · 原始 230 · 处理后 0 · 属于 04 中音通鼓'));
+      await mouseTo(page, 13, 9);
+      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 13 · 列 9 · 通道 CH 297 · 原始 230 · 处理后 0 · 属于 03 中音通鼓'));
       await mouseTo(page, 0, 0);
-      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 0 · 列 0 · 通道 CH 22 · 原始 6 · 处理后 0 · 不属于任何鼓区'));
+      await page.waitForFunction(() => document.querySelector('#sp-readout').textContent.includes('行 0 · 列 0 · 通道 CH 22 · 原始 6 · 处理后 0 · 属于 01 叮叮镲'));
       const box = await page.locator('#sp-map').boundingBox();
       await page.mouse.move(box.x - 40, box.y - 40);
       // seen from the front of the sensor nothing is mirrored and the band is on the other side
       await page.locator('[data-sp-side="front"]').click();
       await sleep(150);
-      expect(await shownColumn(page, 8) === 8 && lit(await spot(page, 10, 8)), 'front view');
+      expect(await shownColumn(page, 8) === 8 && lit(await spot(page, 13, 9)), 'front view');
       expect(await page.locator('.sp-mat').evaluate(mat => mat.classList.contains('front') && mat.querySelector('.sp-band').getBoundingClientRect().left > mat.querySelector('canvas').getBoundingClientRect().left), 'the wiring band did not change sides');
       await page.locator('[data-sp-side="drum"]').click();
       await page.locator('[data-sp-view="processed"]').click();
@@ -267,38 +268,38 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
         lastId = strike.id;
         return strike;
       };
-      // an even 3 x 3 press in the mid tom zone: rows 9-11, columns 7-9
-      await page.evaluate(() => window.__drum.strike(3, 200, 4));
+      // an even 3 x 3 press in the mid tom zone: rows 12-14, columns 8-10
+      await page.evaluate(() => window.__drum.strike(2, 200, 4));
       const first = await struck();
-      expect(first.zone === 3 && first.pad === 'tomMid' && Math.abs(first.row - 10) < 0.01 && Math.abs(first.column - 8) < 0.01 && first.points === 9 && first.rawPeak === 200 && first.processedPeak === 192 && first.rise === 9 * 192, JSON.stringify(first));
+      expect(first.zone === 2 && first.pad === 'tomMid' && Math.abs(first.row - 13) < 0.01 && Math.abs(first.column - 9) < 0.01 && first.points === 9 && first.rawPeak === 200 && first.processedPeak === 192 && first.rise === 9 * 192, JSON.stringify(first));
       let card = (await page.locator('#sp-hit').innerText()).replace(/\s+/g, ' ');
-      for (const text of [`第 ${first.id} 次 · 04 中音通鼓`, '落点 行 10.0 · 列 8.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 74%']) expect(card.includes(text), `${text} missing in: ${card}`);
-      expect((await page.locator('#sp-last').innerText()).includes(`最近一击：第 ${first.id} 次 · 04 中音通鼓 · 落点 行 10.0 · 列 8.0`), await page.locator('#sp-last').innerText());
+      for (const text of [`第 ${first.id} 次 · 03 中音通鼓`, '落点 行 13.0 · 列 9.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 74%']) expect(card.includes(text), `${text} missing in: ${card}`);
+      expect((await page.locator('#sp-last').innerText()).includes(`最近一击：第 ${first.id} 次 · 03 中音通鼓 · 落点 行 13.0 · 列 9.0`), await page.locator('#sp-last').innerText());
       // the strike is over: the live picture is empty again, held on the strike it is still there
-      expect((await state(page)).showing === 'live' && !lit(await spot(page, 10, 8)), 'the live picture still shows the strike');
+      expect((await state(page)).showing === 'live' && !lit(await spot(page, 13, 9)), 'the live picture still shows the strike');
       expect((await page.locator('#sp-shown').innerText()).includes('实时数据'), await page.locator('#sp-shown').innerText());
       await page.locator('[data-sp-hold="hit"]').click();
       await sleep(150);
-      expect((await state(page)).showing === first.id && lit(await spot(page, 10, 8)) && await written(page, 10, 8) > 12, 'the picture is not held on the strike');
-      expect((await page.locator('#sp-shown').innerText()).includes(`停在第 ${first.id} 次 · 04 中音通鼓压力最大的那一帧`), await page.locator('#sp-shown').innerText());
+      expect((await state(page)).showing === first.id && lit(await spot(page, 13, 9)) && await written(page, 13, 9) > 12, 'the picture is not held on the strike');
+      expect((await page.locator('#sp-shown').innerText()).includes(`停在第 ${first.id} 次 · 03 中音通鼓压力最大的那一帧`), await page.locator('#sp-shown').innerText());
       // a lopsided strike in the kick zone: most of it on row 19, column 13, some of it one column on
       await page.evaluate(() => window.__drum.strikeAt(18, 12, [[0, 60, 0], [60, 240, 120], [0, 60, 0]]));
       const second = await struck();
-      expect(second.zone === 6 && Math.abs(second.row - 19) < 0.01 && Math.abs(second.column - 13.12) < 0.01 && second.peakRow === 19 && second.peakColumn === 13 && second.points === 5 && second.rawPeak === 240, JSON.stringify(second));
+      expect(second.zone === 3 && Math.abs(second.row - 19) < 0.01 && Math.abs(second.column - 13.12) < 0.01 && second.peakRow === 19 && second.peakColumn === 13 && second.points === 5 && second.rawPeak === 240, JSON.stringify(second));
       card = (await page.locator('#sp-hit').innerText()).replace(/\s+/g, ' ');
-      for (const text of [`第 ${second.id} 次 · 07 底鼓`, '落点 行 19.0 · 列 13.1', '最重的点 行 19 · 列 13 · 通道 CH 419', '原始 240 · 处理后 232', '5 个', '距上一次']) expect(card.includes(text), `${text} missing in: ${card}`);
+      for (const text of [`第 ${second.id} 次 · 04 底鼓`, '落点 行 19.0 · 列 13.1', '最重的点 行 19 · 列 13 · 通道 CH 419', '原始 240 · 处理后 232', '5 个', '距上一次']) expect(card.includes(text), `${text} missing in: ${card}`);
       // held on the newest: the picture moved on to it
-      expect((await state(page)).showing === second.id && lit(await spot(page, 19, 13)) && !lit(await spot(page, 10, 8)), 'the picture did not move on to the new strike');
+      expect((await state(page)).showing === second.id && lit(await spot(page, 19, 13)) && !lit(await spot(page, 13, 9)), 'the picture did not move on to the new strike');
       // a strike that is still rising when it is first seen is shown at its fullest
       await page.evaluate(() => window.__drum.rising(1, 110, 230));
       const third = await struck();
-      expect(third.zone === 1 && third.rise === 9 * (110 - 8) && third.rawPeak === 230 && Math.abs(third.row - 3) < 0.01 && Math.abs(third.column - 14) < 0.01, JSON.stringify(third));
+      expect(third.zone === 1 && third.rise === 9 * (110 - 8) && third.rawPeak === 230 && Math.abs(third.row - 5) < 0.01 && Math.abs(third.column - 5) < 0.01, JSON.stringify(third));
       // the list: the newest first; picking one holds the picture on it
       const list = await page.locator('#sp-hits [data-strike]').evaluateAll(items => items.map(item => Number(item.dataset.strike)));
       expect(list[0] === third.id && list[1] === second.id && list[2] === first.id, `list order ${list}`);
       await page.locator(`#sp-hits [data-strike="${first.id}"]`).click();
       await sleep(150);
-      expect((await state(page)).showing === first.id && lit(await spot(page, 10, 8)) && !lit(await spot(page, 3, 14)), 'picking a strike from the list did not show it');
+      expect((await state(page)).showing === first.id && lit(await spot(page, 13, 9)) && !lit(await spot(page, 15, 6)), 'picking a strike from the list did not show it');
       expect((await page.locator('#sp-hit').innerText()).includes('选中的击打') && await page.locator(`#sp-hits [data-strike="${first.id}"]`).evaluate(item => item.classList.contains('active')), 'the picked strike is not marked');
       // a new strike does not take the picked one away
       await page.evaluate(() => window.__drum.strike(5, 180, 4));
@@ -307,7 +308,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       await page.screenshot({ path: path.join(OUT, 'panel-desktop.png') });
       await page.locator('[data-sp-hold="live"]').click();
       await sleep(150);
-      expect((await state(page)).showing === 'live' && !lit(await spot(page, 10, 8)), 'back to the live picture');
+      expect((await state(page)).showing === 'live' && !lit(await spot(page, 13, 9)), 'back to the live picture');
       expect((await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-sensor')))).hold === false, 'setting not saved');
     });
 
@@ -323,7 +324,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       });
       const before = (await state(page)).stats.hits;
       // Frames arrive in sensor-front order, mirrored left to right from the player's mat.
-      const expectedVoices = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
+      const expectedVoices = ['ride', 'tomLo', 'tomMid', 'kick', 'tomHi', 'snare', 'crash', 'hat'];
       for (const [zone, pad] of expectedVoices.entries()) {
         await page.evaluate(z => window.__drum.strike(z), zone);
         await page.waitForFunction(name => document.querySelector('#last-pad') && document.querySelector('#last-pad').textContent.includes(name), NAMES[pad], { timeout: 5000 });

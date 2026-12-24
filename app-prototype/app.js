@@ -35,24 +35,38 @@
     phone:'M7 2h10v20H7zM11 18h2', download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
     piano:'M3 4h18v16H3zM7.5 13v7M12 13v7M16.5 13v7M6 4v9h3V4M10.5 4v9h3V4M15 4v9h3V4',
     music:'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
-    musicOff:'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 3l18 18'
+    musicOff:'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 3l18 18',
+    expand:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', shrink:'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'
   };
   const icon = (name, cls='') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.wave}"/></svg>`;
-  // The eight zones of the drum mat, in the order they are read on the mat: three on top, two large
-  // ones in the middle, three below. The lanes, the on-screen pads and the keys all follow this order.
+  // The eight pieces of the kit from the player's left to right, as their strips run across the drum mat (like the
+  // keys of the piano side: drum-sensor.js ZONE_COLUMNS) and as they stand in the 3D kit of the game. The lanes, the
+  // on-screen pads and the keys A S D F H J K L all follow this order, so every lane falls straight onto its own piece.
   const padInfo = [
     {id:'hat',name:'踩镲',short:'踩镲',en:'HI-HAT',key:'A',color:'#ffa24c',cymbal:true},
     {id:'crash',name:'碎音镲',short:'碎镲',en:'CRASH',key:'S',color:'#ffd66b',cymbal:true},
-    {id:'ride',name:'叮叮镲',short:'叮镲',en:'RIDE',key:'D',color:'#57c7ff',cymbal:true},
-    {id:'tomHi',name:'高音通鼓',short:'高通',en:'TOM 1',key:'F',color:'#ff5e9c',wide:true},
-    {id:'tomMid',name:'中音通鼓',short:'中通',en:'TOM 2',key:'H',color:'#a78bfa',wide:true},
-    {id:'snare',name:'军鼓',short:'军鼓',en:'SNARE',key:'J',color:'#34e0a1'},
-    {id:'kick',name:'底鼓',short:'底鼓',en:'KICK',key:'K',color:'#ff6b57'},
-    {id:'tomLo',name:'低音通鼓',short:'低通',en:'TOM 3',key:'L',color:'#5b7cff'}
+    {id:'snare',name:'军鼓',short:'军鼓',en:'SNARE',key:'D',color:'#34e0a1'},
+    {id:'tomHi',name:'高音通鼓',short:'高通',en:'TOM 1',key:'F',color:'#ff5e9c'},
+    {id:'kick',name:'底鼓',short:'底鼓',en:'KICK',key:'H',color:'#ff6b57'},
+    {id:'tomMid',name:'中音通鼓',short:'中通',en:'TOM 2',key:'J',color:'#a78bfa'},
+    {id:'tomLo',name:'低音通鼓',short:'低通',en:'TOM 3',key:'K',color:'#5b7cff'},
+    {id:'ride',name:'叮叮镲',short:'叮镲',en:'RIDE',key:'L',color:'#57c7ff',cymbal:true}
   ];
-  // The mat has rows of three, two and three zones; MAT_ROWS[r] lists the lane numbers of row r.
-  const MAT_ROWS=[[0,1,2],[3,4],[5,6,7]];
-  const padKeys=MAT_ROWS.map(row=>row.map(i=>padInfo[i].key).join(' ')).join(' · ');
+  // Where each strip is printed on the mat (assets/drums/drums-face.webp, 2048 x 1176): left, top, width and height as
+  // shares of the picture's width and height. Each strip covers four sensor columns from the top row to the bottom one.
+  const MAT_ZONES={hat:[.2188,.0306,.0871,.9388],crash:[.3166,.0306,.0871,.9388],snare:[.4145,.0306,.0871,.9388],tomHi:[.5123,.0306,.0871,.9388],kick:[.6102,.0306,.0871,.9388],tomMid:[.708,.0306,.0871,.9388],tomLo:[.8059,.0306,.0871,.9388],ride:[.9037,.0306,.0871,.9388]};
+  const padKeys=padInfo.map(p=>p.key).join(' ');
+  // The game's kit (game-kit.js): a band under the judging line where each piece stands under its lane. For each piece,
+  // how far down the band the centre of its playing surface sits and its radius as a share of the lane's width. As in a
+  // real kit the cymbals hang high, the toms ride on the kick, the snare and the floor tom stand lower and the kick's
+  // front head is at the bottom; the pieces are wider than their lanes, so neighbours overlap a little, as they do.
+  const KIT_SPOTS={hat:{y:.42,size:.48},crash:{y:.2,size:.56},snare:{y:.62,size:.48},tomHi:{y:.36,size:.42},kick:{y:.72,size:.52},tomMid:{y:.36,size:.44},tomLo:{y:.62,size:.54},ride:{y:.24,size:.58}};
+  // The band takes one and a half lane widths in height, at most 40 % of the stage and 300 px: what the stage has
+  // beyond that goes to the lanes, which then show more of what is coming (the kit keeps its size, a little more of
+  // its lower half goes under the stage's edge). Narrow lanes (a phone held
+  // upright) are too small for a name over a piece, so there the names get a row of their own under the kit (room).
+  // The 3D kit's picture reaches a little over the line (rise), so the tops of the cymbals show behind the lanes.
+  const kitBand=(w,h)=>{const lane=w/padInfo.length,area=Math.round(Math.min(h*.4,300,Math.max(70,lane*1.5))),room=lane<64?22:0,hitY=h-area-room;return {lane,area,room,kitH:area+room,hitY,rise:Math.round(Math.min(lane*.5,hitY*.3))};};
   // Before there were eight pads the single tom was called 'tom'; old recordings and callers still say so.
   const padId=id=>id==='tom'?'tomMid':id;
   // The mat's back side (piano.js): eight keys, 1 (Do) to 1↑ (Do an octave up), played like the pads. A song or a
@@ -223,6 +237,7 @@
     }
     window.BeatFreeKit?.unmount();
     window.BeatPianoKit?.unmount();
+    window.BeatGameKit?.unmount();
     window.BeatFullTracks?.unmount();
     window.BeatLeaderboard?.unmount();
     const active=['game','result'].includes(state.page)?homeOf(state.session?.item):state.page==='work'?'history':state.page;
@@ -234,7 +249,8 @@
     if(state.page==='free')$('#app').innerHTML=`<main id="main" tabindex="-1">${freeHTML()}</main>`;
     else $('#app').innerHTML=`<div class="shell${phone?' ph-shell':''}"><aside class="sidebar"><div class="logo"><span class="logo-mark">${icon('wave')}</span><span class="wordmark">JQTempo</span></div><div class="brand-sub">节奏实验室</div><div class="nav-label">你的音乐空间</div><nav class="nav" aria-label="主要导航">${[['library','library','曲库'],['lessons','levels','闯关练习'],['free','drums','自由演奏'],['history','person','我的'],...(window.BeatAccount?.configured&&window.BeatLeaderboard?[['leaderboard','trophy','排行榜']]:[])].map(([id,ico,label],i)=>`${id==='history'&&i>0?'<div class="nav-divider"></div>':''}<button data-nav="${id}" class="${active===id?'active':''}" ${active===id?'aria-current="page"':''} title="${label}">${icon(ico)}<span>${label}</span></button>`).join('')}</nav><button class="rail-toggle" data-rail="collapse" hidden aria-label="收起导航栏" title="收起导航栏">${icon('chevron')}</button><div class="sidebar-bottom"><div class="sidebar-tip">${icon('headphones')}<br><strong>每一下，都有回应</strong><p>戴上有线耳机，<br>听见自己的第一段节奏。</p><button class="small-link" data-action="device">输入与声音 ${icon('arrow')}</button></div><div class="version">INTERACTIVE PROTOTYPE · 03</div></div></aside><button class="rail-handle" data-rail="expand" hidden aria-label="展开导航栏" title="展开导航栏">${icon('chevron')}</button><div class="main-wrap">${phone?Phone.topbarHTML(state.page):`<header class="topbar"><div class="breadcrumb"><span>我的音乐空间</span>${icon('chevron')}<b>${navNames[state.page]}</b></div><div class="top-actions">${topActionsHTML()}</div></header>`}<main class="page ${state.page==='game'?'game-page':''}" id="main" tabindex="-1">${pageHTML()}</main></div></div>`;
     audio.setAccompaniment?.(state.page!=='game'||musicOn);
-    if(state.page==='game') resizeCanvas();
+    applyPlayFocus();
+    if(state.page==='game'){resizeCanvas();mountGameKit();}
     if(state.page==='result'){loadResultLeaderboard();if(resultIntroFor!==lastResult){resultIntroFor=lastResult;playResultIntro(lastResult);}}
     if(state.page==='leaderboard'){window.BeatLeaderboard?.mount($('#leaderboard-page'),{account:window.BeatAccount,items:boardItems.map(item=>({id:item.id,title:item.title,cover:cover(item.cover),instrument:item.instrument})),instrument:state.instrument,recent:state.history.filter(r=>!r.lesson).map(r=>r.itemId),lastRun:(run=>run?{id:run.id,difficulty:run.difficulty,speed:run.speed}:undefined)(state.history.find(r=>!r.lesson)),play:playBoardItem,focus:leaderboardFocus});leaderboardFocus=null;}
     if(state.page==='free'){syncFree();window.BeatFullTracks?.mount($('#full-track-player'),{trackId:state.fullTrackId,enableDrums:enableAudio,onTrackChange:id=>{state.fullTrackId=id;}});if(state.freeMode==='piano')mountPianoKit();else mountFreeKit();}
@@ -571,7 +587,7 @@
         bpm:Math.round((item.fullTrack?item.chart?.bpm:item.bpm)||90),
         pads:piano?pianoKeys.map(k=>({id:k.id,name:k.solfa,short:k.num,key:k.key,digit:k.digit,color:k.color}))
           :padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),
-        matRows:piano?undefined:MAT_ROWS,velocity:state.strength,icon,
+        mat:piano?undefined:MAT_ZONES,velocity:state.strength,icon,
         sound:(pad,velocity)=>{if(audio.ready)playSound(pad,velocity);},
         tick:(delay,accent)=>{if(audio.ready)audio.tick(audio.now+delay,accent);},
         onClose});
@@ -715,7 +731,7 @@
     const head=`<div class="page-heading"><div><h1>闯关练习</h1><p>${piano?`${c.chapters.length} 章 ${p.total} 关，从第一个键走到完整的一首。`:`${c.chapters.length} 章 ${p.total} 关，从第一拍走到完整律动。`}</p></div><div class="heading-actions">${instrumentSwitch()}${guideButtonHTML(piano?'piano':'drum')}</div></div>`;
     return `<div class="instrument-view" data-instrument="${piano?'piano':'drum'}">${head}${now}<div class="practice-path">${levels}</div><p class="footer-hint">${icon('info')}这里的分数反映本次节奏命中情况，不代表真实姿势或发力测量。</p></div>`;
   }
-  function padButtons(type){return padInfo.map(p=>`<button class="${type==='free'?'drum-pad':'game-pad'}${p.wide?' wide':''}${p.cymbal?' cymbal':''}" data-pad="${p.id}" style="--pad-color:${p.color}" aria-label="${p.name}，快捷键 ${p.key}"><${type==='free'?'strong':'span'}>${p.name}</${type==='free'?'strong':'span'}>${type==='free'?`<span>${p.en}</span>`:''}<kbd>${p.key}</kbd></button>`).join('');}
+  function padButtons(type){return padInfo.map(p=>`<button class="${type==='free'?'drum-pad':'game-pad'}${p.cymbal?' cymbal':''}" data-pad="${p.id}" style="--pad-color:${p.color}" aria-label="${p.name}，快捷键 ${p.key}"><${type==='free'?'strong':'span'}>${p.name}</${type==='free'?'strong':'span'}>${type==='free'?'':`<span class="pad-short" aria-hidden="true">${p.short}</span>`}${type==='free'?`<span>${p.en}</span>`:''}<kbd>${p.key}</kbd></button>`).join('');}
   // ---- piano (the mat's back side) ------------------------------------------------------------------------------
   // The mat now has a piano on its back: its eight keys are 1 (Do) … 1↑ (Do an octave up), laid left to right like
   // the numbers printed on it. The page mirrors the drum library: a song list, six little lessons, and free play.
@@ -764,7 +780,7 @@
     </section>`;
   }
   const pianoGamePads=()=>pianoKeys.map(k=>`<button class="piano-key game-key" data-pad="${k.id}" style="--pad-color:${k.color}" aria-label="${k.solfa}（${k.num}），快捷键 ${k.key}"><b>${k.num}</b><span>${k.solfa}</span><kbd>${k.key}</kbd></button>`).join('');
-  function gameHTML(){const s=state.session;return `<div class="game-header"><div class="game-song"><button class="icon-btn" data-action="exit-game" aria-label="退出演奏">${icon('back')}</button><img src="${cover(s.item.cover||s.item.id)}" alt=""><div><h1>${s.item.title}</h1><p>${s.bpm} BPM · ${s.item.lesson?'关卡练习':s.difficulty==='easy'?'基础谱面':'进阶谱面'}${s.music?` · 整首歌${s.speed===1?'':` ${s.speed}×`}`:''}${s.item.piano?' · 钢琴':''}${s.mode==='hand'?' · 跟手 · 不计分':''} · ${s.demo?'示范播放，不计分':'键盘 / 触控体验'}</p></div></div><div class="game-actions">${gameVolumeHTML()}${musicToggleHTML()}${phoneOn()?connectionPillHTML():''}<button class="icon-btn play-guide-btn" data-action="play-guide" aria-label="演奏指导" title="演奏指导">${icon('info')}</button><button class="icon-btn" data-action="restart-game" aria-label="重新开始">${icon('reset')}</button><button class="icon-btn" data-action="pause-game" id="pause-button" aria-label="暂停">${icon('pause')}</button></div></div><div class="game-stats"><div class="stat-pair"><small>${s.mode==='hand'?'你的速度 · BPM':s.music?'到目前命中率':'当前得分'}</small><strong id="game-score">${s.demo||s.music?'—':'0'}</strong></div><div class="stat-pair"><small>连续命中</small><strong id="game-combo" style="color:var(--mint)">${s.demo?'—':'0'}</strong></div><div class="stat-pair"><small>命中目标</small><strong id="game-hit">0 / ${s.chart.notes.length}</strong></div><div class="stat-pair"><small>演奏进度</small><strong id="game-time" style="font-size:17px">0:00 / ${formatTime(s.chart.duration)}</strong></div></div><div class="game-progress"><span id="game-progress"></span></div><div class="stage"><canvas id="chart" aria-label="八条鼓区轨道，音符到达下方判定线时敲击对应鼓区"></canvas><div class="judgment" id="judgment" aria-live="off"></div><div class="stage-message" id="stage-message"></div></div><div class="game-pads${s.item.piano?' piano-pads':''}">${s.item.piano?pianoGamePads():padButtons('game')}</div><div class="game-bottom"><span>${s.mode==='hand'?`音符停在判定线上：${s.item.piano?'按对了才走下一个':'敲对了才走下一个'} · Space 暂停`:`音符到达判定线时${s.item.piano?'按下琴键':'敲击'} · Space 暂停${s.item.piano?` · 数字键 1–8 也可以`:''}`}</span>${s.music?`<label class="game-music"><span>音乐音量</span><input type="range" id="game-music-volume" min="0" max="100" value="${Math.round(state.musicVolume*100)}"><output id="game-music-volume-label">${Math.round(state.musicVolume*100)}%</output></label>`:`<span>${s.item.piano?'1 是中间的 Do，1↑ 比 1 高一个八度 · 用有线耳机更容易听清':s.item.lesson==='dynamics'?'Shift 或下方按钮模拟重击；强弱暂不计分':'支持两区同时敲击 · 用有线耳机体验声音'}</span>`}</div>${s.music?`<p class="game-credit">“${esc(s.item.title)}” ${esc(s.item.artist)}${s.item.creditSite?` (${esc(s.item.creditSite)})`:''} · ${s.item.notice?esc(s.item.notice):s.item.licenseUrl?`<a href="${esc(s.item.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licensed under ${esc(s.item.licenseName)}</a>`:esc(s.item.licenseName)} · 鼓点提示与鼓声由 JQTempo 制作，与音乐同步播放${s.speed===1?'':` · 本次以 ${s.speed}× 速度播放`}</p>`:''}${s.item.lesson==='dynamics'?`<div class="strengths" style="max-width:240px;margin:14px auto">${[[.35,'轻击'],[1,'重击']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}">${t}</button>`).join('')}</div>`:''}`;}
+  function gameHTML(){const s=state.session;return `<div class="game-header"><div class="game-song"><button class="icon-btn" data-action="exit-game" aria-label="退出演奏">${icon('back')}</button><img src="${cover(s.item.cover||s.item.id)}" alt=""><div><h1>${s.item.title}</h1><p>${s.bpm} BPM · ${s.item.lesson?'关卡练习':s.difficulty==='easy'?'基础谱面':'进阶谱面'}${s.music?` · 整首歌${s.speed===1?'':` ${s.speed}×`}`:''}${s.item.piano?' · 钢琴':''}${s.mode==='hand'?' · 跟手 · 不计分':''} · ${s.demo?'示范播放，不计分':'键盘 / 触控体验'}</p></div></div><div class="game-actions">${gameVolumeHTML()}${musicToggleHTML()}${phoneOn()?connectionPillHTML():''}<button class="icon-btn play-guide-btn" data-action="play-guide" aria-label="演奏指导" title="演奏指导">${icon('info')}</button><button class="icon-btn" data-action="restart-game" aria-label="重新开始">${icon('reset')}</button>${playFocusHTML()}<button class="icon-btn" data-action="pause-game" id="pause-button" aria-label="暂停">${icon('pause')}</button></div></div><div class="game-stats"><div class="stat-pair"><small>${s.mode==='hand'?'你的速度 · BPM':s.music?'到目前命中率':'当前得分'}</small><strong id="game-score">${s.demo||s.music?'—':'0'}</strong></div><div class="stat-pair"><small>连续命中</small><strong id="game-combo" style="color:var(--mint)">${s.demo?'—':'0'}</strong></div><div class="stat-pair"><small>命中目标</small><strong id="game-hit">0 / ${s.chart.notes.length}</strong></div><div class="stat-pair"><small>演奏进度</small><strong id="game-time" style="font-size:17px">0:00 / ${formatTime(s.chart.duration)}</strong></div></div><div class="game-progress"><span id="game-progress"></span></div><div class="stage${s.item.piano?'':' kit-stage'}"><canvas id="chart" aria-label="${s.item.piano?'八条琴键轨道，音符到达下方判定线时按对应琴键':'八条鼓轨，每条正下方是它的鼓，音符落到判定线时敲这只鼓'}"></canvas>${s.item.piano?'':`<div class="game-pads kit-pads">${padButtons('game')}</div>`}<div class="judgment" id="judgment" aria-live="off"></div><div class="stage-message" id="stage-message"></div></div>${s.item.piano?`<div class="game-pads piano-pads">${pianoGamePads()}</div>`:''}<div class="game-bottom"><span>${s.mode==='hand'?`音符停在判定线上：${s.item.piano?'按对了才走下一个':'敲对了才走下一个'} · Space 暂停`:`音符到达判定线时${s.item.piano?'按下琴键':'敲击'} · Space 暂停${s.item.piano?` · 数字键 1–8 也可以`:''}`}</span>${s.music?`<label class="game-music"><span>音乐音量</span><input type="range" id="game-music-volume" min="0" max="100" value="${Math.round(state.musicVolume*100)}"><output id="game-music-volume-label">${Math.round(state.musicVolume*100)}%</output></label>`:`<span>${s.item.piano?'1 是中间的 Do，1↑ 比 1 高一个八度 · 用有线耳机更容易听清':s.item.lesson==='dynamics'?'Shift 或下方按钮模拟重击；强弱暂不计分':'支持两区同时敲击 · 用有线耳机体验声音'}</span>`}</div>${s.music?`<p class="game-credit">“${esc(s.item.title)}” ${esc(s.item.artist)}${s.item.creditSite?` (${esc(s.item.creditSite)})`:''} · ${s.item.notice?esc(s.item.notice):s.item.licenseUrl?`<a href="${esc(s.item.licenseUrl)}" target="_blank" rel="noopener noreferrer">Licensed under ${esc(s.item.licenseName)}</a>`:esc(s.item.licenseName)} · 鼓点提示与鼓声由 JQTempo 制作，与音乐同步播放${s.speed===1?'':` · 本次以 ${s.speed}× 速度播放`}</p>`:''}${s.item.lesson==='dynamics'?`<div class="strengths" style="max-width:240px;margin:14px auto">${[[.35,'轻击'],[1,'重击']].map(([v,t])=>`<button data-strength="${v}" class="${state.strength===v?'active':''}">${t}</button>`).join('')}</div>`:''}`;}
   // 跟手's own result: no score, no grade, no board and nothing kept — it is a pass through the chart, not a run to
   // compare. It says what the pass was: the targets done, the longest clean streak, and the times the wrong pad was
   // struck. The last line explains the mode, which is also how a player finds out the mode exists.
@@ -1234,13 +1250,36 @@
     else if(performance.now()-s.lastUI>70){const stats=s.judge.stats(),seen=stats.hits+stats.miss+stats.wrong+stats.extra;$('#game-score').textContent=s.demo?'—':s.music?(seen?`${Math.round(100*stats.hits/seen)}%`:'—'):stats.score;$('#game-combo').textContent=s.demo?'—':stats.combo;$('#game-hit').textContent=`${s.demo?s.judged.size:stats.hits} / ${stats.total}`;$('#game-time').textContent=`${formatTime(t)} / ${formatTime(s.chart.duration)}`;$('#game-progress').style.width=`${Math.min(100,t/s.chart.duration*100)}%`;s.lastUI=performance.now();}
     raf=requestAnimationFrame(gameFrame);
   }
-  function resizeCanvas(){const canvas=$('#chart');if(!canvas)return;const rect=canvas.getBoundingClientRect();const dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);canvasSize={w:rect.width,h:rect.height,dpr};}
-  // Night stage: the notes come down a road in perspective, about two seconds of it on screen. Depth u is 0 at
-  // the judging line and 1 at the top edge; the road narrows and the notes shrink with it. Timing is unchanged:
-  // a note reaches the line exactly at its time. Under the line the eight zones of the mat are drawn 3-2-3,
-  // the zone of the next note outlined, and a hit sends its pad colour up its lane.
+  // 全屏演奏: the side bar and the top bar go, the title and the numbers share one thin row, and the stage takes the
+  // rest of the screen; where the browser allows it the page goes full screen as well. The choice is kept on this
+  // device and comes back with the next game (play-focus in game-layout.css).
+  let playFocus=(()=>{try{return localStorage.getItem('beatlab-play-focus')==='1';}catch{return false;}})(),focusFull=false,focusAskedFor=null;
+  const focusLabel=on=>on?'退出全屏':'全屏演奏';
+  const playFocusHTML=()=>`<button class="icon-btn play-focus-btn" data-action="play-focus" aria-pressed="${playFocus}" aria-label="${focusLabel(playFocus)}" title="${focusLabel(playFocus)}">${icon(playFocus?'shrink':'expand')}</button>`;
+  function askFullscreen(){const el=document.documentElement;if(document.fullscreenElement||!el.requestFullscreen)return;
+    try{el.requestFullscreen({navigationUI:'hide'}).then(()=>{focusFull=true;},()=>{});}catch{}}
+  function applyPlayFocus(){const on=playFocus&&state.page==='game';document.documentElement.classList.toggle('play-focus',on);
+    const b=$('[data-action="play-focus"]');if(b){b.innerHTML=icon(on?'shrink':'expand');b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',focusLabel(on));b.title=focusLabel(on);}
+    if(on&&focusAskedFor!==state.session){focusAskedFor=state.session;askFullscreen();}
+    if(!on&&focusFull){focusFull=false;if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});}}
+  function setPlayFocus(on){playFocus=on;try{localStorage.setItem('beatlab-play-focus',on?'1':'0');}catch{}
+    if(on)askFullscreen();applyPlayFocus();requestAnimationFrame(resizeCanvas);}
+  // leaving the browser's full screen (Esc) leaves 全屏演奏 too
+  document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement||!focusFull)return;focusFull=false;if(playFocus&&state.page==='game')setPlayFocus(false);});
+  function resizeCanvas(){const canvas=$('#chart');if(!canvas)return;const rect=canvas.getBoundingClientRect();const dpr=Math.min(2,window.devicePixelRatio||1);canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);canvasSize={w:rect.width,h:rect.height,dpr};layoutGameKit();}
+  // The 3D kit of a drum game sits at the back of the stage, in the band under the line (game-kit.js).
+  function mountGameKit(){const stage=$('.stage.kit-stage');if(!stage||!window.BeatGameKit)return;layoutGameKit();window.BeatGameKit.mount(stage).then(layoutGameKit);}
+  function layoutGameKit(){const s=state.session,{w,h}=canvasSize;if(state.page!=='game'||!s||s.item.piano||!window.BeatGameKit||!w||!h)return;const b=kitBand(w,h);
+    $('.stage.kit-stage')?.style.setProperty('--kit-h',b.kitH+'px');
+    window.BeatGameKit.layout({w,top:b.hitY-b.rise,h:b.area+b.rise,lanes:padInfo.map((p,i)=>({id:p.id,color:p.color,x:(i+.5)*b.lane,size:KIT_SPOTS[p.id].size*b.lane,y:(b.rise+KIT_SPOTS[p.id].y*b.area)/(b.area+b.rise)}))});}
+  window.addEventListener('beatlab:game-kit',()=>{if(state.page==='game')mountGameKit();});
+  // Night stage (the piano; a drum game is drawKitChart): the notes come down a road in perspective, about two seconds
+  // of it on screen. Depth u is 0 at the judging line and 1 at the top edge; the road narrows and the notes shrink with
+  // it. Timing is unchanged: a note reaches the line exactly at its time. Under the line each key is drawn, the key of
+  // the next note outlined, and a hit sends its colour up its lane.
   function drawChart(t){const canvas=$('#chart');const s=state.session;if(!canvas||!s)return;const ctx=canvas.getContext('2d');const {w,h,dpr}=canvasSize;if(!w||!h)return;
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+    if(!s.item.piano){drawKitChart(ctx,t,w,h);return;}
     const lanes=lanesFor(s.item),piano=!!s.item.piano,n=lanes.length,lane=w/n,hitY=h-47,travel=2.2,FAR=1.45,mid=w/2,roadW=w*.94;
     const halfAt=u=>roadW/2/(1+u*FAR),ln=u=>roadW/n/(1+u*FAR),lx=(i,u)=>mid+(i-n/2)/n*2*halfAt(u);
     const yAt=u=>hitY-hitY*(1-1/(1+u*FAR))/(1-1/(1+FAR));
@@ -1254,7 +1293,7 @@
     const road=ctx.createLinearGradient(0,0,0,hitY);road.addColorStop(0,'rgba(22,17,48,.9)');road.addColorStop(1,'rgba(12,10,28,.96)');ctx.fillStyle=road;ctx.fill();
     ctx.strokeStyle='rgba(139,92,246,.6)';ctx.lineWidth=1.5;ctx.stroke();
     ctx.lineWidth=1;
-    for(let i=1;i<n;i++){const rowEdge=!piano&&MAT_ROWS.some(cells=>cells[0]===i);ctx.strokeStyle=rowEdge?'rgba(167,139,250,.28)':'rgba(255,255,255,.06)';ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.stroke();}
+    for(let i=1;i<n;i++){ctx.strokeStyle='rgba(255,255,255,.06)';ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.stroke();}
     // a hit lights its lane for a moment
     lanes.forEach((p,i)=>{const at=s.flashes&&s.flashes[p.id];const f=at?1-(performance.now()-at)/320:0;if(f<=0)return;const g=ctx.createLinearGradient(0,hitY,0,yAt(.55));g.addColorStop(0,p.color+Math.round(f*168).toString(16).padStart(2,'0'));g.addColorStop(1,p.color+'00');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(lx(i,0),hitY);ctx.lineTo(lx(i,1),0);ctx.lineTo(lx(i+1,1),0);ctx.lineTo(lx(i+1,0),hitY);ctx.closePath();ctx.fill();});
     // beat lines: a full song has its own grid (uneven when the recording has a tempo map), a short pattern starts at 0
@@ -1274,11 +1313,10 @@
     ctx.fillStyle='rgba(139,92,246,.08)';ctx.fillRect(0,hitY,w,h-hitY);
     ctx.fillStyle='rgba(255,94,156,'+(.18*lit).toFixed(3)+')';ctx.fillRect(mid-halfAt(0),hitY-4,roadW,8);
     ctx.strokeStyle='rgba(255,255,255,'+(.35+.6*lit).toFixed(3)+')';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(mid-halfAt(0),hitY);ctx.lineTo(mid+halfAt(0),hitY);ctx.stroke();
-    // under the line: where each lane is on the mat (3-2-3) and its name, the zone of the next note outlined
+    // under the line: each key and its name, the key of the next note outlined
     const next=list.reduce((pick,[u,i])=>u>=-.02&&u<pick[0]?[u,i]:pick,[Infinity,-1])[1];
     // 跟手 lights every pad of the target that waits, not only the one note nearest the line.
     const want=s.hand?new Set(s.hand.pending().map(id=>lanes.findIndex(p=>p.id===id))):null,same=i=>want?want.has(i):i===next;
-    const gw=Math.min(lane-12,30),gh=17,gap=1.5,rh=(gh-gap*2)/3,gy=hitY+7;
     ctx.font=`600 ${lane<64?10:11}px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif`;ctx.textAlign='center';
     // the piano: under each lane its key, a little white key with its colour, the next one outlined
     if(piano){lanes.forEach((p,i)=>{const kw=Math.min(lane-10,34),kx=(i+.5)*lane-kw/2,ky=hitY+6;
@@ -1286,15 +1324,64 @@
       ctx.fillStyle=p.color;ctx.fillRect(kx+2,ky+14,kw-4,3);
       if(same(i)){ctx.strokeStyle=p.color;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(kx-2.5,ky-2.5,kw+5,23,[4,4,7,7]);ctx.stroke();}
       ctx.fillStyle='#16122a';ctx.font=`800 11px Outfit,"Segoe UI",sans-serif`;ctx.fillText(p.num,(i+.5)*lane,ky+12);
-      ctx.font=`600 ${lane<64?10:11}px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif`;ctx.fillStyle=same(i)?'#ffffff':'#c9c3e6';ctx.fillText(p.solfa,(i+.5)*lane,h-5);});return;}
-    padInfo.forEach((p,i)=>{const row=MAT_ROWS.findIndex(cells=>cells.includes(i)),cells=MAT_ROWS[row],gx=(i+.5)*lane-gw/2,cw=(gw-gap*(cells.length-1))/cells.length,cy=gy+row*(rh+gap);
-      cells.forEach((cell,c)=>{const on=cell===i;ctx.fillStyle=on?p.color:'rgba(255,255,255,.1)';ctx.beginPath();ctx.roundRect(gx+c*(cw+gap),cy,cw,rh,2);ctx.fill();
-        if(on&&same(i)){ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(gx+c*(cw+gap)-2.5,cy-2.5,cw+5,rh+5,3);ctx.stroke();}});
-      ctx.fillStyle=same(i)?'#ffffff':'#c9c3e6';ctx.fillText(lane<64?p.short:p.name,(i+.5)*lane,h-7);});
+      ctx.font=`600 ${lane<64?10:11}px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif`;ctx.fillStyle=same(i)?'#ffffff':'#c9c3e6';ctx.fillText(p.solfa,(i+.5)*lane,h-5);});}
+  }
+  // A drum game (鼓面改造): eight straight lanes, the judging line, and under it the kit, each piece straight under its lane
+  // (game-kit.js draws it in 3D at the back of the stage; until it is there, or without WebGL, a flat kit is drawn here).
+  // A note falls down its lane at an even speed and reaches the line exactly at its time; a strike lights the lane, and
+  // the light runs on down to the piece. The pieces the next notes ask for are outlined on the line and glow on the kit.
+  function drawKitChart(ctx,t,w,h){const s=state.session,lanes=padInfo,n=lanes.length,{lane,area,hitY,rise}=kitBand(w,h);
+    const travel=Math.min(2.8,Math.max(1.1,hitY/170)),yAt=u=>hitY-u*hitY,lit=Math.min(1,Math.max(0,t/.6)),nowMs=performance.now();
+    const spotY=p=>hitY+KIT_SPOTS[p.id].y*area,spotR=p=>KIT_SPOTS[p.id].size*lane,hex=a=>Math.round(Math.max(0,Math.min(1,a))*255).toString(16).padStart(2,'0');
+    // the room over the line, each lane a faint column of its own colour that brightens towards the line
+    // (where the 3D kit reaches over the line, the room fades out so the tops of the cymbals show through)
+    const up=window.BeatGameKit?.ready?rise:0,bg=ctx.createLinearGradient(0,0,0,hitY);bg.addColorStop(0,'#0d0b20');bg.addColorStop(1,'#0b0a1a');ctx.fillStyle=bg;ctx.fillRect(0,0,w,hitY-up);
+    if(up){const fade=ctx.createLinearGradient(0,hitY-up,0,hitY);fade.addColorStop(0,'#0c0a1d');fade.addColorStop(1,'#0b0a1a00');ctx.fillStyle=fade;ctx.fillRect(0,hitY-up,w,up);}
+    lanes.forEach((p,i)=>{const g=ctx.createLinearGradient(0,0,0,hitY);g.addColorStop(0,p.color+'00');g.addColorStop(1,p.color+'24');ctx.fillStyle=g;ctx.fillRect(i*lane+lane*.16,0,lane*.68,hitY);});
+    ctx.lineWidth=1;ctx.strokeStyle='rgba(255,255,255,.06)';
+    for(let i=1;i<n;i++){const x=Math.round(i*lane)+.5;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,hitY);ctx.stroke();}
+    // a strike lights its lane for a moment
+    lanes.forEach((p,i)=>{const at=s.flashes&&s.flashes[p.id];const f=at?1-(nowMs-at)/320:0;if(f<=0)return;const g=ctx.createLinearGradient(0,hitY*.3,0,hitY);g.addColorStop(0,p.color+'00');g.addColorStop(1,p.color+hex(f*.62));ctx.fillStyle=g;ctx.fillRect(i*lane+1,hitY*.3,lane-2,hitY*.7);});
+    // beat lines: a full song has its own grid (uneven when the recording has a tempo map), a short pattern starts at 0
+    const grid=s.music?s.chart:{beat:s.beat,gridOffset:0,beatsPerBar:4},low=Math.floor(BeatEngine.beatIndex(grid,t))-1,high=Math.ceil(BeatEngine.beatIndex(grid,t+travel));
+    for(let b=low;b<=high;b++){const at=BeatEngine.beatTime(grid,b);if(at<0)continue;const u=(at-t)/travel;if(u<0||u>1)continue;const y=Math.round(yAt(u))+.5,bar=BeatEngine.startsBar(grid,b);ctx.strokeStyle=bar?'rgba(167,139,250,.34)':'rgba(255,255,255,.06)';ctx.lineWidth=bar?1.5:1;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+    // the notes, each with a soft bloom behind it
+    const list=[];
+    for(const note of s.chart.notes){if(s.judged.has(note.id)||note.time<t-.12||note.time>t+travel*1.05)continue;const i=lanes.findIndex(p=>p.id===note.pad);if(i>=0)list.push([(note.time-t)/travel,i,note]);}
+    const bw=Math.min(lane*.66,96),baseH=Math.max(8,Math.min(16,lane*.13));
+    for(const [u,i,note] of list){const x=(i+.5)*lane,y=yAt(u),bh=baseH*(s.item.lesson==='dynamics'?(note.velocity>.6?1.45:.8):1),c=lanes[i].color;
+      if(y>hitY+bh)continue;
+      ctx.globalAlpha=.3;ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x-bw/2-bh*.7,y-bh*.85,bw+bh*1.4,bh*1.7,bh);ctx.fill();ctx.globalAlpha=1;
+      ctx.beginPath();ctx.roundRect(x-bw/2,y-bh/2,bw,bh,bh/2);ctx.fill();
+      ctx.fillStyle='rgba(255,255,255,.62)';ctx.beginPath();ctx.roundRect(x-bw/2+bh*.6,y-bh/2+bh*.2,Math.max(0,bw-bh*1.2),Math.max(1,bh*.24),bh*.12);ctx.fill();}
+    // which pieces the next notes ask for: 跟手 waits on every pad of its target, otherwise the note nearest the line
+    const next=list.reduce((pick,[u,i])=>u>=-.02&&u<pick[0]?[u,i]:pick,[Infinity,-1]);
+    const want=s.hand?new Set(s.hand.pending().map(id=>lanes.findIndex(p=>p.id===id))):new Set(list.filter(([u])=>u>=-.02&&Math.abs(u-next[0])<.004).map(([,i])=>i));
+    window.BeatGameKit?.want([...want].map(i=>lanes[i]?.id).filter(Boolean));
+    // the judging line, with a target for each lane
+    ctx.fillStyle='rgba(255,94,156,'+(.16*lit).toFixed(3)+')';ctx.fillRect(0,hitY-4,w,8);
+    ctx.strokeStyle='rgba(255,255,255,'+(.3+.55*lit).toFixed(3)+')';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,hitY);ctx.lineTo(w,hitY);ctx.stroke();
+    lanes.forEach((p,i)=>{const x=(i+.5)*lane,on=want.has(i),at=s.flashes&&s.flashes[p.id],f=at?Math.max(0,1-(nowMs-at)/260):0;
+      ctx.strokeStyle=p.color+hex(on?1:.5+.5*f);ctx.lineWidth=on?3:2;ctx.fillStyle=p.color+hex(.1+.5*f);ctx.beginPath();ctx.roundRect(x-bw/2,hitY-baseH/2-1,bw,baseH+2,(baseH+2)/2);ctx.fill();ctx.stroke();
+      // the lane runs on, straight down onto its piece
+      const top=hitY+baseH/2+2,bottom=spotY(p)-spotR(p)*.3;if(bottom>top){const g=ctx.createLinearGradient(0,top,0,bottom);g.addColorStop(0,p.color+hex((on?.55:.28)+.6*f));g.addColorStop(1,p.color+'00');ctx.fillStyle=g;ctx.fillRect(x-(1+3*f),top,2+6*f,bottom-top);}});
+    if(!window.BeatGameKit?.ready)drawFlatKit(ctx,lanes,lane,spotY,spotR,want,nowMs);
+  }
+  // The kit without 3D: each piece seen a little from above, a cymbal a gold disc, a drum a head on its shell, the
+  // kick its front head. A strike or a piece asked for lights in its colour.
+  function drawFlatKit(ctx,lanes,lane,spotY,spotR,want,nowMs){const s=state.session;
+    lanes.forEach((p,i)=>{const x=(i+.5)*lane,y=spotY(p),r=spotR(p),at=s.flashes&&s.flashes[p.id],f=at?Math.max(0,1-(nowMs-at)/420):0,glow=Math.max(want.has(i)?.35:0,f);
+      ctx.save();ctx.shadowColor=p.color;ctx.shadowBlur=glow*24;
+      if(p.cymbal){const g=ctx.createRadialGradient(x,y,r*.08,x,y,r);g.addColorStop(0,'#f1d48b');g.addColorStop(.55,'#c8a052');g.addColorStop(1,'#8a6a2c');ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(x,y,r,r*.42,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#e9cf8a';ctx.beginPath();ctx.ellipse(x,y,r*.18,r*.08,0,0,Math.PI*2);ctx.fill();}
+      else if(p.id==='kick'){ctx.fillStyle='#24355f';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ece8df';ctx.beginPath();ctx.arc(x,y,r*.9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ff8968';ctx.lineWidth=Math.max(1.5,r*.06);ctx.beginPath();ctx.arc(x,y,r*.55,0,Math.PI*2);ctx.stroke();}
+      else{const d=r*(p.id==='tomLo'?.9:.6);ctx.fillStyle='#24355f';ctx.fillRect(x-r,y,r*2,d);ctx.beginPath();ctx.ellipse(x,y+d,r,r*.42,0,0,Math.PI);ctx.fill();ctx.fillStyle='#ece8df';ctx.beginPath();ctx.ellipse(x,y,r,r*.42,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#c5cad4';ctx.lineWidth=Math.max(1,r*.06);ctx.stroke();}
+      if(glow>0){ctx.globalAlpha=glow*.5;ctx.fillStyle=p.color;ctx.beginPath();ctx.ellipse(x,y,r,r*(p.id==='kick'?1:.42),0,0,Math.PI*2);ctx.fill();}
+      ctx.restore();});
   }
   function showJudgment(text,bad=false){const el=$('#judgment');if(!el)return;el.textContent=text;el.className=`judgment show ${bad?'bad':''}`;if(state.session)state.session.judgmentUntil=performance.now()+520;}
   function flashPad(pad,velocity=.7){
     $$(`[data-pad="${pad}"]`).forEach(b=>{b.classList.add('hit');clearTimeout(b._flash);b._flash=setTimeout(()=>b.classList.remove('hit'),120);});
+    if(state.page==='game')window.BeatGameKit?.show(pad,velocity);
     if(state.page==='free'&&!window.BeatGuide?.isOpen&&!window.BeatPianoGuide?.isOpen){if(isPianoPad(pad))window.BeatPianoKit?.show(pad,velocity);else window.BeatFreeKit?.show(pad,velocity);}
   }
   // silent: the hit has already been heard (an app played it through its own low-latency output).
@@ -1872,6 +1959,7 @@
       // starts the game with the settings already chosen; ✕ comes back to this dialog.
       case'item-guide':{const item=dialogItem;if(!item||!(window.BeatPlayGuide||window.BeatGuide?.openPlay||window.BeatPianoGuide?.openPlay))break;closeDialog();enableAudio();openPlayGuide('start',item,{...modalOptions});break;}
       case'pause-game':pauseGame();break;
+      case'play-focus':setPlayFocus(!playFocus);break;
       case'toggle-music':setMusic(!musicOn);break;
       case'play-guide':{const s=state.session;if(!s||s.ended||s.resuming)break;if(!s.paused)pauseGame();openPlayGuide('review',s.item,{speed:s.speed,difficulty:s.difficulty});break;}
       case'restart-game':{const s=state.session;await startGame(s.item,{speed:s.speed,difficulty:s.difficulty,follow:s.mode},s.demo);break;}
@@ -1960,12 +2048,12 @@
   window.addEventListener('pagehide',()=>leaveResult());
   window.addEventListener('pageshow',e=>{if(e.persisted&&state.page==='result')render();});
   // Integration seam only. Production input requires protocol/time calibration.
-  // pads / matRows: the eight pads in lane order and how they sit on the mat (rows of lane numbers).
+  // pads / mat: the eight pads in lane order and where each is printed on the mat (MAT_ZONES: left, top, width, height).
   // receiveHit: `pad` is one of the eight ids ('tom' is still taken as the mid tom); `at` is the time
   // of the hit on the performance.now() clock (default: now); `silent` skips the page's own drum sound.
   // pause() stops a running play-along, e.g. when the drum disconnects.
   // boardItems: the songs that have a leaderboard, [{id, title}], for the circle boards in account.js.
-  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),matRows:MAT_ROWS.map(row=>[...row]),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,follow:state.session.hand?'hand':'tap',ready:audio.now>=state.session.readyAt,...(state.session.hand?(h=>({stepIndex:h.index,steps:h.count,step:h.done()?null:h.pending(),waiting:h.waiting(),hits:h.stats().hits,wrong:h.stats().wrong}))(state.session.hand):{}),paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
+  window.BeatLab={openLeaderboard,pads:padInfo.map(p=>({id:p.id,name:p.name,short:p.short,key:p.key,color:p.color})),mat:Object.fromEntries(Object.entries(MAT_ZONES).map(([id,zone])=>[id,[...zone]])),boardItems:boardItems.map(item=>({...item})),instrument:currentInstrument,receiveHit:({pad,velocity=.7,at,silent=false})=>{const id=padId(pad);if(padInfo.some(p=>p.id===id)||isPianoPad(id))return hitPad(id,Math.max(.05,Math.min(1,velocity)),Number.isFinite(at)?at:undefined,silent===true);},pause:()=>{if(state.page==='game'&&state.session&&!state.session.paused)pauseGame();},getState:()=>({page:state.page,input:state.input,audioReady:audio.ready,drumSamples:audio.sampleState.loaded.length,recording:state.recording,replaying:state.replaying,historyCount:state.history.length,worksCount:state.works.length,myTab:state.myTab,work:state.page==='work'?(work=>work?{id:work.id,title:work.title,score:work.score,events:work.events.length,strikes:work.events.filter(e=>e[3]!=='m').length,playing:take.playing,paused:take.paused,time:take.playing?takePosition():take.pausedAt}:null)(currentWork()):null,librarySource:state.librarySource,freeMode:state.freeMode,pianoSongCount:pianoSongs.length,fullTrackCount:(window.BeatFullTrackCatalog||[]).length,fullTrack:window.BeatFullTracks?.getState(),catalogCount:songs.length,readyCount:songs.length,previewCount:0,guidedTrackCount:(window.BeatFullTrackCatalog||[]).filter(t=>fullItem(t.id)).length,session:state.session?{demo:state.session.demo,follow:state.session.hand?'hand':'tap',ready:audio.now>=state.session.readyAt,...(state.session.hand?(h=>({stepIndex:h.index,steps:h.count,step:h.done()?null:h.pending(),waiting:h.waiting(),hits:h.stats().hits,wrong:h.stats().wrong}))(state.session.hand):{}),paused:state.session.paused,time:gameTime(),stats:state.session.judge.stats(),duration:state.session.chart.duration,targets:state.session.chart.notes.length,item:state.session.item.id,speed:state.session.speed,music:state.session.music?{graph:state.session.music.graph,position:state.session.music.element.currentTime,rate:state.session.music.rate,waiting:state.session.music.waiting}:null}:null})};
   // Sign-in, sign-out, or records arriving from the account: the three records now come from other keys.
   // A running play-along is left alone (its result is saved under the keys in force when it is settled), and on the
   // free-play page only the recording controls are refreshed, so the music keeps playing.

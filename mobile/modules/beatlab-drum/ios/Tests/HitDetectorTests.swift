@@ -10,8 +10,9 @@ final class HitDetectorTests: XCTestCase {
 
   private let frameNanos: UInt64 = 10_000_000
 
-  /// Top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each zone.
-  private let spots = [(2, 3), (2, 13), (2, 23), (9, 7), (9, 21), (18, 3), (18, 13), (18, 23)]
+  /// Top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each zone: the strips are
+  /// four columns wide (zone z is columns 4z to 4z + 3), the patches at different heights.
+  private let spots = [(9, 0), (4, 4), (12, 8), (7, 12), (14, 16), (3, 20), (10, 24), (16, 28)]
 
   /// Sets a patch of crossing points, given in the canonical view. The frame position of a point is
   /// written out here, not taken from the code under test.
@@ -57,7 +58,7 @@ final class HitDetectorTests: XCTestCase {
       XCTAssertEqual(hits[0].time, 7 * frameNanos)
       XCTAssertEqual(hits[0].velocity, 1)
     }
-    XCTAssertEqual(DetectorConfig.defaultZonePads, [2, 0, 5, 4, 1, 7, 6, 3])
+    XCTAssertEqual(DetectorConfig.defaultZonePads, [2, 7, 4, 6, 1, 3, 0, 5])
   }
 
   func testHarderStrikeIsLouder() {
@@ -160,8 +161,9 @@ final class HitDetectorTests: XCTestCase {
     XCTAssertEqual((0..<1024).filter { !used.contains($0) }.count, 320)
   }
 
-  func testZoneSizesMatchTheWorkbench() {
-    XCTAssertEqual(SensorMap.zoneRaw.map(\.count), [24, 24, 24, 88, 88, 26, 29, 26])
+  func testZoneSizesMatchThePages() {
+    XCTAssertEqual(SensorMap.zoneRaw.map(\.count), Array(repeating: 88, count: 8))
+    XCTAssertEqual(SensorMap.zoneOfCell, (0..<SensorMap.points).map { $0 % 32 / 4 })
   }
 
   // MARK: DrumSession end to end

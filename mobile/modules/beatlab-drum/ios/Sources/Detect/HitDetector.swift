@@ -10,10 +10,10 @@ struct DetectorConfig {
   static let fullScaleRatio = 12
   /// A zone that is switched off: it reports no hits and takes no part in the spill-over test.
   static let off = -1
-  /// Pad of each zone (01 ... 08). The zones run left to right on the sensor face and the player sees
-  /// each row mirrored, so the top row reads hat, crash, ride (A S D), the middle tomHi, tomMid (F H)
-  /// and the bottom snare, kick, tomLo (J K L): ZONE_PADS of the pages' drum-sensor.js.
-  static let defaultZonePads: [Int] = ["ride", "crash", "hat", "tomMid", "tomHi", "tomLo", "kick", "snare"]
+  /// Pad of each zone (01 ... 08): ZONE_PADS of the pages' drum-sensor.js. The zones run left to right on
+  /// the sensor face, so right to left on the playing side, where they read hat, crash, snare, tomHi,
+  /// kick, tomMid, tomLo, ride (A S D F H J K L), the order of the game's lanes.
+  static let defaultZonePads: [Int] = ["ride", "tomLo", "tomMid", "kick", "tomHi", "snare", "crash", "hat"]
     .map { DrumVoices.padIndex($0) }
 
   /// Pad played by each of the eight zones (an index into DrumVoices.padNames), or `off`.

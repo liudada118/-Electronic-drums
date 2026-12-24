@@ -15,15 +15,18 @@
 (() => {
   'use strict';
   const PERFECT = 0.075, GOOD = 0.15, NEAR = 0.35;   // the game's windows (engine.js); NEAR: still aimed at a note
-  const FAR = 1.45, TRAVEL = 1.6;                     // the road's perspective (app.js drawChart) and seconds on it
+  const FAR = 1.45, TRAVEL = 1.6;                     // the piano road's perspective (app.js drawChart) and seconds on it; the drums' lanes are straight (drawKitChart)
   const TIMING_PAD = 'snare', TIMING_GOAL = 3;
   const KNOW = 1, TIMING = 2, READY = 3;              // the steps
   const ORDER = ['kick', 'hat', 'snare', 'crash', 'tomHi', 'ride', 'tomMid', 'tomLo'];
-  const ROW_NAMES = ['上排', '中排', '下排'];
-  // The printed mat and where each zone sits on it, in the image's pixels, in lane order (the crops of guide.js).
-  const MAT = { src: 'assets/drums/drums-face.webp', w: 2048, h: 1176 };
-  const ZONES = [[498, 54, 438, 225], [1011, 54, 451, 181], [1539, 54, 438, 225], [547, 264, 693, 650, 1],
-    [1265, 264, 689, 650, 1], [498, 897, 438, 226], [1011, 943, 451, 180], [1539, 897, 438, 226]];
+  // The printed mat. Where each strip sits on it comes from app.js (opts.mat: left, top, width and height as shares of
+  // the picture, MAT_ZONES); a zone's box is its strip with room for the outline, in the image's pixels (as guide.js).
+  const MAT = { src: 'assets/drums/drums-face.webp?v=20261222.2', w: 2048, h: 1176 };
+  const zoneBox = (id) => {
+    const zone = G.opts && G.opts.mat && G.opts.mat[id];
+    if (!zone) return [0, 0, 0, 0];
+    return [zone[0] * MAT.w - 8, zone[1] * MAT.h - 8, zone[2] * MAT.w + 16, zone[3] * MAT.h + 16];
+  };
   // Step 3's groove, one bar: [beat, pad]; every second bar ends on a tom fill.
   const GROOVE = [[0, 'kick'], [0, 'hat'], [0.5, 'hat'], [1, 'snare'], [1, 'hat'], [1.5, 'hat'], [2, 'kick'], [2, 'hat'], [2.5, 'kick'], [2.5, 'hat'], [3, 'snare'], [3, 'hat'], [3.5, 'hat']];
   const FILL = [[0, 'crash'], [0, 'kick'], [1, 'snare'], [2, 'kick'], [2.5, 'kick'], [3, 'tomHi'], [3.33, 'tomMid'], [3.67, 'tomLo']];
@@ -42,14 +45,12 @@
   const verb = () => (pianoMode() ? '弹' : '敲');
   const named = (pad) => (pianoMode() ? `${pad.short} ${pad.name}` : pad.name);   // 军鼓 · 1 Do
 
-  // Where a pad sits on the mat, e.g. 下排左 (the piano has no mat: its keys are in a row).
+  // Where a pad sits on the mat, e.g. 从左数第 3 个: the zones stand from left to right in the order of the lanes
+  // (the piano has no mat: its keys are in a row).
   function where(pad) {
     if (pianoMode()) return '';
-    const rows = G.opts.matRows, i = G.pads.indexOf(pad);
-    const r = rows.findIndex((cells) => cells.includes(i));
-    if (r < 0) return '';
-    const c = rows[r].indexOf(i), cols = rows[r].length === 3 ? ['左', '中', '右'] : ['左', '右'];
-    return ROW_NAMES[r] + (cols[c] || '');
+    const i = G.pads.indexOf(pad);
+    return i < 0 ? '' : `从左数第 ${i + 1} 个`;
   }
 
   function build() {
@@ -75,7 +76,7 @@
         <div class="pg-side">
           <figure class="pg-card">
             <div class="pg-kit"></div>
-            <img class="pg-mat" src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫：上排三个、中排两个、下排三个击打区" draggable="false">
+            <img class="pg-mat" src="${MAT.src}" width="${MAT.w}" height="${MAT.h}" alt="电子鼓垫：八条竖着的击打区，从左到右依次是踩镲、碎音镲、军鼓、高音通鼓、底鼓、中音通鼓、低音通鼓、叮叮镲" draggable="false">
             <div class="pg-zones" role="group" aria-label="鼓垫上的八个鼓区，点按即可敲击"></div>
             <div class="pg-keys" role="group" aria-label="八个琴键，点按即可弹奏"></div>
           </figure>
@@ -158,10 +159,10 @@
       [READY]: ready,
     }[n] : {
       [KNOW]: ['STEP 1 / 3 · 认清鼓区', '先认识你的八个鼓。',
-        '鼓垫上排、中排、下排的八个区，就是这套鼓的八个部分，每个都标着名字和键盘按键。亮着的就是现在要找的：敲鼓垫上它的位置、按它的键，或直接点它，把八个都敲一遍。',
+        '鼓垫上的八条击打区，就是这套鼓的八个部分，像琴键一样从左到右排开，每条都标着名字和键盘按键。亮着的就是现在要找的：敲鼓垫上它的位置、按它的键，或直接点它，把八个都敲一遍。',
         '下一步 · 看准时机'],
       [TIMING]: ['STEP 2 / 3 · 看准时机', '音符碰到白线，就敲下去。',
-        `八条轨道从左到右，对应鼓垫上排、中排、下排从左到右的八个区。音符落到白线的那一刻敲它的鼓区，早了晚了都会提示。先用${snare.name}试几下：敲鼓垫${where(snare)}，按键盘 ${snare.key}，或点亮着的鼓区。`,
+        `八条轨道从左到右，对应鼓垫上从左到右的八个区。音符落到白线的那一刻敲它的鼓区，早了晚了都会提示。先用${snare.name}试几下：敲鼓垫${where(snare)}，按键盘 ${snare.key}，或点亮着的鼓区。`,
         '下一步 · 开始之前'],
       [READY]: ready,
     }[n];
@@ -246,10 +247,10 @@
 
   // The zones of the printed mat: each one can be struck; the one to strike glows in its pad's colour.
   function buildZones() {
-    $('.pg-zones').innerHTML = G.pads.map((p, i) => {
-      const [x, y, w, h, round] = ZONES[i] || [0, 0, 0, 0];
+    $('.pg-zones').innerHTML = G.pads.map((p) => {
+      const [x, y, w, h] = zoneBox(p.id);
       const box = `left:${(x / MAT.w * 100).toFixed(2)}%;top:${(y / MAT.h * 100).toFixed(2)}%;width:${(w / MAT.w * 100).toFixed(2)}%;height:${(h / MAT.h * 100).toFixed(2)}%`;
-      return `<button type="button" class="pg-zone${round ? ' round' : ''}" data-pg-pad="${esc(p.id)}" style="--c:${esc(p.color)};${box}" aria-label="${esc(p.name)}，键盘 ${esc(p.key)}"><span class="pg-tag">${esc(p.short)}</span></button>`;
+      return `<button type="button" class="pg-zone" data-pg-pad="${esc(p.id)}" style="--c:${esc(p.color)};${box}" aria-label="${esc(p.name)}，键盘 ${esc(p.key)}"><span class="pg-tag">${esc(p.short)}</span></button>`;
     }).join('');
     // The piano's keys, in a row: number on top, solfa under it, its colour along the bottom.
     $('.pg-keys').innerHTML = G.pads.map((p) => `<button type="button" class="pg-key" data-pg-pad="${esc(p.id)}" style="--c:${esc(p.color)}" aria-label="${esc(p.name)}（${esc(p.short)}），键盘 ${esc(p.key)}"><b>${esc(p.short)}</b><span>${esc(p.name)}</span></button>`).join('');
@@ -436,8 +437,10 @@
     if (R.width < 80 || R.height < 80) return;
     const pads = G.pads, n = pads.length, labels = Math.max(34, Math.min(44, R.height * 0.12));
     const top = R.top, hitY = R.bottom - labels, mid = R.left + R.width / 2, roadW = R.width * 0.94, span = hitY - top;
-    const halfAt = (u) => roadW / 2 / (1 + u * FAR), ln = (u) => roadW / n / (1 + u * FAR), lx = (i, u) => mid + (i - n / 2) / n * 2 * halfAt(u);
-    const yAt = (u) => hitY - span * (1 - 1 / (1 + u * FAR)) / (1 - 1 / (1 + FAR));
+    // the piano's road narrows into the distance; the drums' lanes run straight down, as in the game
+    const far = pianoMode() ? FAR : 0;
+    const halfAt = (u) => roadW / 2 / (1 + u * far), ln = (u) => roadW / n / (1 + u * far), lx = (i, u) => mid + (i - n / 2) / n * 2 * halfAt(u);
+    const yAt = (u) => (far ? hitY - span * (1 - 1 / (1 + u * far)) / (1 - 1 / (1 + far)) : hitY - span * u);
     const lane = (i, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(lx(i, 0), hitY); ctx.lineTo(lx(i, 1), top); ctx.lineTo(lx(i + 1, 1), top); ctx.lineTo(lx(i + 1, 0), hitY); ctx.closePath(); ctx.fill(); };
     const focus = pads.findIndex((p) => p.id === target());
     const ms = performance.now();
@@ -458,8 +461,7 @@
     if (G.step === TIMING) pads.forEach((p, i) => { if (i !== focus) lane(i, 'rgba(5,4,12,.5)'); });
     ctx.lineWidth = 1;
     for (let i = 1; i < n; i++) {
-      const rowEdge = (G.opts.matRows || []).some((cells) => cells[0] === i);
-      const g = ctx.createLinearGradient(0, top, 0, hitY); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, rowEdge ? 'rgba(167,139,250,.32)' : 'rgba(255,255,255,.08)');
+      const g = ctx.createLinearGradient(0, top, 0, hitY); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.08)');
       ctx.strokeStyle = g; ctx.beginPath(); ctx.moveTo(lx(i, 0), hitY); ctx.lineTo(lx(i, 1), top); ctx.stroke();
     }
     // a hit lights its lane for a moment
@@ -524,13 +526,13 @@
   // ==================== open / close ====================
 
   // opts: {mode: 'start'|'review', piano: true for the piano (default: the drums), item: {title, fullTrack}, setting,
-  //        bpm, pads: [{id,name,short,key,color}] (the piano: its keys, short = 1…1↑, name = Do…), matRows (drums),
+  //        bpm, pads: [{id,name,short,key,color}] (the piano: its keys, short = 1…1↑, name = Do…), mat (drums: app.js MAT_ZONES),
   //        velocity, icon(name), sound(pad, velocity), tick(delaySeconds, accent), onClose(reason)}
   function open(opts) {
     if (G.open || !opts || !Array.isArray(opts.pads) || !opts.pads.length) return false;
     build();
     G.open = true;
-    G.opts = Object.assign({ mode: 'start', velocity: 0.75, matRows: [opts.pads.map((_, i) => i)] }, opts);
+    G.opts = Object.assign({ mode: 'start', velocity: 0.75, mat: {} }, opts);
     G.pads = G.opts.pads;
     G.root.classList.toggle('piano', pianoMode());
     progressLabels();

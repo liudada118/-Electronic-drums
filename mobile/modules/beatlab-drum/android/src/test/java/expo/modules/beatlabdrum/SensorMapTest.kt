@@ -11,35 +11,11 @@ import org.junit.Test
 
 class SensorMapTest {
   /**
-   * Zone of every crossing point, row by row, '.' for none. Calculated outside this project by a
-   * Node script that reads SHAPES from the workbench's layout.ts and applies its own copy of
-   * mapping.ts inShape() to the centre of each cell (2026-11-16).
+   * Zone of every crossing point, row by row: ZONE_OF_CELL of the pages' drum-sensor.js (the strips of
+   * 鼓面改造, 2026-12-22, four columns each over all 22 rows), printed by Node.
    */
-  private val expectedZones = listOf(
-    "................................",
-    "................................",
-    "..00000000..11111111..22222222..",
-    "..00000000..11111111..22222222..",
-    "..00000000..11111111..22222222..",
-    "................................",
-    "......333333........444444......",
-    ".....33333333......44444444.....",
-    "....3333333333....4444444444....",
-    "....3333333333....4444444444....",
-    "....3333333333....4444444444....",
-    "....3333333333....4444444444....",
-    "....3333333333....4444444444....",
-    "....3333333333....4444444444....",
-    ".....33333333......44444444.....",
-    "......333333........444444......",
-    "................................",
-    "..55.........66666..........77..",
-    "..55555555..66666666..77777777..",
-    "..55555555..66666666..77777777..",
-    "..55555555..66666666..77777777..",
-    "................................"
-  )
-  private val expectedCounts = listOf(24, 24, 24, 88, 88, 26, 29, 26)
+  private val expectedZones = List(22) { "00001111222233334444555566667777" }
+  private val expectedCounts = List(8) { 88 }
 
   @Test
   fun cornersCarryTheChannelsOfTheHardwareTable() {
@@ -76,7 +52,7 @@ class SensorMapTest {
   }
 
   @Test
-  fun zonesMatchTheWorkbenchCellForCell() {
+  fun zonesMatchThePagesCellForCell() {
     assertEquals(SensorMap.ROWS, expectedZones.size)
     val expected = IntArray(SensorMap.POINTS) { cell ->
       val mark = expectedZones[cell / 32][cell % 32]
@@ -84,7 +60,7 @@ class SensorMapTest {
     }
     assertArrayEquals(expected, SensorMap.ZONE_OF_CELL)
     assertEquals(expectedCounts, (0 until SensorMap.ZONES).map { zone -> SensorMap.ZONE_OF_CELL.count { it == zone } })
-    assertEquals(329, SensorMap.ZONE_OF_CELL.count { it >= 0 })
+    assertEquals(704, SensorMap.ZONE_OF_CELL.count { it >= 0 })
   }
 
   @Test
@@ -119,7 +95,7 @@ class SensorMapTest {
     assertEquals(22, surface["rows"])
     assertEquals(32, surface["cols"])
     assertEquals(listOf("crash", "tomHi", "ride", "snare", "tomMid", "hat", "kick", "tomLo"), surface["pads"])
-    assertEquals(listOf("ride", "crash", "hat", "tomMid", "tomHi", "tomLo", "kick", "snare"), surface["zonePads"])
+    assertEquals(listOf("ride", "tomLo", "tomMid", "kick", "tomHi", "snare", "crash", "hat"), surface["zonePads"])
     assertEquals(SensorMap.ZONE_OF_CELL.toList(), surface["zoneOfCell"])
     assertEquals(SensorMap.RAW_INDEX.toList(), surface["rawIndex"])
     assertEquals(704, (surface["zoneOfCell"] as List<*>).size)

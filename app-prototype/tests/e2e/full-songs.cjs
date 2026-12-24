@@ -27,7 +27,7 @@ async function check(name, fn) {
 function expect(cond, message) { if (!cond) throw new Error(message); }
 
 const ft = page => page.evaluate(() => BeatFullTracks.getState());
-const keyOf = { hat: 'a', crash: 's', ride: 'd', tomHi: 'f', tomMid: 'h', snare: 'j', kick: 'k', tomLo: 'l' };
+const keyOf = { hat: 'a', crash: 's', snare: 'd', tomHi: 'f', kick: 'h', tomMid: 'j', tomLo: 'k', ride: 'l' };
 const lastPad = page => page.locator('#last-pad').innerText();
 async function freePlay(page, base, track = 'funkorama', showControls = true) {
   await page.goto(base + '/?source=full');
@@ -50,7 +50,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       for (const k of ['a', 's', 'd', 'f', 'h', 'j', 'k', 'l']) { await page.keyboard.press(k); seen.push(await lastPad(page)); }
       const s = await ft(page);
       await context.close();
-      expect(['踩镲', '碎音镲', '叮叮镲', '高音通鼓', '中音通鼓', '军鼓', '底鼓', '低音通鼓'].every((name, i) => seen[i].includes(name)), 'pads after seek: ' + JSON.stringify(seen));
+      expect(['踩镲', '碎音镲', '军鼓', '高音通鼓', '底鼓', '中音通鼓', '低音通鼓', '叮叮镲'].every((name, i) => seen[i].includes(name)), 'pads after seek: ' + JSON.stringify(seen));
       expect(!s.paused && s.currentTime > 100, 'music should keep playing after the seek: ' + JSON.stringify(s));
       expect(!problems.length, 'page problems: ' + problems.join('; '));
       return 'landed at ' + s.currentTime.toFixed(1) + ' s, pads ' + seen.join(' / ');
@@ -61,7 +61,7 @@ async function bar(page) { const b = await page.locator('#ft-progress').bounding
       await freePlay(page, base);
       const v = await page.locator('#ft-music-volume').boundingBox();
       await page.mouse.click(v.x + v.width * 0.8, v.y + v.height / 2);
-      await page.keyboard.press('k');
+      await page.keyboard.press('h');
       const pad = await lastPad(page); const vol = (await ft(page)).volume;
       await context.close();
       expect(pad.includes('底鼓'), 'pad after volume change: ' + pad);

@@ -30,13 +30,10 @@ body.guide-open{overflow:hidden}
 /* Use the blue ink as alpha so the photograph's black backing does not travel with a pattern. */
 .dg-ink-filter{position:absolute;pointer-events:none}
 .dg-tile svg{display:block;width:100%;height:100%;filter:url(#dg-print)}
-/* A few neighbouring blue strokes share the corners of a crop on the printed mat. */
-.dg-chip.upper-left{--pattern-clip:polygon(0 0,100% 0,100% 88%,44% 88%,44% 100%,0 100%)}
-.dg-chip.upper-right{--pattern-clip:polygon(0 0,100% 0,100% 100%,56% 100%,56% 88%,0 88%)}
-.dg-chip.lower-left{--pattern-clip:polygon(0 0,44% 0,44% 12%,100% 12%,100% 100%,0 100%)}
-.dg-chip.lower-right{--pattern-clip:polygon(0 12%,56% 12%,56% 0,100% 0,100% 100%,0 100%)}
-.dg-chip.circular{--pattern-clip:polygon(18% 0,82% 0,100% 18%,100% 82%,82% 100%,18% 100%,0 82%,0 18%)}
-.dg-chip svg{clip-path:var(--pattern-clip,none)}
+/* The drums' patterns are the heads of their strips on the printed mat (guide.js crop): the strip's colour with the
+   drawing of its instrument, shown as printed. */
+.dg:not(.piano) .dg-tile{mix-blend-mode:normal;filter:none;border-radius:8px;box-shadow:0 6px 18px #000a}
+.dg:not(.piano) .dg-tile svg{filter:none}
 .dg-dot{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:var(--c);opacity:0;transition:transform .16s ease;
   box-shadow:0 0 0 2px #07060e,0 0 16px var(--c)}
 .dg-pill{position:absolute;display:inline-flex;align-items:center;gap:7px;padding:4px 8px 4px 11px;border-radius:999px;opacity:0;
@@ -47,9 +44,8 @@ body.guide-open{overflow:hidden}
 .dg.mapping .dg-pill{pointer-events:auto;cursor:pointer}
 .dg.mapping .dg-pill{flex-direction:column;justify-content:center;gap:3px;min-width:64px;min-height:44px;
   padding:5px 7px;border-radius:10px;background:#0b0b15f5;font-family:inherit;font-size:11.5px;line-height:1.15}
-.dg.mapping .dg-pattern{display:block;width:57px;line-height:0}
-.dg.mapping .circular .dg-pattern{width:34px}
-.dg-pattern svg{display:block;width:100%;height:auto;mix-blend-mode:screen;filter:brightness(2.05) saturate(.85)}
+.dg.mapping .dg-pattern{display:block;width:38px;line-height:0}
+.dg-pattern svg{display:block;width:100%;height:auto;border-radius:5px}
 .dg-pill i{display:none;font-style:normal}
 .dg-chip.p-right .dg-pill{left:13px;top:-14px}
 .dg-chip.p-left .dg-pill{right:13px;top:-14px}
@@ -62,10 +58,12 @@ body.guide-open{overflow:hidden}
 /* After landing, the printed photo supplies the idle pattern. Flash just its ink.
    The whole printed area can be tapped; only its small name tag has a background. */
 .dg.merge .dg-tile{filter:brightness(1.8)}
+.dg:not(.piano).merge .dg-tile{filter:none}
 .dg.merge:not([data-phase="returning"]) .dg-tile{visibility:hidden}
 .dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-tile{visibility:visible;filter:drop-shadow(0 0 4px var(--c))}
 .dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-tile svg{opacity:.35}
 .dg.merge:not([data-phase="returning"]) .lit .dg-tile{visibility:visible;filter:brightness(3.5) drop-shadow(0 0 4px var(--c))}
+.dg:not(.piano).merge:not([data-phase="returning"]) .lit .dg-tile{filter:brightness(1.3) drop-shadow(0 0 8px var(--c))}
 .dg.merge:not([data-phase="returning"]) .dg-chip .dg-pill{
   left:0;right:auto;top:0;bottom:auto;transform:translate(-50%,-50%);width:var(--crop-width);height:var(--crop-height);
   visibility:visible;justify-content:center;padding:0;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;
@@ -74,6 +72,11 @@ body.guide-open{overflow:hidden}
 .dg.merge .dg-pill :is(b,i){padding:2px 6px;background:#0b0a14df;border:1px solid color-mix(in srgb,var(--c) 65%,transparent);border-radius:999px}
 .dg.merge[data-phase="ready"] .dg-chip:not(.lit) .dg-pill :is(b,i){box-shadow:0 0 9px color-mix(in srgb,var(--c) 28%,transparent)}
 .dg.merge .lit .dg-pill :is(b,i),.dg.merge .dg-pill:focus-visible :is(b,i){border-color:var(--c);box-shadow:0 0 8px var(--c)}
+/* the drums' strips are narrow (and print their full names at the foot): on the merged mat each strip names itself
+   with its short name, written down the strip */
+.dg:not(.piano).merge .dg-pill b{display:none}
+.dg:not(.piano).merge .dg-pill i{display:inline-block;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px;
+  padding:6px 2px;font-size:11px;line-height:1}
 
 /* ---- the mat artwork ---- */
 .dg-card{position:absolute;left:0;top:0;margin:0;pointer-events:none;
@@ -151,7 +154,6 @@ body.guide-open{overflow:hidden}
   text-align:center;font-size:8.5px;letter-spacing:.04em;line-height:1.35}
 /* the zone to strike, outlined on the mat */
 .dg-mark{position:absolute;border-radius:10px;pointer-events:none;box-shadow:0 0 0 2px var(--c),0 0 22px var(--c);animation:dg-breathe 1.2s ease-in-out infinite}
-.dg-mark.round{border-radius:50%}
 .dg-mark[hidden]{display:none}
 @keyframes dg-breathe{50%{box-shadow:0 0 0 2px var(--c),0 0 6px var(--c)}}
 /* each pattern under its lane: the printed ink, and its short name and key under it; the whole slot can be struck */
@@ -164,6 +166,8 @@ body.guide-open{overflow:hidden}
 .dg.lanes .dg-chip.target .dg-pill i{color:var(--c)}
 .dg.lanes .dg-chip.target .dg-tile{filter:brightness(3.2) drop-shadow(0 0 6px var(--c))}
 .dg.lanes .dg-chip.lit .dg-tile{filter:brightness(3.5) drop-shadow(0 0 4px var(--c))}
+.dg:not(.piano).lanes .dg-chip.target .dg-tile{filter:brightness(1.25) drop-shadow(0 0 8px var(--c))}
+.dg:not(.piano).lanes .dg-chip.lit .dg-tile{filter:brightness(1.35) drop-shadow(0 0 6px var(--c))}
 .dg.lanes .dg-chip .dg-pill:focus-visible{outline:2px solid var(--c);outline-offset:2px}
 .dg.lanes .dg-next.ready{animation:dg-ready 1.4s ease-in-out infinite}
 @keyframes dg-ready{50%{box-shadow:0 0 0 6px #ff5e9c2e,0 14px 36px #ff5e9c66}}
@@ -196,8 +200,7 @@ body.guide-open{overflow:hidden}
   .dg.merge .dg-card figcaption{left:2%;top:3.5%;max-width:17.5%;box-sizing:border-box;
     padding:3px 4px;text-align:center;letter-spacing:.04em;line-height:1.35}
   .dg.mapping .dg-pill{gap:2px;min-width:48px;padding:3px 5px;font-size:11px}
-  .dg.mapping .dg-pattern{width:44px}
-  .dg.mapping .circular .dg-pattern{width:27px}
+  .dg.mapping .dg-pattern{width:30px}
   .dg.mapping .dg-pill b{display:none}
   .dg.mapping .dg-pill i{display:inline}
   .dg.merge .dg-pill b{display:none}
@@ -300,7 +303,7 @@ body.guide-open{overflow:hidden}
   /* step 2: the kit is small beside the faded mat, so its eight labels are the short ones of a phone held upright */
   .dg:not(.piano).mapping .dg-pill{gap:2px;min-width:44px;min-height:0;padding:3px 5px;font-size:10.5px}
   .dg:not(.piano).mapping .dg-pattern{width:36px}
-  .dg:not(.piano).mapping .circular .dg-pattern{width:22px}
+  .dg:not(.piano).mapping .dg-pattern{width:24px}
   .dg:not(.piano).mapping .dg-pill b{display:none}
   .dg:not(.piano).mapping .dg-pill i{display:inline}
 }

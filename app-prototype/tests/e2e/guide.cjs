@@ -13,17 +13,18 @@ const { withApp, newPage, openFreeControls, chooseFreeMode, sleep } = require('.
 const APP = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
 const PORT = process.argv[3] || '8851';
 
-// Player-facing rows. ink is the outer blue contour [left, top, right, bottom] measured
-// in pixels on the original 2048×1176 mat artwork.
+// The eight strips from the player's left to right, the order of the lanes and of the keys. ink is the printed head of
+// each strip, its colour across its whole width and the drawing of its instrument [left, top, right, bottom], in pixels
+// on the 2048×1176 mat artwork (the drawings all lie between rows 290 and 442).
 const PADS = [
-  { id: 'hat', name: '踩镲', key: 'A', ink: [502, 59, 931, 276] },
-  { id: 'crash', name: '碎音镲', key: 'S', ink: [1016, 59, 1457, 230] },
-  { id: 'ride', name: '叮叮镲', key: 'D', ink: [1543, 59, 1972, 276] },
-  { id: 'tomHi', name: '高音通鼓', key: 'F', ink: [552, 268, 1235, 910] },
-  { id: 'tomMid', name: '中音通鼓', key: 'H', ink: [1269, 268, 1950, 910] },
-  { id: 'snare', name: '军鼓', key: 'J', ink: [502, 901, 931, 1119] },
-  { id: 'kick', name: '底鼓', key: 'K', ink: [1016, 947, 1457, 1119] },
-  { id: 'tomLo', name: '低音通鼓', key: 'L', ink: [1543, 901, 1972, 1119] },
+  { id: 'hat', name: '踩镲', key: 'A', ink: [448, 290, 626, 442] },
+  { id: 'crash', name: '碎音镲', key: 'S', ink: [648, 290, 827, 442] },
+  { id: 'snare', name: '军鼓', key: 'D', ink: [849, 290, 1027, 442] },
+  { id: 'tomHi', name: '高音通鼓', key: 'F', ink: [1049, 290, 1228, 442] },
+  { id: 'kick', name: '底鼓', key: 'H', ink: [1250, 290, 1428, 442] },
+  { id: 'tomMid', name: '中音通鼓', key: 'J', ink: [1450, 290, 1628, 442] },
+  { id: 'tomLo', name: '低音通鼓', key: 'K', ink: [1650, 290, 1829, 442] },
+  { id: 'ride', name: '叮叮镲', key: 'L', ink: [1851, 290, 2029, 442] },
 ];
 
 // Leave playback intact and capture the voices it receives in this page.
@@ -214,7 +215,7 @@ async function recallThenPlay(page, {checkTravel = false, rehear = false} = {}) 
   if (rehear) {
     const heard = await observeSounds(page);
     await page.getByRole('button', {name: '试听军鼓', exact: true}).click();
-    await page.keyboard.press('KeyK');
+    await page.keyboard.press('KeyH');
     assert.deepEqual(await heard.jsonValue(), ['snare', 'kick'], 'the assembled mat can be rehearsed before entering free play');
   }
   await start.click();

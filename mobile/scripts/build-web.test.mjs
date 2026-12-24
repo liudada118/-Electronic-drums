@@ -43,7 +43,7 @@ test('packing copies pages and media, and leaves notes, tests and evidence behin
     await mkdir(path.join(source, 'assets', 'music', 'license-evidence'), { recursive: true });
     await mkdir(path.join(source, 'tests'), { recursive: true });
     await writeFile(path.join(source, 'index.html'), page);
-    const hostApp = "window.BeatLab={pads:[{id:'tomHi'}],matRows:[[0]],receiveHit:({pad,silent})=>0,pause:()=>0};";
+    const hostApp = "const MAT_ZONES={tomHi:[.5,.3,.07]};window.BeatLab={pads:[{id:'tomHi'}],mat:MAT_ZONES,receiveHit:({pad,silent})=>0,pause:()=>0};";
     const drumAudio = "const SAMPLE_DIR = 'assets/drums/kit/'; const PADS = { kick: { file: 'kick-01.wav' }, snare: { file: 'snare-01.wav' } };";
     await writeFile(path.join(source, 'app.js'), hostApp);
     await writeFile(path.join(source, 'audio.js'), drumAudio);
@@ -84,7 +84,10 @@ test('packing copies pages and media, and leaves notes, tests and evidence behin
     await writeFile(path.join(source, 'app.js'), 'window.BeatLab={receiveHit:({pad})=>0};');
     await assert.rejects(buildWeb({ source, target }), /缺少宿主需要的接口/);
     await writeFile(path.join(source, 'app.js'), 'window.BeatLab={receiveHit:({pad,silent})=>0,pause:()=>0};');
-    await assert.rejects(buildWeb({ source, target }), /八鼓版本/);
+    await assert.rejects(buildWeb({ source, target }), /圆形鼓区版本/);
+    // the pages of the three-row mat: their zones are not the app's any more
+    await writeFile(path.join(source, 'app.js'), "window.BeatLab={pads:[{id:'tomHi'}],matRows:[[0]],receiveHit:({pad,silent})=>0,pause:()=>0};");
+    await assert.rejects(buildWeb({ source, target }), /圆形鼓区版本/);
     await assert.rejects(buildWeb({ source: path.join(work, 'nowhere'), target }), /找不到 BEATLAB 页面/);
   } finally {
     await rm(work, { recursive: true, force: true });

@@ -14,13 +14,13 @@
   <link rel="stylesheet" href="result.css?v=20261203.8">
   <link rel="stylesheet" href="catalog.css?v=20261221.4">
   <link rel="stylesheet" href="full-tracks.css?v=20261221.3">
-  <link rel="stylesheet" href="drum-input.css?v=20261218.1">
+  <link rel="stylesheet" href="drum-input.css?v=20261222.1">
   <link rel="stylesheet" href="account.css?v=20261203.1">
   <link rel="stylesheet" href="leaderboard.css?v=20261221.4">
   <link rel="stylesheet" href="stage-theme.css?v=20261221.4">
-  <link rel="stylesheet" href="guide.css?v=20261218.3">
-  <link rel="stylesheet" href="free-kit.css?v=20261204.2">
-  <link rel="stylesheet" href="play-guide.css?v=20261208.2">
+  <link rel="stylesheet" href="guide.css?v=20261222.2">
+  <link rel="stylesheet" href="free-kit.css?v=20261222.1">
+  <link rel="stylesheet" href="play-guide.css?v=20261222.2">
   <link rel="stylesheet" href="works.css?v=20261207.1">
   <link rel="stylesheet" href="piano.css?v=20261218.1">
   <link rel="stylesheet" href="follow.css?v=20261209.2">
@@ -37,6 +37,8 @@
   <link rel="stylesheet" href="phone-board.css?v=20261221.4">
   <link rel="stylesheet" href="phone-free.css?v=20261218.1">
   <link rel="stylesheet" href="panel-tour.css?v=20261218.1">
+  <link rel="stylesheet" href="game-kit.css?v=20261222.3">
+  <link rel="stylesheet" href="game-layout.css?v=20261223.1">
   <script defer src="course-data.js?v=20261207.1"></script>
   <script defer src="piano-course.js?v=20261210.1"></script>
   <script defer src="full-tracks-data.js?v=20261207.1"></script>
@@ -51,14 +53,14 @@
   <script defer src="phone-course.js?v=20261218.2"></script>
   <script defer src="phone-board.js?v=20261221.4"></script>
   <script defer src="panel-tour.js?v=20261218.1"></script>
-  <script defer src="app.js?v=20261221.5"></script>
-  <script defer src="play-guide.js?v=20261218.1"></script>
+  <script defer src="app.js?v=20261223.1"></script>
+  <script defer src="play-guide.js?v=20261222.2"></script>
   <script defer src="piano-guide.js?v=20261221.1"></script>
-  <script defer src="drum-sensor.js?v=20261217.2"></script>
+  <script defer src="drum-sensor.js?v=20261222.2"></script>
   <script defer src="hitlab-algorithm.js?v=20261217.2"></script>
   <script defer src="drum-local-serial.js?v=20261118.1"></script>
   <script defer src="drum-bluetooth.js?v=20261207.1"></script>
-  <script defer src="drum-input.js?v=20261217.2"></script>
+  <script defer src="drum-input.js?v=20261222.1"></script>
   <!-- 自由演奏和鼓位引导共用一套鼓组，进入时才加载 three.js。 -->
   <script type="importmap">
     {
@@ -68,7 +70,9 @@
       }
     }
   </script>
-  <script type="module" src="guide.js?v=20261221.1"></script>
+  <script type="module" src="guide.js?v=20261223.1"></script>
+  <!-- 演奏时轨道下方的三维鼓组，开始一首架子鼓曲目时才加载 three.js。 -->
+  <script type="module" src="game-kit.js?v=20261223.1"></script>
   <!-- 钢琴模式的三维键盘，进入钢琴自由演奏时才加载 three.js。 -->
   <script type="module" src="piano-3d.js?v=20261217.1"></script>
 </head>

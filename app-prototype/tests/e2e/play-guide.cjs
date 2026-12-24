@@ -28,9 +28,9 @@ function expect(cond, message) { if (!cond) throw new Error(message); }
 
 const dg = '#drum-guide', pg = '#play-guide', kg = '#piano-guide';
 const drumKey = 'beatlab-play-guide-seen-3', pianoKey = 'beatlab-piano-guide-seen-1';
-const keyOf = { hat: 'a', crash: 's', ride: 'd', tomHi: 'f', tomMid: 'h', snare: 'j', kick: 'k', tomLo: 'l' };
+const keyOf = { hat: 'a', crash: 's', snare: 'd', tomHi: 'f', kick: 'h', tomMid: 'j', tomLo: 'k', ride: 'l' };
 // The notes wait in lane order, left to right: PADS as app.js orders them (its padInfo).
-const LANES = ['hat', 'crash', 'ride', 'tomHi', 'tomMid', 'snare', 'kick', 'tomLo'];
+const LANES = ['hat', 'crash', 'snare', 'tomHi', 'kick', 'tomMid', 'tomLo', 'ride'];
 const app = page => page.evaluate(() => BeatLab.getState());
 const drums = page => page.evaluate(() => ({ open: BeatGuide.playOpen, free: BeatGuide.isOpen, step: BeatGuide.step }));
 const drumText = (page, cls) => page.locator(`${dg} .${cls}`).innerText();
@@ -142,7 +142,7 @@ async function onTime(page, pad) {
       await drumsShown(page);
       await toLanes(page);
       expect(/即将演奏/.test(await drumText(page, 'dg-song')) && /关卡练习 · 原速/.test(await drumText(page, 'dg-song')), 'song line: ' + await drumText(page, 'dg-song'));
-      expect(/已对上 0 \/ 8.*踩镲.*鼓垫上排左.*A/.test(await drumText(page, 'dg-status')), 'first target: ' + await drumText(page, 'dg-status'));
+      expect(/已对上 0 \/ 8.*踩镲.*鼓垫从左数第 1 个.*A/.test(await drumText(page, 'dg-status')), 'first target: ' + await drumText(page, 'dg-status'));
       expect(await page.locator(dg + ' .dg-mark').isVisible(), 'the zone to strike is not outlined on the mat');
       await shot(page, 'drums-step4.png');
       // a wrong zone, through the sensor path
@@ -234,7 +234,7 @@ async function onTime(page, pad) {
       expect(paused.session.paused, 'the game is not paused under the guide');
       expect(await page.locator(dg + ' [data-dg="skip"]').isHidden(), 'skip shows in review mode');
       const before = JSON.stringify(paused.session.stats);
-      for (const k of ['k', 'j', 'a']) await page.keyboard.press(k);
+      for (const k of ['h', 'd', 'a']) await page.keyboard.press(k);
       await page.evaluate(() => BeatLab.receiveHit({ pad: 'kick' }));
       await page.locator('#dg-title').focus();
       await page.keyboard.press('Space');

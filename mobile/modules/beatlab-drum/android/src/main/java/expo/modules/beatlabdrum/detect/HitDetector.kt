@@ -41,14 +41,13 @@ data class DetectorConfig(
     /** A zone that is switched off: it reports no hits and takes no part in the spill-over test. */
     const val OFF = -1
     /**
-     * Pad of each zone (01 ... 08). The zones run left to right on the sensor face and the player sees
-     * each row mirrored, so the top row reads hat, crash, ride (A S D), the middle tomHi, tomMid (F H)
-     * and the bottom snare, kick, tomLo (J K L): ZONE_PADS of the pages' drum-sensor.js.
+     * Pad of each zone (01 ... 08): ZONE_PADS of the pages' drum-sensor.js. The zones run left to right on
+     * the sensor face, so right to left on the playing side, where they read hat, crash, snare, tomHi,
+     * kick, tomMid, tomLo, ride (A S D F H J K L), the order of the game's lanes.
      */
     val DEFAULT_ZONE_PADS = listOf(
-      DrumVoices.RIDE, DrumVoices.CRASH, DrumVoices.HAT,
-      DrumVoices.TOM_MID, DrumVoices.TOM_HI,
-      DrumVoices.TOM_LO, DrumVoices.KICK, DrumVoices.SNARE
+      DrumVoices.RIDE, DrumVoices.TOM_LO, DrumVoices.TOM_MID, DrumVoices.KICK,
+      DrumVoices.TOM_HI, DrumVoices.SNARE, DrumVoices.CRASH, DrumVoices.HAT
     )
 
     /** The keys: 0 = least sensitive (needs a rise of 500), 1 = most sensitive (60). */

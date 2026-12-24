@@ -154,9 +154,8 @@ html[data-drum] [data-library-source="hifive"]{display:none}
 }
 
 /* One card per zone, placed as the zones are on the mat: three, two large, three. */
-#drum-host .dh-zones{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px}
-#drum-host .dh-zone{grid-column:span 2;min-width:0;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));border-radius:12px;padding:7px;background:#ffffff06;transition:border-color .12s,background .12s}
-#drum-host .dh-zone.wide{grid-column:span 3}
+#drum-host .dh-zones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+#drum-host .dh-zone{min-width:0;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));border-radius:12px;padding:7px;background:#ffffff06;transition:border-color .12s,background .12s}
 #drum-host .dh-zone[data-pad="off"]{opacity:.6}
 #drum-host .dh-zone.hit{background:#ffffff1a;border-color:var(--text)}
 #drum-host .dh-zone-number{display:block;font-size:11px;color:var(--muted);margin-bottom:5px;font-variant-numeric:tabular-nums}

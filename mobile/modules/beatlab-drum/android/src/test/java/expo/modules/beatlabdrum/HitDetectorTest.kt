@@ -13,8 +13,11 @@ class HitDetectorTest {
 
   private val frameNanos = 10_000_000L
 
-  /** Top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each of the eight zones. */
-  private val spots = listOf(2 to 3, 2 to 13, 2 to 23, 9 to 7, 9 to 21, 18 to 3, 18 to 13, 18 to 23)
+  /**
+   * Top-left cell (row, column on the front of the mat) of a 3 x 3 patch inside each of the eight zones: the
+   * strips are four columns wide (zone z is columns 4z to 4z + 3), the patches at different heights.
+   */
+  private val spots = listOf(9 to 0, 4 to 4, 12 to 8, 7 to 12, 14 to 16, 3 to 20, 10 to 24, 16 to 28)
 
   /**
    * Sets a patch of crossing points, given in the canonical view, to `value`. The frame position
@@ -53,7 +56,7 @@ class HitDetectorTest {
       assertEquals("reported once its peak was looked for", 7 * frameNanos, hit.time)
       assertEquals(1f, hit.velocity)
     }
-    assertEquals(listOf(2, 0, 5, 4, 1, 7, 6, 3), DetectorConfig.DEFAULT_ZONE_PADS)
+    assertEquals(listOf(2, 7, 4, 6, 1, 3, 0, 5), DetectorConfig.DEFAULT_ZONE_PADS)
     assertEquals(DrumVoices.PADS, DetectorConfig.DEFAULT_ZONE_PADS.size)
   }
 
@@ -112,7 +115,7 @@ class HitDetectorTest {
     val both = pressZone(pressZone(blank(), 0, 200), 7, 170)
     val hits = run(HitDetector(), quiet(4) + listOf(both, both) + quiet(6))
     assertEquals(setOf(0, 7), hits.map { it.zone }.toSet())
-    assertEquals(setOf(DrumVoices.RIDE, DrumVoices.SNARE), hits.map { it.pad }.toSet())
+    assertEquals(setOf(DrumVoices.RIDE, DrumVoices.HAT), hits.map { it.pad }.toSet())
   }
 
   @Test
@@ -143,7 +146,7 @@ class HitDetectorTest {
   fun theNoiseFloorIsTakenOffEveryReading() {
     assertEquals(8, DetectorConfig().noiseFloor)
     val levels = IntArray(8)
-    val cells = intArrayOf(24, 24, 24, 88, 88, 26, 29, 26)
+    val cells = IntArray(8) { 88 }
     val hum = ByteArray(1024) { 20 }
     for ((floor, left) in listOf(0 to 20, 8 to 12, 20 to 0, 60 to 0)) {
       val detector = HitDetector(DetectorConfig().withNoiseFloor(floor))

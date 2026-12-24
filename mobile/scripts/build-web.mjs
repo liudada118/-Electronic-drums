@@ -97,8 +97,9 @@ export async function buildWeb({ source = process.env.BEATLAB_WEB_DIR || default
 
   // The page calls these; a build without them would install and then not work.
   const app = await readFile(path.join(target, 'app.js'), 'utf8');
-  for (const needed of ['receiveHit', 'silent', 'pause:', 'matRows', 'tomHi']) {
-    if (!app.includes(needed)) throw new Error(`app.js 缺少宿主需要的接口（${needed}），请确认 app-prototype 是 2026-11-16 之后的八鼓版本`);
+  // MAT_ZONES: the round zones of 鼓面改造 (2026-12-22), which the host's ZONE_PADS and the native zones follow.
+  for (const needed of ['receiveHit', 'silent', 'pause:', 'MAT_ZONES', 'tomHi']) {
+    if (!app.includes(needed)) throw new Error(`app.js 缺少宿主需要的接口（${needed}），请确认 app-prototype 是 2026-12-22 之后的圆形鼓区版本`);
   }
   // The studio kit is recordings; a build without them would fall back to the synthesized stand-in on every pad.
   const audio = existsSync(path.join(target, 'audio.js')) ? await readFile(path.join(target, 'audio.js'), 'utf8') : '';

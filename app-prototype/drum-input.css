@@ -169,9 +169,8 @@ html[data-sensor="error"] .connection-pill[data-action="device"] .dot{background
 #sensor-panel input[type="range"]{min-height:28px}
 
 /* 击打: one card per zone, placed as the zones are on the mat: three, two large, three. */
-#sensor-panel .sp-zones{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-#sensor-panel .sp-zone{grid-column:span 2;min-width:0;padding:6px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));background:var(--panel);font-size:11.5px;color:var(--pad-color,var(--text));transition:border-color .12s,background .12s}
-#sensor-panel .sp-zone.wide{grid-column:span 3}
+#sensor-panel .sp-zones{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#sensor-panel .sp-zone{grid-column:auto;min-width:0;padding:6px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pad-color,var(--line)) 55%,var(--line));background:var(--panel);font-size:11.5px;color:var(--pad-color,var(--text));transition:border-color .12s,background .12s}
 /* the piano side: eight keys, four to a row */
 #sensor-panel .sp-zones.keys{grid-template-columns:repeat(4,1fr)}
 #sensor-panel .sp-zones.keys .sp-zone{grid-column:auto}

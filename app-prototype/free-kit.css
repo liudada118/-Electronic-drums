@@ -106,7 +106,7 @@ body.free-stage #main { margin: 0; padding: 0; max-width: none; }
   isolation: isolate;
   overflow: hidden;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));   /* two rows of four, in the order of the lanes and the mat */
   align-content: center;
   gap: 8px;
   width: 100%;
@@ -143,6 +143,7 @@ body.free-stage #main { margin: 0; padding: 0; max-width: none; }
   box-shadow: 0 3px 9px #0006;
   white-space: nowrap;
   touch-action: manipulation;
+  grid-column: auto;
 }
 .free-kit .drum-pad strong { color: inherit; font-size: 12px; }
 .free-kit .drum-pad span { display: none; }

@@ -77,18 +77,10 @@ const statsOf = (nativeNow, extra) => ({
 
 const PADS = ['crash', 'tomHi', 'ride', 'snare', 'tomMid', 'hat', 'kick', 'tomLo'];
 // Pad of each zone by default (ZONE_PADS in mobile-host.js and the native module).
-const ZONE_PADS = ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'tomLo', 'kick', 'snare'];
-// Outlines of the eight zones in sensing coordinates (x = column 0-32, y = row 0-22), seen from the front of the sensor.
-const OUTLINES = [
-  [[1.8, 1.6], [10.2, 1.6], [10.2, 4.6], [4.3, 4.6], [4.3, 5.3], [1.8, 5.3]],
-  [[12, 1.6], [20.3, 1.6], [20.3, 4.6], [18.6, 4.6], [18.6, 5.3], [13.6, 5.3], [13.6, 4.6], [12, 4.6]],
-  [[22.2, 1.6], [30.5, 1.6], [30.5, 5.3], [28.2, 5.3], [28.2, 4.6], [22.2, 4.6]],
-  [[6, 6.2], [12, 6.2], [12, 7.2], [13.1, 7.2], [13.1, 8.2], [14.2, 8.2], [14.2, 13.9], [13.1, 13.9], [13.1, 14.9], [12, 14.9], [12, 15.9], [6, 15.9], [6, 14.9], [4.9, 14.9], [4.9, 13.9], [3.8, 13.9], [3.8, 8.2], [4.9, 8.2], [4.9, 7.2], [6, 7.2]],
-  [[20.3, 6.2], [26.3, 6.2], [26.3, 7.2], [27.4, 7.2], [27.4, 8.2], [28.5, 8.2], [28.5, 13.9], [27.4, 13.9], [27.4, 14.9], [26.3, 14.9], [26.3, 15.9], [20.3, 15.9], [20.3, 14.9], [19.2, 14.9], [19.2, 13.9], [18.1, 13.9], [18.1, 8.2], [19.2, 8.2], [19.2, 7.2], [20.3, 7.2]],
-  [[1.8, 17.1], [4.3, 17.1], [4.3, 17.8], [10.2, 17.8], [10.2, 20.6], [1.8, 20.6]],
-  [[13.5, 17.1], [18.5, 17.1], [18.5, 17.8], [20.3, 17.8], [20.3, 20.6], [11.9, 20.6], [11.9, 17.8], [13.5, 17.8]],
-  [[28.2, 17.1], [30.5, 17.1], [30.5, 20.6], [22.1, 20.6], [22.1, 17.8], [28.2, 17.8]],
-];
+const ZONE_PADS = ['ride', 'tomLo', 'tomMid', 'kick', 'tomHi', 'snare', 'crash', 'hat'];
+// The eight zones in sensing coordinates (x = column 0-32, y = row 0-22), seen from the front of the sensor: strips of
+// four columns over all 22 rows, zone z from column 4z (ZONE_COLUMNS of drum-sensor.js).
+const OUTLINES = Array.from({ length: 8 }, (_, zone) => [[4 * zone, 0], [4 * zone + 4, 0], [4 * zone + 4, 22], [4 * zone, 22]]);
 function inside(x, y, points) {
   let within = false;
   for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
@@ -199,20 +191,21 @@ async function open(browser, viewport, before) {
     });
 
     await check('the panel shows the eight zones where they are on the mat', async () => {
-      expect(SURFACE.zoneOfCell.filter((zone) => zone >= 0).length > 250 && PADS.every((_, zone) => SURFACE.zoneOfCell.includes(zone)), 'stand-in surface is wrong');
+      expect(SURFACE.zoneOfCell.filter((zone) => zone >= 0).length === 704 && PADS.every((_, zone) => SURFACE.zoneOfCell.includes(zone)), 'stand-in surface is wrong');
       await receive(SURFACE);
       expect(await page.evaluate(() => BeatLabHost.getState().surface) === true, 'surface not accepted');
       const cards = await page.locator('.dh-zone').evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return { zone: Number(item.dataset.zone), pad: item.dataset.pad, x: box.left, y: box.top, w: box.width, value: item.querySelector('select').value }; }));
       expect(cards.length === 8 && cards.every((card) => card.pad === ZONE_PADS[card.zone] && card.value === card.pad), JSON.stringify(cards));
-      // as the player sees the drum side: zone 03 top left, 01 top right; 05 and 04 in the middle; 08 bottom left, 06 bottom right
+      // as the player sees the drum side, left to right (zone 08 the hi-hat first, 01 the ride last), four to a row
       const rows = [...new Set(cards.map((card) => Math.round(card.y)))].sort((a, b) => a - b).map((y) => cards.filter((card) => Math.round(card.y) === y).sort((a, b) => a.x - b.x).map((card) => card.zone));
-      expect(JSON.stringify(rows) === '[[2,1,0],[4,3],[7,6,5]]', JSON.stringify(rows));
-      expect(cards.every((card) => card.w >= 88), `cards too narrow: ${cards.map((card) => Math.round(card.w))}`);
+      expect(JSON.stringify(rows) === '[[7,6,5,4],[3,2,1,0]]', JSON.stringify(rows));
+      expect(cards.every((card) => card.w >= 72), `cards too narrow: ${cards.map((card) => Math.round(card.w))}`);
       const options = await page.locator('[data-zone-pad="0"] option').evaluateAll((items) => items.map((item) => item.value + ':' + item.textContent));
       expect(options.join() === 'crash:碎音镲,tomHi:高音通鼓,ride:叮叮镲,snare:军鼓,tomMid:中音通鼓,hat:踩镲,kick:底鼓,tomLo:低音通鼓,off:关闭', options.join());
-      // an outline is drawn where a zone ends: zone 04 (the mid tom) covers sensor columns 4-13, shown mirrored at 18-27
-      const outline = await page.locator('#dh-map').evaluate((canvas) => Array.from(canvas.getContext('2d').getImageData(215, 61, 1, 1).data));
-      expect(outline[2] > 200 && outline[1] < outline[0] && outline[0] < outline[2], `no mid tom outline at the top of zone 04: ${outline}`);
+      // an outline is drawn where a zone ends: zone 03 (the mid tom) begins at sensor row 4 in columns 10-12, shown
+      // mirrored at 19-21; the line runs along the top of those cells
+      const outline = await page.locator('#dh-map').evaluate((canvas) => { const scale = canvas.width / 320; return Array.from(canvas.getContext('2d').getImageData(Math.round(205 * scale), Math.round(41 * scale), 1, 1).data); });
+      expect(outline[2] > 200 && outline[1] < outline[0] && outline[0] < outline[2], `no mid tom outline at the top of zone 03: ${outline}`);
       // a surface that does not describe a 22 x 32 mat is ignored
       await receive({ ...SURFACE, zoneOfCell: SURFACE.zoneOfCell.slice(1) });
       await receive({ ...SURFACE, rawIndex: SURFACE.rawIndex.map(() => 4096) });
@@ -221,7 +214,7 @@ async function open(browser, viewport, before) {
 
     await check('the pressure picture and zone meters follow the sensor', async () => {
       const frame = Buffer.alloc(1024);
-      // sensor rows 9-12, columns 7-10: inside the snare zone (04)
+      // sensor rows 9-12, columns 7-10, between the zones (the picture shows every reading; the meters show the levels sent)
       for (let row = 9; row < 13; row += 1) for (let column = 7; column < 11; column += 1) frame[column * 32 + 21 - row] = 230;
       await receive({ type: 'drum.monitor', version: 1, connectionId: 'c1', frame: frame.toString('base64'), levels: [0, 0, 0, 1420, 0, 0, 40, 0], threshold: 236, fullScale: 2832 });
       const width = (zone) => page.locator(`.dh-zone[data-zone="${zone}"] .dh-meter i`).evaluate((item) => parseFloat(item.style.width));
@@ -289,10 +282,10 @@ async function open(browser, viewport, before) {
       expect(await page.locator('[data-host="reset-zones"]').isDisabled(), 'reset offered although nothing was changed');
       await page.locator('[data-zone-pad="5"]').selectOption('ride');
       let sent = (await posted({ action: 'configure' })).pop().settings;
-      expect(sent.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,snare', JSON.stringify(sent));
+      expect(sent.zonePads.join() === 'ride,tomLo,tomMid,kick,tomHi,ride,crash,hat', JSON.stringify(sent));
       await page.locator('[data-zone-pad="7"]').selectOption('off');
       sent = (await posted({ action: 'configure' })).pop().settings;
-      expect(sent.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,off', JSON.stringify(sent));
+      expect(sent.zonePads.join() === 'ride,tomLo,tomMid,kick,tomHi,ride,crash,off', JSON.stringify(sent));
       expect(await page.locator('.dh-zone[data-zone="7"]').getAttribute('data-pad') === 'off', 'card not marked as off');
       await page.screenshot({ path: path.join(OUT, 'panel-portrait.png') });
       await page.locator('[data-host="reset-zones"]').click();
@@ -310,7 +303,7 @@ async function open(browser, viewport, before) {
       sent = (await posted({ action: 'configure' })).pop().settings;
       expect(sent.retriggerMs === 90, JSON.stringify(sent));
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('beatlab-host')));
-      expect(saved.layout === undefined && saved.zonePads.join() === 'ride,crash,hat,tomMid,tomHi,ride,kick,snare' && saved.frameMode === 'prefix' && saved.sensitivity === 0.85 && saved.retriggerMs === 90, JSON.stringify(saved));
+      expect(saved.layout === undefined && saved.zoneVersion === 3 && saved.zonePads.join() === 'ride,tomLo,tomMid,kick,tomHi,ride,crash,hat' && saved.frameMode === 'prefix' && saved.sensitivity === 0.85 && saved.retriggerMs === 90, JSON.stringify(saved));
       await page.locator('[data-host="reset-zones"]').click();
       await page.locator('#dh-frame').selectOption('auto');
     });
@@ -495,11 +488,12 @@ async function open(browser, viewport, before) {
     });
     await fresh.context.close();
 
-    // Settings saved by the four-block version: the blocks are gone, the sliders stay.
+    // Settings saved by the four-block version: the blocks are gone, the sliders stay. A choice of drums saved for
+    // the three-row mat (no zoneVersion) names zones that are now elsewhere: it is dropped for the new defaults.
     const old = await open(browser, { width: 360, height: 740 }, () => {
-      localStorage.setItem('beatlab-host', JSON.stringify({ layout: 'columns', pads: { quad: ['hat', 'tom', 'kick', 'snare'], columns: ['tom', 'snare', 'hat', 'kick'], rows: ['kick', 'snare', 'hat', 'tom'] }, sensitivity: 0.8, retriggerMs: 70, baudRate: 921600, autoConnect: false }));
+      localStorage.setItem('beatlab-host', JSON.stringify({ layout: 'columns', pads: { quad: ['hat', 'tom', 'kick', 'snare'], columns: ['tom', 'snare', 'hat', 'kick'], rows: ['kick', 'snare', 'hat', 'tom'] }, zonePads: ['ride', 'crash', 'hat', 'tomMid', 'tomHi', 'ride', 'kick', 'snare'], sensitivity: 0.8, retriggerMs: 70, baudRate: 921600, autoConnect: false }));
     });
-    await check('settings saved by the four-block version do not break the eight zones', async () => {
+    await check('settings saved by earlier versions do not break the eight zones', async () => {
       const s = (await old.posted({ action: 'configure' }))[0].settings;
       expect(s.zonePads.join() === ZONE_PADS.join() && s.layout === undefined && s.frameMode === 'auto', JSON.stringify(s));
       expect(s.sensitivity === 0.8 && s.retriggerMs === 70, JSON.stringify(s));
@@ -510,7 +504,7 @@ async function open(browser, viewport, before) {
       expect(await old.page.locator('#dh-baud').inputValue() === '921600', 'baud rate lost');
       // the smallest phone width in use: nothing may stick out of the panel
       const fit = await old.page.locator('#drum-host').evaluate((panel) => ({ overflow: panel.scrollWidth - panel.clientWidth, cards: [...panel.querySelectorAll('.dh-zone')].map((card) => Math.round(card.getBoundingClientRect().width)) }));
-      expect(fit.overflow <= 0 && fit.cards.every((width) => width >= 88), JSON.stringify(fit));
+      expect(fit.overflow <= 0 && fit.cards.every((width) => width >= 72), JSON.stringify(fit));
       await old.page.screenshot({ path: path.join(OUT, 'panel-small-phone.png') });
       expect(old.problems.length === 0, old.problems.join(' ; '));
     });

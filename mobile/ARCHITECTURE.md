@@ -113,26 +113,26 @@ flowchart LR
 1. **读**：`DrumSession` 的读线程（音频优先级）循环调用 `bulkTransfer`，每次 128 字节（4 个 USB 包，1 Mbaud 下约 1.3 毫秒的数据）。
 2. **分帧**：`PressureFrameParser` 是工作台 `protocol.ts` 中 `FrameParser` 的移植。一帧固定为 1024 个压力字节加 4 字节分隔符 `AA 55 03 99`，不在数据里搜索分隔符，所以数据中恰好出现同样的四个字节不会切错帧。三种方式：帧头在前（分隔符后的 1024 字节一到齐就交出）、帧尾在后（1024 字节后必须跟着分隔符）、自动（第一个分隔符之前已有 1024 字节以上按帧尾，否则按帧头）。边界不在应有位置时记一次坏帧并重新找分隔符，丢掉的字节另行计数。连续数据流里两种方式切出的是同样的 1024 字节。
 3. **点位**：`SensorMap` 按工作台的 `mapping.ts` 取出有效点。第 r 行（上起 0–21）第 c 列（左起 0–31，传感器正面）在帧里的位置是 `c×32+21−r`，即硬件通道号 `c×32+22−r` 减一；四角为 CH22、CH1014、CH1、CH993。每 32 个字节里位置 22–31 的那 10 个（共 320 个）没有交叉点，不读。
-4. **鼓区**：八个区的轮廓取自工作台 `layout.ts` 的 `SHAPES`，一个点的中心落在轮廓内就属于该区（与工作台的 `shapeCells` 同一算法，逐点比对一致）。各区点数为 24、24、24、88、88、26、29、26，共 329 个；其余 375 个点不属于任何区。
-5. **识别**：`HitDetector` 先把每个点的读数减去底噪（`DetectorConfig.noiseFloor`，默认 8，由面板的“底噪扣除”设定），鼓交给 `HitlabAlgorithm`——原型 `hitlab-algorithm.js`（HITLAB 2026-12-08 敏感优先版）的逐行移植，八个区的点取自 `SensorMap`，所以它报出的区号就是本工程的鼓区号。它逐点看压力的快速上升，在 30 毫秒内找峰，单点也能触发；一直压着的东西算背景，不触发。所以一次击打在起点之后约 30 毫秒才发声。力度为 HITLAB 的 1–127 除以 127（不低于 0.05）。灵敏度换算成量化步长（`stepsFor`：0→5、0.2→4、0.4→3、0.6→2、0.8 以上→1），连击间隔即 `minRetriggerMs`（默认 30 毫秒）。读线程一次交来好几帧时，帧的时刻先经 `FrameClock` 按平均帧间隔排开。与原型逐位一致：`Math.hypot`、`Math.exp`、`Math.round` 都按 JavaScript 的算法实现，`HitlabParityTest` 用三段随机数据（482 次击打）与原型 JS 的输出逐项比对。设为“关闭”的区不产生击打。琴键仍用原来的规则（压力和相对前两帧突然升高超过门槛），同一个键 55 毫秒内不重复。
+4. **鼓区**：2026-12-22（鼓面改造）起是八条竖条，像琴面的八个键：第 z 区是传感器第 4z–4z+3 列、全部 22 行，同原型 `drum-sensor.js` 的 `ZONE_COLUMNS`；一个点的中心落在轮廓内就属于该区（与工作台的 `shapeCells` 同一算法，`SensorMapTest` 逐点比对）。每区 88 个点，704 个点全部有归属。
+5. **识别**：`HitDetector` 先把每个点的读数减去底噪（`DetectorConfig.noiseFloor`，默认 8，由面板的“底噪扣除”设定），鼓交给 `HitlabAlgorithm`——原型 `hitlab-algorithm.js`（HITLAB 2026-12-08 敏感优先版）的逐行移植，八个区的点取自 `SensorMap`，所以它报出的区号就是本工程的鼓区号。它逐点看压力的快速上升，在 30 毫秒内找峰，单点也能触发；一直压着的东西算背景，不触发。所以一次击打在起点之后约 30 毫秒才发声。力度为 HITLAB 的 1–127 除以 127（不低于 0.05）。灵敏度换算成量化步长（`stepsFor`：0→5、0.2→4、0.4→3、0.6→2、0.8 以上→1），连击间隔即 `minRetriggerMs`（默认 30 毫秒）。读线程一次交来好几帧时，帧的时刻先经 `FrameClock` 按平均帧间隔排开。与原型逐位一致：`Math.hypot`、`Math.exp`、`Math.round` 都按 JavaScript 的算法实现，`HitlabParityTest` 用三段随机数据（483 次击打）与原型 JS 的输出逐项比对。设为“关闭”的区不产生击打。琴键仍用原来的规则（压力和相对前两帧突然升高超过门槛），同一个键 55 毫秒内不重复。
 6. **发声**：读线程直接把击打放进 `DrumMixer` 的队列。输出线程（紧急音频优先级）每个音频块（不超过 5 毫秒）取一次队列，从该块的第一个采样开始混入。八个鼓的声音在模块创建时按设备采样率准备好，击打时只做混音。
 7. **通知页面**：同一线程发出 `onHit` 事件，`time` 是这次击打起点那一帧的 `System.nanoTime()`（毫秒），`reportedAt` 是识别出来、交给发声的时刻。`App.tsx` 丢弃不属于当前连接的事件，其余通过 `injectJavaScript` 交给 `BeatLabHost.receive`。页面未就绪时事件直接丢弃，不排队、不补发。
 8. **判定**：`mobile-host.js` 把原生时间戳换算成页面的 `performance.now()` 时刻，调用 `BeatLab.receiveHit({ pad, velocity, at, silent })`。原生已发声时 `silent` 为真，页面只闪动鼓面并判定。
 
 ### 4.3 八个鼓
 
-原生模块、页面和原型使用同一组标识。鼓区编号是工作台的编号（传感器正面：上排左起 01–03，中间 04–05，下排 06–08）；架子鼓面是传感器的背面，所以玩家看到的是左右镜像，走线带在左。
+原生模块、页面和原型使用同一组标识。鼓区编号按传感器正面从左到右（01–08）；架子鼓面是传感器的背面，所以玩家看到的是左右镜像，走线带在左，从左到右正好是 08 → 01，也就是跟练轨道和键盘 A S D F H J K L 的顺序。
 
 | 鼓区 | 标识 | 名称 | 玩家看到的位置 | Studio 采样（`res/raw`） | Electric 合成音 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 01 | `crash` | 碎音镲 | 上排右 | crash_01 | 808-crash |
-| 02 | `tomHi` | 高音通鼓 | 上排中 | tom_01 | 808-tom |
-| 03 | `ride` | 叮叮镲 | 上排左 | ride_01 | 808-ride |
-| 04 | `snare` | 军鼓 | 中间右 | snare_01 | 808-snare |
-| 05 | `tomMid` | 中音通鼓 | 中间左 | tom_02 | 808-tom |
-| 06 | `hat` | 踩镲 | 下排右 | hihat_closed | 808-hihat |
-| 07 | `kick` | 底鼓 | 下排中 | kick_01 | 808-kick |
-| 08 | `tomLo` | 低音通鼓 | 下排左 | tom_03 | 808-clap |
+| 01 | `ride` | 叮叮镲 | 最右，远处 | ride_01 | 808-ride |
+| 02 | `tomLo` | 低音通鼓（落地） | 右下 | tom_03 | 808-clap |
+| 03 | `tomMid` | 中音通鼓 | 中间偏右，远处 | tom_02 | 808-tom |
+| 04 | `kick` | 底鼓 | 正中，最近 | kick_01 | 808-kick |
+| 05 | `tomHi` | 高音通鼓 | 中间偏左，远处 | tom_01 | 808-tom |
+| 06 | `snare` | 军鼓 | 左下，靠近玩家 | snare_01 | 808-snare |
+| 07 | `crash` | 碎音镲 | 左上，最远 | crash_01 | 808-crash |
+| 08 | `hat` | 踩镲 | 最左 | hihat_closed | 808-hihat |
 
 对应关系取自工作台 `mapping.ts` 的 `KIT_DEFAULTS`。每个区敲出哪个鼓可以在面板里改，也可以关闭；两个区可以敲出同一个鼓。
 
@@ -154,7 +154,7 @@ flowchart LR
 `mobile-host.js` 在页面里搭出「鼓设备」面板：
 
 - **鼓面图**：`describeSurface()` 给出每个点属于哪个区、在帧里的位置；面板按玩家看到的方向（左右镜像，走线带在左）画出八个区的轮廓，并把监视数据里的 1024 个原始字节按位置填成实时压力。收到的描述不是 22×32 时忽略。
-- **鼓区格子**：八个格子按鼓面的位置排成三排，每格选择该区敲出的鼓或"关闭"，显示该区的能量（鼓没有固定门槛，不画门槛线）；可一键恢复默认对应。
+- **鼓区格子**：八个格子按玩家看到的顺序从左到右排成两行、每行四个，每格选择该区敲出的鼓或"关闭"，显示该区的能量（鼓没有固定门槛，不画门槛线）；可一键恢复默认对应。
 - **底噪扣除**：滑动条 0–100，默认 8。数值经 `configure({ noiseFloor })` 成为原生的 `DetectorConfig.noiseFloor`：每个点的读数先减去它，不足 0 按 0，再求各区能量。面板的压力图用同一个数值减过再画（减完大于 0 的点才亮），滑动条下方显示当前帧 704 个点里未扣除的最大读数。监视数据里的原始字节不变，所以改滑动条时图立即重画，不用等下一帧。
 - 连接、波特率、分帧方式、灵敏度、连击间隔、自动连接、试听鼓声、实测数据。状态行区分“没有发现鼓”（并提示打开手机的 OTG 开关）和“已发现但未授权”。
 - **蓝牙鼓由玩家自己选**：点“蓝牙”弹出「选择蓝牙鼓」，列出附近听到的鼓（名字、信号强弱、上次用的那台），点哪台连哪台，不再自动挑最近的。打开时发一次 `search`（第一次会请求蓝牙权限），之后每 2 秒 `refresh` 一次，列表随之更新；没有权限、蓝牙关着、要开定位时在列表上方说明，安卓另有“允许并搜索”按钮。选中的鼓记在 `beatlab-host` 的 `lastBluetooth`：自动连接只连插着的鼓和这台鼓，别的蓝牙鼓都要在列表里选。高级设置里的“设备”只列插着的鼓（iOS 没有这一组）。连接中的胶囊只显示“已连接”。
@@ -330,3 +330,4 @@ flowchart LR
 | 2026-11-27 | 配置变更 | 工程从 `D:\pm-skill\beatlab-mobile` 迁到 `F:\beatlab-mobile`，原型迁到 `F:\电子鼓\app-prototype`；`scripts/build-web.mjs` 的默认页面目录改为 `..\电子鼓\app-prototype`，README 与本文档的路径同步。在新位置验证：`npm test` 17 项、`tsc`、原生单元测试 78 项、`assembleDebug`（离线，缓存用随工程迁来的 `android\gradle-home`，并设置 `BEATLAB_CENTRAL_MIRROR`）均通过 |
 | 2026-12-17 | 功能调整 | 鼓的击打识别换成 HITLAB 的算法：新增 `HitlabAlgorithm.kt` / `HitlabAlgorithm.swift`（原型 `hitlab-algorithm.js` 的移植）和 `FrameClock`；`HitDetector` 的鼓改由它识别（`DetectorConfig.steps`，连击间隔默认 30 毫秒，去掉串扰），琴键保留原规则；`onHit` 的 `time` 改为起点并新增 `reportedAt`，`onMonitor` 鼓的阈值为 0、满量程 450。新增 `HitlabParityTest` / `HitlabParityTests` 与金样本 `hitlab-golden.txt`，`HitDetectorTest` 改写。`scripts/build-web.mjs` 把 `.woff2` 字体也打进应用 |
 | 2026-12-18 | 功能调整 | 蓝牙鼓改为玩家在「选择蓝牙鼓」列表里自己选（`mobile-host.js/css`），自动连接只连上次选的那台；新增页面命令 `search`（`App.tsx` 安卓请求权限、iOS `searchBluetooth()`）；iOS 设备列表带 `rssi`；指定了鼓时安卓和 iOS 都只连这一台。连接胶囊连上后只显示“已连接” |
+| 2026-12-22 | 功能调整 | 鼓面改造：鼓垫换成像琴面一样的八条竖鼓区，每条 4 列（原型 `drum-sensor.js` 的 `ZONE_COLUMNS`）。`SensorMap.kt` / `SensorMap.swift` 改为按列生成鼓区轮廓，`DetectorConfig` 的默认对应改为 叮叮镲、低音通鼓、中音通鼓、底鼓、高音通鼓、军鼓、碎音镲、踩镲（01–08）；`mobile-host.js` 的 `ZONE_PADS` 同步，鼓区格子改为两行四个，保存的设置加 `zoneVersion: 3`，之前保存的鼓区对应（指的是旧鼓垫上的位置）丢弃、回到新默认；`build-web.mjs` 要求原型带 `MAT_ZONES`。`SensorMapTest`、`HitDetectorTest(s)`、`HitlabParityTest(s)` 和 `hitlab-golden.txt` 按新鼓区更新（金样本由原型 `hitlab-algorithm.js` 重新生成，击打落点也换到新鼓区里）；`tests/web-host.browser.cjs` 同步 |

@@ -15,8 +15,8 @@ function press(frame, row, column, value, rows = 3, columns = 3) {
   for (let y = row; y < row + rows; y += 1) for (let x = column; x < column + columns; x += 1) frame[x * 32 + 21 - y] = value;
   return frame;
 }
-/** Top-left cell of a 3 x 3 patch inside each of the eight zones. */
-const SPOTS = [[2, 3], [2, 13], [2, 23], [9, 7], [9, 21], [18, 3], [18, 13], [18, 23]];
+/** Top-left cell of a 3 x 3 patch inside each of the eight zones (strips: zone z is columns 4z to 4z + 3). */
+const SPOTS = [[9, 0], [4, 4], [12, 8], [7, 12], [14, 16], [3, 20], [10, 24], [16, 28]];
 const pressZone = (frame, zone, value) => press(frame, SPOTS[zone][0], SPOTS[zone][1], value);
 /** Frames as the drum sends them, one after the other, closed by the marker of the frame that would follow. */
 function wire(frames) {
@@ -52,13 +52,19 @@ test('the surface: 704 crossing points in a 1024-byte frame, eight zones', () =>
   assert.deepEqual([sensor.RAW_INDEX[0], sensor.RAW_INDEX[31], sensor.RAW_INDEX[21 * 32], sensor.RAW_INDEX[21 * 32 + 31]], [21, 1013, 0, 992]);
   assert.equal(new Set(sensor.RAW_INDEX).size, 704);
   assert.ok(Array.from(sensor.RAW_INDEX).every((index) => index % 32 <= 21));
-  assert.deepEqual(sensor.ZONE_CELLS.map((cells) => cells.length), [24, 24, 24, 88, 88, 26, 29, 26]);
-  assert.equal(Array.from(sensor.ZONE_OF_CELL).filter((zone) => zone >= 0).length, 329);
+  assert.deepEqual(sensor.ZONE_CELLS.map((cells) => cells.length), Array(8).fill(88));
+  assert.equal(Array.from(sensor.ZONE_OF_CELL).filter((zone) => zone >= 0).length, 704);
   SPOTS.forEach(([row, column], zone) => assert.equal(sensor.ZONE_OF_CELL[(row + 1) * 32 + column + 1], zone));
-  // Player's rows, read from left to right. Each row is mirrored on the sensor face.
-  const playerZones = [2, 1, 0, 4, 3, 7, 6, 5];
-  assert.deepEqual(playerZones.map((zone) => sensor.ZONE_PADS[zone]),
-    ['hat', 'crash', 'ride', 'tomHi', 'tomMid', 'snare', 'kick', 'tomLo']);
+  // Eight strips side by side, like the keys of the piano side: zone z is columns 4z to 4z + 3, top row to bottom,
+  // so every point of the mat belongs to exactly one zone.
+  assert.deepEqual(sensor.ZONE_COLUMNS, Array.from({ length: 8 }, (_, zone) => [4 * zone, 4 * zone + 3]));
+  for (let cell = 0; cell < sensor.CELLS; cell += 1) assert.equal(sensor.ZONE_OF_CELL[cell], Math.floor((cell % 32) / 4), `cell ${cell}`);
+  // The playing side is the sensor face mirrored, so from the player's left to right (the sensor's right to left)
+  // the strips come in the order of the game's lanes, A S D F H J K L.
+  const lanes = ['hat', 'crash', 'snare', 'tomHi', 'kick', 'tomMid', 'tomLo', 'ride'];
+  assert.deepEqual([7, 6, 5, 4, 3, 2, 1, 0].map((zone) => sensor.ZONE_PADS[zone]), lanes);
+  const fromLeft = sensor.ZONE_COLUMNS.map((columns, zone) => ({ zone, x: sensor.COLS - columns[1] })).sort((a, b) => a.x - b.x);
+  assert.deepEqual(fromLeft.map(({ zone }) => sensor.ZONE_PADS[zone]), lanes);
 });
 
 test('complete frames come out whole, however the bytes are cut into chunks', () => {
@@ -217,9 +223,10 @@ test('a load that rests on the mat or grows slowly is not a strike, a strike on 
   const resting = press(blank(), 2, 2, 120, 3, 8);
   const struck = pressZone(Uint8Array.from(resting), 3, 220);
   assert.deepEqual(detectAt([resting, resting, resting, resting, resting, struck, struck, resting, resting, resting, resting]).map((hit) => [hit.zone, hit.time]), [[3, 50]]);
-  // a strike more than four points away from every zone plays nothing
-  const between = press(blank(), 5, 14, 200, 1, 4);
-  assert.equal(detectAt([...quiet(4), between, between, ...quiet(6)]).length, 1, 'next to a zone (within four points) it counts for that zone');
+  // a strike across the edge between two strips plays once, for the strip that holds most of it
+  const across = press(blank(), 11, 6, 200, 1, 3);
+  assert.deepEqual([6, 7, 8].map((column) => sensor.ZONE_OF_CELL[11 * 32 + column]), [1, 1, 2], 'across the edge of zones 1 and 2');
+  assert.deepEqual(detectAt([...quiet(4), across, across, ...quiet(6)]).map((hit) => hit.zone), [1]);
   const far = blank();
   for (let index = 0; index < 1024; index += 1) if (index % 32 > 21) far[index] = 255;   // positions without a crossing point
   assert.equal(detectAt([...quiet(4), far, far, ...quiet(6)]).length, 0);
@@ -239,7 +246,7 @@ test('retrigger time, strikes together, and sensitivity', () => {
   assert.equal(sensor.DEFAULTS.retriggerMs, 30);
 
   const both = pressZone(pressZone(blank(), 0, 200), 7, 170);
-  assert.deepEqual(detectAt([...quiet(4), both, both, ...quiet(6)]).map((hit) => hit.pad).sort(), ['ride', 'snare']);
+  assert.deepEqual(detectAt([...quiet(4), both, both, ...quiet(6)]).map((hit) => hit.pad).sort(), ['hat', 'ride']);
 
   // sensitivity sets how far one point must rise in a frame: 5 readings at 0, HITLAB's own 2 at 0.6, 1 at 0.8 and up
   assert.deepEqual([0, 0.2, 0.4, 0.6, 0.8, 1].map(sensor.stepsFor), [5, 4, 3, 2, 1, 1]);
@@ -334,17 +341,17 @@ test('where the pressure is: the centre of what a strike added, inside its zone'
   assert.ok(Math.abs(at.column - (12 * 60 + 13 * 360 + 14 * 120) / 540) < 1e-9, `column ${at.column}`);
   assert.deepEqual([at.peakRow, at.peakColumn, at.peak, at.points], [19, 13, 240, 5]);
 
-  // something already rests on the ride zone; the strike lands further along the same zone
-  const resting = press(blank(), 2, 2, 150, 3, 3);
-  const struck = press(Uint8Array.from(resting), 3, 7, 200, 2, 2);
+  // something already rests on the ride strip; the strike lands further down the same strip
+  const resting = press(blank(), 2, 0, 150, 3, 3);
+  const struck = press(Uint8Array.from(resting), 10, 1, 200, 2, 2);
   const whole = sensor.locate(cellsOf(struck));
-  assert.ok(whole.column < 5.5, `taken as a whole, the centre is pulled towards the load: ${whole.column}`);
+  assert.ok(whole.row < 8, `taken as a whole, the centre is pulled towards the load: ${whole.row}`);
   const added = sensor.locate(cellsOf(struck), cellsOf(resting));
-  assert.deepEqual([added.row, added.column, added.points, added.peak], [3.5, 7.5, 4, 200]);
-  // only some cells: the mid tom zone does not see what is pressed in the kick zone
-  const two = press(press(blank(), 9, 7, 200), 18, 13, 250);
-  at = sensor.locate(cellsOf(two), null, sensor.ZONE_CELLS[3]);
-  assert.deepEqual([at.row, at.column, at.points], [10, 8, 9]);
+  assert.deepEqual([added.row, added.column, added.points, added.peak], [10.5, 1.5, 4, 200]);
+  // only some cells: the mid tom strip does not see what is pressed on the kick's
+  const two = press(press(blank(), 12, 8, 200), 7, 12, 250);
+  at = sensor.locate(cellsOf(two), null, sensor.ZONE_CELLS[2]);
+  assert.deepEqual([at.row, at.column, at.points], [13, 9, 9]);
 
   // a hit from the pipeline says where it landed, measured against the mat as it was before
   const hits = [];
@@ -353,19 +360,19 @@ test('where the pressure is: the centre of what a strike added, inside its zone'
   assert.equal(hits.length, 1);
   assert.equal(hits[0].pad, 'ride');
   assert.equal(hits[0].rise, 4 * (200 - 8));
-  assert.deepEqual([hits[0].position.row, hits[0].position.column, hits[0].position.points, hits[0].position.peak], [3.5, 7.5, 4, 192]);
-  assert.deepEqual([hits[0].position.peakRow, hits[0].position.peakColumn], [3, 7]);
+  assert.deepEqual([hits[0].position.row, hits[0].position.column, hits[0].position.points, hits[0].position.peak], [10.5, 1.5, 4, 192]);
+  assert.deepEqual([hits[0].position.peakRow, hits[0].position.peakColumn], [10, 1]);
   // the mat before the strike is the hit's own copy: the load is in it, later frames do not change it
   assert.equal(hits[0].baseline.length, 704);
-  assert.deepEqual([hits[0].baseline[2 * 32 + 2], hits[0].baseline[3 * 32 + 7]], [150 - 8, 0]);
+  assert.deepEqual([hits[0].baseline[2 * 32 + 0], hits[0].baseline[10 * 32 + 1]], [150 - 8, 0]);
   // the strike at its strongest, as the drum sent it and after processing
-  assert.equal(hits[0].peak[3 * 32 + 7], 192);
-  assert.equal(hits[0].raw[7 * 32 + 21 - 3], 200);
+  assert.equal(hits[0].peak[10 * 32 + 1], 192);
+  assert.equal(hits[0].raw[1 * 32 + 21 - 10], 200);
   // two zones struck in the same frame are each placed in their own zone
   const both = [];
   const second = sensor.createPipeline({ onHit: (hit) => both.push(hit) });
   second.push(wire([blank(), blank(), blank(), blank(), two, two, blank(), blank(), blank(), blank(), blank(), blank()]), 0);
-  assert.deepEqual(both.map((hit) => [hit.pad, hit.position.row, hit.position.column]), [['tomMid', 10, 8], ['kick', 19, 14]]);
+  assert.deepEqual(both.map((hit) => [hit.pad, hit.position.row, hit.position.column]), [['kick', 8, 13], ['tomMid', 13, 9]]);
 });
 
 test('the pipeline joins the three and counts', () => {
@@ -373,7 +380,7 @@ test('the pipeline joins the three and counts', () => {
   let framesSeen = 0;
   const pipeline = sensor.createPipeline({ msPerByte: 0.01, onHit: (hit) => hits.push(hit), onFrame: () => { framesSeen += 1; } });
   const hum = () => blank().fill(6);
-  const frames = [hum(), hum(), hum(), hum(), pressZone(hum(), 6, 210), pressZone(hum(), 6, 210), hum(), hum(), hum(), hum(), hum(), hum()];
+  const frames = [hum(), hum(), hum(), hum(), pressZone(hum(), 3, 210), pressZone(hum(), 3, 210), hum(), hum(), hum(), hum(), hum(), hum()];
   const stream = wire(frames);
   // every chunk is read when its last byte is in: 100 bytes per millisecond, about 10 ms a frame
   for (let offset = 0; offset < stream.length; offset += 250) pipeline.push(stream.subarray(offset, offset + 250), 1000 + Math.min(stream.length, offset + 250) * 0.01);
@@ -393,7 +400,7 @@ test('the pipeline joins the three and counts', () => {
   pipeline.configure({ noiseFloor: 0, sensitivity: 1 });
   pipeline.push(wire([hum()]).subarray(4), 2000);          // the marker in front of this frame is already in
   assert.equal(pipeline.cells[0], 6);
-  assert.deepEqual(Array.from(pipeline.levels), [24, 24, 24, 88, 88, 26, 29, 26].map((count) => count * 6));
+  assert.deepEqual(Array.from(pipeline.levels), Array(8).fill(88 * 6));
   // the keys keep their threshold
   pipeline.configure({ layout: 'piano' });
   assert.equal(pipeline.threshold, 60);

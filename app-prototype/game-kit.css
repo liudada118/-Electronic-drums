@@ -1,0 +1,52 @@
+/* JQTempo · a drum game's stage (鼓面改造, 2026-12-22)
+
+   The stage of a drum play-along holds three layers: at the back the 3D kit (game-kit.js, .kit-canvas) in the band
+   under the judging line, over it the lanes and notes (#chart), and on top the eight pads (.kit-pads), one clear
+   column over each lane, so a tap anywhere on a lane or on its piece strikes it. Each pad's name and key sit at the
+   foot of its column. The row of pads under the stage is gone, so the stage takes its height in every layout. */
+
+.stage.kit-stage{background:radial-gradient(110% 60% at 50% 100%,#1c1636 0%,#0c0a1a 62%,#07060e 100%)}
+.stage.kit-stage .kit-canvas{position:absolute;left:0;top:0;z-index:0;display:block;width:100%;pointer-events:none}
+.stage.kit-stage #chart{position:relative;z-index:1}
+.stage.kit-stage .judgment,.stage.kit-stage .stage-message{z-index:3}
+
+.stage.kit-stage .game-pads.kit-pads{position:absolute;inset:0;z-index:2;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;height:auto;margin:0;padding:0}
+.stage .kit-pads .game-pad{grid-column:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+  min-width:0;min-height:0;height:100%;margin:0;padding:0 2px 7px;border:0;border-radius:0;background:transparent;box-shadow:none;
+  color:var(--text);transition:background .12s;-webkit-tap-highlight-color:transparent}
+.stage .kit-pads .game-pad:hover{background:linear-gradient(to top,color-mix(in srgb,var(--pad-color) 14%,transparent),transparent calc(var(--kit-h,160px) + 30px))}
+.stage .kit-pads .game-pad:focus-visible{outline:2px solid var(--pad-color);outline-offset:-3px}
+.stage .kit-pads .game-pad span{max-width:100%;overflow:hidden;text-overflow:ellipsis;padding:1px 7px;border:1px solid color-mix(in srgb,var(--pad-color) 55%,transparent);
+  border-radius:999px;background:#07060ed0;color:var(--text);font-size:11px;font-weight:700;line-height:1.5;white-space:nowrap;transition:background .08s,color .08s}
+.stage .kit-pads .game-pad kbd{position:static;padding:0 5px;border:1px solid #ffffff2e;border-radius:4px;background:#07060eb0;color:var(--pad-color);font:700 10px/1.45 var(--font)}
+.stage .kit-pads .game-pad.hit span{background:var(--pad-color);color:#07060e}
+/* the short name (高通, 叮镲 …) stands in for the full one where the lanes are narrow */
+.stage .kit-pads .game-pad .pad-short{display:none}
+/* 跟手: the name of the piece that is waited for breathes, the column itself stays clear */
+.stage .kit-pads .game-pad.want{animation:none;border:0}
+.stage .kit-pads .game-pad.want span{border-color:var(--pad-color);animation:follow-want 1.1s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.stage .kit-pads .game-pad.want span{animation:none;box-shadow:0 0 0 2px var(--pad-color)}}
+
+/* the stage's height: what it had before, and the row of pads under it */
+.stage.kit-stage{height:430px;height:clamp(285px,calc(100dvh - 295px),430px)}
+@media(min-width:1600px){.stage.kit-stage{height:505px;height:clamp(285px,calc(100dvh - 295px),505px)}}
+@media(max-width:800px){.stage.kit-stage{height:405px;height:clamp(285px,calc(100dvh - 295px),405px)}}
+@media(max-width:570px){
+  .stage.kit-stage{height:428px;height:clamp(308px,calc(100dvh - 383px),428px)}
+  .stage .kit-pads .game-pad{padding-bottom:3px}
+  .stage .kit-pads .game-pad span{padding:0 5px;font-size:10px}
+  .stage .kit-pads .game-pad span:not(.pad-short){display:none}
+  .stage .kit-pads .game-pad .pad-short{display:block}
+}
+@media(max-height:600px) and (min-width:571px){.stage.kit-stage{height:274px}}
+@media(max-height:500px) and (min-width:571px){
+  .stage.kit-stage{height:calc(100vh - 174px);height:calc(100dvh - 174px);min-height:150px}
+  .ph-shell .game-page>.stage.kit-stage{height:auto}
+  .stage .kit-pads .game-pad{padding-bottom:4px;gap:2px}
+  .stage .kit-pads .game-pad span{padding:0 5px;font-size:10px}
+}
+/* a touch screen has no keys to show */
+@media(hover:none) and (pointer:coarse){.stage .kit-pads .game-pad kbd{display:none}}
+/* the narrowest phones: the stage runs to the edges of the screen, so each of the eight lanes (and the pad over it)
+   is at least 44 px wide, the size of a finger, as the pads were before they stood in the lanes */
+@media(max-width:380px){.game-page .stage.kit-stage{margin-inline:-12px;border-inline-width:0;border-radius:0}}

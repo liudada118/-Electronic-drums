@@ -32,7 +32,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
       await page.click('#dialog [data-action="start-play"]');
       await page.waitForFunction(() => { const s = window.BeatLab.getState().session; return window.BeatLab.getState().page === 'game' && s && !s.paused; }, null, { timeout: 10000 });
       // A few real key presses while the short lesson runs: the work must hold what was actually played.
-      for (const key of ['k', 'k', 'j', 'k', 'k', 'j', 'k', 'k', 'k', 'j']) { await page.keyboard.press(key); await sleep(330); }
+      for (const key of ['h', 'h', 'd', 'h', 'h', 'd', 'h', 'h', 'h', 'd']) { await page.keyboard.press(key); await sleep(330); }
       await page.waitForFunction(() => window.BeatLab.getState().page === 'result', null, { timeout: 60000 });
       await shot(page, 'result');
       await page.click('[data-result-choice="local"]');   // a lesson has no board: keep it in 我的 only
