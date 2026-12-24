@@ -93,7 +93,7 @@ final class HitDetector {
   /// Keys: the quiet time after a press (55 ms, as before HITLAB; the drums' 连击间隔 does not apply to them).
   static let keyQuietNanos: UInt64 = 55_000_000
   /// Where the drums' meters end: the pressure a strike of full strength adds (HITLAB's fullScaleIncrement).
-  static let hitlabFull = 450
+  static let hitlabFull = 1800
   /// Frames kept to find the one a strike began on (a strike is reported at most 60 ms after it began).
   private static let recentFrames = 10
   /// The cells of each drum zone, in cell order (row * 32 + column), as ZONE_CELLS of drum-sensor.js.
@@ -228,7 +228,7 @@ final class HitDetector {
     for hit in found {
       let zone = hit.zone
       if zone < 0 || zone >= HitDetector.zones || pads[zone] < 0 { continue }
-      let velocity = min(1, max(0.05, Float(hit.velocity) / 127))
+      let velocity = min(1, max(0.05, Float(hit.velocity) / 100))
       let rise = Int(HitlabAlgorithm.jsRound(HitlabAlgorithm.jsRound(hit.increment * 10) / 10))
       sink(zone, pads[zone], velocity, rise, timeNanos, onset(of: hit, timeNanos))
       hits += 1

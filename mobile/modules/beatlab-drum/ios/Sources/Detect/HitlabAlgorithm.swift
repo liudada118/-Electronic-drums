@@ -35,7 +35,7 @@ final class HitlabAlgorithm {
     var minRetriggerMs = 30.0
     var matchRadius = 3.0
     var zoneMaxDistance = 4.0
-    var fullScaleIncrement = 450.0
+    var fullScaleIncrement = 1800.0
     var velocityCurve = 0.7
     var startupFrames = 3
     var maxFrameGapMs = 80.0
@@ -66,7 +66,7 @@ final class HitlabAlgorithm {
     }
   }
 
-  /// One strike, as HITLAB's hit event. `velocity` is 1 – 127; `zone` is -1 outside every zone.
+  /// One strike, as HITLAB's hit event. `velocity` is 1 – 100; `zone` is -1 outside every zone.
   struct Hit {
     let zone: Int
     let velocity: Int
@@ -391,7 +391,7 @@ final class HitlabAlgorithm {
     }
     tk.support = p.support
     let level = Swift.min(1, Swift.max(0, p.increment / config.fullScaleIncrement))
-    let velocity = Int(Swift.max(1, Swift.min(127, HitlabAlgorithm.jsRound(1 + 126 * HitlabAlgorithm.jsPow(level, config.velocityCurve)))))
+    let velocity = Int(Swift.max(1, Swift.min(100, HitlabAlgorithm.jsRound(100 * HitlabAlgorithm.jsPow(level, config.velocityCurve)))))
     out.append(Hit(zone: p.zone, velocity: velocity, increment: p.increment, onsetMs: p.attackOnset,
                    latencyMs: time - p.attackOnset, peakSum: p.peakSum, row: p.y, column: p.x))
   }
@@ -510,7 +510,7 @@ final class HitlabAlgorithm {
     return 1 - ((x * c) / (c - 2.0) - x)
   }
 
-  /// Math.pow for a level between 0 and 1. Only 1 - 126 x^curve rounded to a whole number is kept, so the last bit
+  /// Math.pow for a level between 0 and 1. Only 100 x^curve rounded to a whole number is kept, so the last bit
   /// of the platform's pow does not matter except exactly on a half, which HitlabParityTests would show.
   static func jsPow(_ x: Double, _ y: Double) -> Double { pow(x, y) }
 }

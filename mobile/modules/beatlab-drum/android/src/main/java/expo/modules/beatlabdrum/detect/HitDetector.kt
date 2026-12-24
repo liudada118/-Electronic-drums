@@ -200,7 +200,7 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
     for (hit in found) {
       val zone = hit.zone
       if (zone < 0 || zone >= ZONES || pads[zone] < 0) continue
-      val velocity = (hit.velocity / 127f).coerceIn(0.05f, 1f)
+      val velocity = (hit.velocity / 100f).coerceIn(0.05f, 1f)
       val rise = HitlabAlgorithm.jsRound(HitlabAlgorithm.jsRound(hit.increment * 10) / 10).toInt()
       sink.onHit(zone, pads[zone], velocity, rise, timeNanos, onsetOf(hit, timeNanos))
       hits++
@@ -363,7 +363,7 @@ class HitDetector(config: DetectorConfig = DetectorConfig()) {
     /** Keys: the quiet time after a press (55 ms, as before HITLAB; the drums' 连击间隔 does not apply to them). */
     const val KEY_QUIET_NANOS = 55_000_000L
     /** Where the drums' meters end: the pressure a strike of full strength adds (HITLAB's fullScaleIncrement). */
-    const val HITLAB_FULL = 450
+    const val HITLAB_FULL = 1800
     /** Frames kept to find the one a strike began on (a strike is reported at most 60 ms after it began). */
     private const val RECENT = 10
 

@@ -367,7 +367,7 @@ class AudioTest {
     mixer.start(DrumVoices.CRASH, 0.5f)
     mixer.mix(block, frames)
     val crash = bank.voices[DrumVoices.STUDIO][DrumVoices.CRASH]
-    val level = (0.12f + Math.pow(0.5, 1.25).toFloat() * 0.88f) * 0.3f * VoiceMixer.MAKE_UP
+    val level = (0.10f + Math.pow(0.5, 2.0).toFloat() * 0.90f) * 0.3f * VoiceMixer.MAKE_UP
     // below the soft ceiling the output is the voice times the hit's strength and the volume
     for (index in listOf(30, 400, 1500, 2399)) {
       assertEquals("left $index", VoiceMixer.shape(crash.left[index] * level), block[index * 2], 1e-5f)

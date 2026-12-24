@@ -329,7 +329,8 @@
       const rawVelocity = Number.isFinite(Number(velocity)) ? Number(velocity) : 0.75;
       const level = clamp(rawVelocity, 0, 1);
       if (level === 0) return false;
-      const amplitude = 0.12 + Math.pow(level, 1.25) * 0.88;
+      // Squared: a normal strike sits well below a hard one (0.10 + level^2 * 0.90; was 0.12 + level^1.25 * 0.88).
+      const amplitude = 0.10 + Math.pow(level, 2) * 0.90;
       const at = this._time(when);
       const electronic = this._kit === 'electronic';
       const sound = SOUNDS[PADS[pad][electronic ? 'electronic' : 'studio']];

@@ -205,16 +205,16 @@ test('each of the eight zones reports its own drum, once for one strike, with th
     assert.equal(hits[0].frame, 7, 'reported once the peak has been looked for (30 ms)');
     assert.equal(hits[0].latency, 30);
     assert.equal(hits[0].rise, 9 * (200 - 8), 'the pressure the strike added');
-    assert.equal(hits[0].velocity, 1);
+    assert.equal(hits[0].velocity, 0.97);
   }
   // a strike that rises over three frames is still one, timed where it began
   const hits = detectAt([...quiet(4), pressZone(blank(), 0, 120), pressZone(blank(), 0, 240), pressZone(blank(), 0, 180), ...quiet(6)]);
   assert.deepEqual(hits.map((hit) => [hit.pad, hit.time, hit.rise]), [['ride', 40, 9 * (240 - 8)]]);
-  // harder is louder: HITLAB's velocity (1 - 127) out of 127
+  // harder is louder: HITLAB's velocity (1 - 100) out of 100
   const soft = detectAt(strikeOn(4, 30))[0];
   const hard = detectAt(strikeOn(4, 250))[0];
   assert.ok(hard.velocity > soft.velocity && soft.velocity >= 0.05 && hard.velocity <= 1);
-  assert.equal(soft.velocity, Math.round(1 + 126 * Math.pow(9 * (30 - 8) / 450, 0.7)) / 127);
+  assert.equal(soft.velocity, Math.round(100 * Math.pow(9 * (30 - 8) / 1800, 0.7)) / 100);
 });
 
 test('a load that rests on the mat or grows slowly is not a strike, a strike on top of it is', () => {
@@ -315,7 +315,7 @@ test('the drums are HITLAB itself: the same frames give the same strikes as the 
   frames.forEach((frame, index) => {
     const time = index * 10.28;
     const cells = processor.apply(frame);
-    for (const hit of algorithm.process({ cells: Uint8Array.from(cells), time: clock.at(time), index }, null)) if (hit.type === 'hit' && hit.zone >= 0) theirs.push([hit.zone, Math.round(hit.impulseSum), Math.max(0.05, hit.velocity / 127), Math.round((time - hit.latencyMs) * 100)]);
+    for (const hit of algorithm.process({ cells: Uint8Array.from(cells), time: clock.at(time), index }, null)) if (hit.type === 'hit' && hit.zone >= 0) theirs.push([hit.zone, Math.round(hit.impulseSum), Math.max(0.05, hit.velocity / 100), Math.round((time - hit.latencyMs) * 100)]);
     for (const hit of detector.process(cells, time)) ours.push([hit.zone, hit.rise, hit.velocity, Math.round((time - hit.latency) * 100)]);
   });
   assert.ok(theirs.length > 40, `${theirs.length} strikes`);
@@ -394,7 +394,7 @@ test('the pipeline joins the three and counts', () => {
   assert.equal(pipeline.cells[0], 0);
   // the drums have no level to reach; their meters end at a strike of full strength
   assert.equal(pipeline.threshold, 0);
-  assert.equal(pipeline.fullScale, 450);
+  assert.equal(pipeline.fullScale, 1800);
 
   // settings can change while it runs: with the floor at 0 the hum shows in the cells and in the levels
   pipeline.configure({ noiseFloor: 0, sensitivity: 1 });

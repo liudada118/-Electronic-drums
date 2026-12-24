@@ -157,9 +157,9 @@
   //                  1 to 5 readings; the default sensitivity (0.6) gives HITLAB's own 2
   //   retriggerMs -> minRetriggerMs: the shortest time between two strikes on the same spot
   function stepsFor(sensitivity) { return Math.max(1, Math.round((1 - clamp(sensitivity, 0, 1)) * 5)); }
-  // A strike of full strength (velocity 127) adds this much pressure: HITLAB's fullScaleIncrement. The zone meters of
-  // the panels run up to it.
-  var HITLAB_FULL = 450;
+  // A strike of full strength (velocity 100) adds this much pressure: HITLAB's fullScaleIncrement. The zone meters of
+  // the panels run up to it. (168 recorded strikes, 2026-12-07: up to 1520; 1800 leaves room for harder ones.)
+  var HITLAB_FULL = 1800;
   // The keys keep their own quiet time after a press (the default of the old 连击间隔), whatever the drums use.
   var KEY_QUIET_MS = 55;
 
@@ -414,7 +414,7 @@
     // once it has looked for its peak, about 30 ms after the strike began. The hit says:
     //   time      when the frame on which the strike began arrived (the clock of `time` given to process())
     //   latency   how long HITLAB waited for the peak (ms)
-    //   velocity  HITLAB's (1 - 127) out of 127;  rise  the pressure the strike added (HITLAB's impulseSum)
+    //   velocity  HITLAB's (1 - 100) out of 100;  rise  the pressure the strike added (HITLAB's impulseSum)
     //   baseline  the mat on the frame before the strike began;  peak  the frame since then on which its zone
     //             carried most (copies; null when the frame is no longer kept); peakAgo  how many frames ago that was
     // A strike more than four points away from every zone, or in a zone that plays nothing, is not reported.
@@ -437,7 +437,7 @@
           if (zoneEnergy(recent[at2].cells, event.zone) > zoneEnergy(recent[strongest].cells, event.zone)) strongest = at2;
         }
         (hits || (hits = [])).push({
-          zone: event.zone, pad: layout.pads[event.zone], layout: layout.name, velocity: clamp(event.velocity / 127, 0.05, 1),
+          zone: event.zone, pad: layout.pads[event.zone], layout: layout.name, velocity: clamp(event.velocity / 100, 0.05, 1),
           rise: Math.round(event.impulseSum), time: began ? began.time : time - event.latencyMs, latency: event.latencyMs,
           baseline: began && first > 0 ? Uint8Array.from(recent[first - 1].cells) : null,
           peak: Uint8Array.from(recent[strongest].cells), peakAgo: recent.length - 1 - strongest

@@ -38,7 +38,7 @@ class HitlabAlgorithm(zoneCells: Array<IntArray>, config: Config = Config()) {
     val minRetriggerMs: Double = 30.0,
     val matchRadius: Double = 3.0,
     val zoneMaxDistance: Double = 4.0,
-    val fullScaleIncrement: Double = 450.0,
+    val fullScaleIncrement: Double = 1800.0,
     val velocityCurve: Double = 0.7,
     val startupFrames: Int = 3,
     val maxFrameGapMs: Double = 80.0
@@ -69,7 +69,7 @@ class HitlabAlgorithm(zoneCells: Array<IntArray>, config: Config = Config()) {
     }
   }
 
-  /** One strike, as HITLAB's hit event. `velocity` is 1 – 127; `zone` is -1 outside every zone. */
+  /** One strike, as HITLAB's hit event. `velocity` is 1 – 100; `zone` is -1 outside every zone. */
   class Hit(
     val zone: Int,
     val velocity: Int,
@@ -377,7 +377,7 @@ class HitlabAlgorithm(zoneCells: Array<IntArray>, config: Config = Config()) {
     }
     tk.support = p.support.copyOf()
     val level = min(1.0, max(0.0, p.increment / cfg.fullScaleIncrement))
-    val velocity = max(1.0, min(127.0, jsRound(1 + 126 * StrictMath.pow(level, cfg.velocityCurve)))).toInt()
+    val velocity = max(1.0, min(100.0, jsRound(100 * StrictMath.pow(level, cfg.velocityCurve)))).toInt()
     out.add(Hit(p.zone, velocity, p.increment, p.attackOnset, time - p.attackOnset, p.peakSum, p.y, p.x))
   }
 

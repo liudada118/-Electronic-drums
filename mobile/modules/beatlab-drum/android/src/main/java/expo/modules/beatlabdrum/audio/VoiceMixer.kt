@@ -18,7 +18,7 @@ class VoiceMixer(private val bank: Array<Array<Voice>>, voices: Int = 24) {
 
   val activeVoices: Int get() = data.count { it != null }
 
-  /** Same strength curve as BeatAudio.hit(): 0.12 + level^1.25 * 0.88. */
+  /** Same strength curve as BeatAudio.hit(): 0.10 + level^2 * 0.90. */
   fun start(pad: Int, velocity: Float) {
     if (pad !in 0 until DrumVoices.PADS) return
     val level = velocity.coerceIn(0f, 1f)
@@ -32,7 +32,7 @@ class VoiceMixer(private val bank: Array<Array<Voice>>, voices: Int = 24) {
     if (slot < 0) slot = oldest
     data[slot] = bank[kit.coerceIn(0, DrumVoices.KITS - 1)][pad]
     position[slot] = 0
-    gain[slot] = 0.12f + level.pow(1.25f) * 0.88f
+    gain[slot] = 0.10f + level.pow(2f) * 0.90f
   }
 
   fun stopAll() {

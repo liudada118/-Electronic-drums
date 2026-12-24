@@ -23,7 +23,7 @@ final class VoiceMixer {
 
   var activeVoices: Int { data.filter { $0 != nil }.count }
 
-  /// Same strength curve as BeatAudio.hit(): 0.12 + level^1.25 * 0.88.
+  /// Same strength curve as BeatAudio.hit(): 0.10 + level^2 * 0.90.
   func start(pad: Int, velocity: Float) {
     guard pad >= 0, pad < DrumVoices.pads else { return }
     let level = min(1, max(0, velocity))
@@ -38,7 +38,7 @@ final class VoiceMixer {
     data[slot] = bank.voices[min(DrumVoices.kits - 1, max(0, kit))][pad]
     position[slot] = 0
     // In Double, like Kotlin's Float.pow.
-    gain[slot] = 0.12 + Float(pow(Double(level), 1.25)) * 0.88
+    gain[slot] = 0.10 + Float(pow(Double(level), 2)) * 0.90
   }
 
   func stopAll() {

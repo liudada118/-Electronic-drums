@@ -29,7 +29,7 @@
     minRetriggerMs: 70,   // 同一位置两次击打的最短间隔；数据中尖峰掉零后的弹回都在起点后 31–41 ms，双击最短 154 ms
     matchRadius: 3,       // 跨帧认作同一接触点的最大质心距离（格）
     zoneMaxDistance: 4,   // 模块外的斑点归入该距离内的最近模块；更远则 zone=-1
-    fullScaleSum: 450,    // 力度 127 对应的峰值压力和（数据：重击 p90≈446）
+    fullScaleSum: 1800,   // 力度 100 对应的峰值压力和（2026-12-07 两段实测 168 次击打：中位 161、p90 591、最大 1520）
     velocityCurve: 0.7,   // 力度曲线指数：<1 让轻击力度值更高
     emitRelease: false,   // true 时额外输出 release 事件（含接触时长），用于观察按住
     startupFrames: 3      // 旧版仅预填历史；不具备严格先释放锁，保留行为用于对照
@@ -100,7 +100,7 @@
 
     function velocity(peak) {
       var span = Math.max(1, cfg.fullScaleSum - cfg.onSum), x = Math.min(1, Math.max(0, (peak - cfg.onSum) / span));
-      return Math.max(1, Math.min(127, Math.round(1 + 126 * Math.pow(x, cfg.velocityCurve))));
+      return Math.max(1, Math.min(100, Math.round(100 * Math.pow(x, cfg.velocityCurve))));
     }
     function emitHit(tk, time, index, out) {
       hitCount += 1; tk.lastHit = tk.onset;
@@ -187,7 +187,7 @@
     minRetriggerMs: 60,
     matchRadius: 3,
     zoneMaxDistance: 4,
-    fullScaleIncrement: 450,  // 力度按相对背景的正增量标定，不是识别门槛
+    fullScaleIncrement: 1800,  // 力度按相对背景的正增量标定，不是识别门槛
     velocityCurve: 0.7,
     startupFrames: 3,
     maxFrameGapMs: 80,
@@ -236,7 +236,7 @@
       var level = Math.min(1, Math.max(0, p.increment / cfg.fullScaleIncrement));
       out.push({
         type: 'hit', id: count, zone: p.zone, module: p.zone >= 0 ? NAMES[p.zone] : '未分区',
-        velocity: Math.max(1, Math.min(127, Math.round(1 + 126 * Math.pow(level, cfg.velocityCurve)))),
+        velocity: Math.max(1, Math.min(100, Math.round(100 * Math.pow(level, cfg.velocityCurve)))),
         peakSum: p.peakSum, peakCell: p.peakCell, impulseSum: round1(p.increment), activePoints: p.peakPoints,
         row: round1(p.y), col: round1(p.x), onsetMs: round1(p.onset), latencyMs: round1(time - p.onset), frame: index,
         evidence: { coreRate: round1(p.rate), thresholdRate: round1(p.threshold), coreRise: round1(p.peakCore - p.baseCore),
@@ -388,12 +388,14 @@
   }
 
   // 敏感优先的工程初值：点数只作为证据，没有最少受力点或总和70门槛。
+  // 力度 1–100（0 不输出）：100 × (增量 / 1800)^0.7，取整；1800 以上按 100 计。逆算：增量 = 1800 × (力度/100)^(1/0.7)。
+  // 1800 留出余量：实测最重一击 1520 落在 89，更重的敲击仍能继续变响。
   var SENSITIVE_DEFAULTS = Object.freeze({
     mode: 'sensitive', quantizationSteps: 2, noiseMultiplier: 3, noiseTauMs: 250,
     corePoints: 3, peakWindowMs: 30, maxPeakWindowMs: 60, windowSlackMs: 2,
     retriggerRatio: 0.08, recoveryMs: 100, backgroundTauMs: 250,
     releaseMs: 20, minRetriggerMs: 30, matchRadius: 3, zoneMaxDistance: 4,
-    fullScaleIncrement: 450, velocityCurve: 0.7, startupFrames: 3,
+    fullScaleIncrement: 1800, velocityCurve: 0.7, startupFrames: 3,
     maxFrameGapMs: 80, emitRelease: false, emitDiagnostics: false
   });
   function sensitiveConfig(config) {
@@ -453,7 +455,7 @@
       tk.support = p.support.slice();
       var level = Math.min(1, Math.max(0, p.increment / cfg.fullScaleIncrement));
       out.push({ type: 'hit', id: count, zone: p.zone, module: p.zone >= 0 ? NAMES[p.zone] : '未分区',
-        velocity: Math.max(1, Math.min(127, Math.round(1 + 126 * Math.pow(level, cfg.velocityCurve)))),
+        velocity: Math.max(1, Math.min(100, Math.round(100 * Math.pow(level, cfg.velocityCurve)))),
         peakSum: p.peakSum, peakCell: p.peakCell, impulseSum: round1(p.increment), activePoints: p.peakPoints,
         row: round1(p.y), col: round1(p.x), onsetMs: round1(p.attackOnset), latencyMs: round1(time - p.attackOnset), frame: index,
         evidence: { coreRate: round1(p.rate), thresholdRate: round1(p.threshold), risingPoints: p.risingPoints,

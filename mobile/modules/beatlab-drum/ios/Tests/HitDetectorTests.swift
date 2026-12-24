@@ -56,7 +56,7 @@ final class HitDetectorTests: XCTestCase {
       XCTAssertEqual(hits[0].rise, 9 * (200 - 8))
       XCTAssertEqual(hits[0].onset, 4 * frameNanos)
       XCTAssertEqual(hits[0].time, 7 * frameNanos)
-      XCTAssertEqual(hits[0].velocity, 1)
+      XCTAssertEqual(hits[0].velocity, 0.97, accuracy: 1e-6)
     }
     XCTAssertEqual(DetectorConfig.defaultZonePads, [2, 7, 4, 6, 1, 3, 0, 5])
   }
@@ -68,7 +68,7 @@ final class HitDetectorTests: XCTestCase {
     XCTAssertEqual(hard.count, 1)
     XCTAssertGreaterThan(hard[0].velocity, soft[0].velocity)
     XCTAssertTrue(soft[0].velocity >= 0.05 && hard[0].velocity <= 1)
-    XCTAssertEqual(soft[0].velocity, Float((1 + 126 * pow(9.0 * 22 / 450, 0.7)).rounded()) / 127, accuracy: 1e-6)
+    XCTAssertEqual(soft[0].velocity, Float((100 * pow(9.0 * 22 / 1800, 0.7)).rounded()) / 100, accuracy: 1e-6)
   }
 
   func testRestingOrCreepingLoadDoesNotTrigger() {

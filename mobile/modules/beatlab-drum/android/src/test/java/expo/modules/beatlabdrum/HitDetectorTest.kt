@@ -54,7 +54,7 @@ class HitDetectorTest {
       assertEquals(9 * (200 - 8), hit.rise)
       assertEquals("began on the fifth frame", 4 * frameNanos, hit.onset)
       assertEquals("reported once its peak was looked for", 7 * frameNanos, hit.time)
-      assertEquals(1f, hit.velocity)
+      assertEquals(0.97f, hit.velocity, 1e-6f)
     }
     assertEquals(listOf(2, 7, 4, 6, 1, 3, 0, 5), DetectorConfig.DEFAULT_ZONE_PADS)
     assertEquals(DrumVoices.PADS, DetectorConfig.DEFAULT_ZONE_PADS.size)
@@ -67,8 +67,8 @@ class HitDetectorTest {
     assertEquals(4, soft.zone)
     assertTrue(hard.velocity > soft.velocity)
     assertTrue(soft.velocity >= 0.05f && hard.velocity <= 1f)
-    // HITLAB's velocity: 1 + 126 x^0.7 of the pressure added over 450, out of 127
-    assertEquals(Math.round(1 + 126 * Math.pow(9.0 * (30 - 8) / 450, 0.7)) / 127f, soft.velocity, 1e-6f)
+    // HITLAB's velocity: 100 x^0.7 of the pressure added over 1800, out of 100
+    assertEquals(Math.round(100 * Math.pow(9.0 * (30 - 8) / 1800, 0.7)) / 100f, soft.velocity, 1e-6f)
   }
 
   @Test

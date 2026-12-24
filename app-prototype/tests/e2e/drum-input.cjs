@@ -273,7 +273,7 @@ const connected = page => page.waitForFunction(() => { const s = BeatDrumInput.g
       const first = await struck();
       expect(first.zone === 2 && first.pad === 'tomMid' && Math.abs(first.row - 13) < 0.01 && Math.abs(first.column - 9) < 0.01 && first.points === 9 && first.rawPeak === 200 && first.processedPeak === 192 && first.rise === 9 * 192, JSON.stringify(first));
       let card = (await page.locator('#sp-hit').innerText()).replace(/\s+/g, ' ');
-      for (const text of [`第 ${first.id} 次 · 03 中音通鼓`, '落点 行 13.0 · 列 9.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 74%']) expect(card.includes(text), `${text} missing in: ${card}`);
+      for (const text of [`第 ${first.id} 次 · 03 中音通鼓`, '落点 行 13.0 · 列 9.0', '原始 200 · 处理后 192', '9 个', '触发时鼓区升高 1728，门槛 236', '力度 97%']) expect(card.includes(text), `${text} missing in: ${card}`);
       expect((await page.locator('#sp-last').innerText()).includes(`最近一击：第 ${first.id} 次 · 03 中音通鼓 · 落点 行 13.0 · 列 9.0`), await page.locator('#sp-last').innerText());
       // the strike is over: the live picture is empty again, held on the strike it is still there
       expect((await state(page)).showing === 'live' && !lit(await spot(page, 13, 9)), 'the live picture still shows the strike');
